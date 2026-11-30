@@ -22,6 +22,14 @@ model:
   history_messages: 16           # past messages sent with each turn
   context_chars: 4000            # how much of the wiki's context_for to include
 
+# Lean mode (docs/lean.md): a short prompt, a few tools and a short memory for a small model
+# (Gemma 4 E2B/E4B, Qwen3 4B). Off unless channels is set. Safety rules don't change.
+# lean:
+#   channels: [voice]            # which channels get lean turns; "*" for every turn
+#   model: gemma-4-e4b           # an Argos model id; leave out to use model.model with lean rules
+#   max_tools: 8
+#   history_messages: 6
+
 # The family. ids match the wiki's schema/family.md members.
 people:
   - id: wizard

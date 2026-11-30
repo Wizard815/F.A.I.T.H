@@ -20,6 +20,7 @@ harness/agent.ts   one turn
    - first, HA's fast path: HA's own sentence matcher, with FAITH's rules on its targets; no model
    - family prompt (harness/prompt.ts): who, where, who's home, rules; the wiki's context_for on a new conversation
    - harness/router.ts: more than tools.max tools? offer the ones that fit the question (embeddings or shared words)
+   - harness/lean.ts: a small model (`lean.channels`)? a short prompt, `lean.max_tools` tools with short descriptions, a short memory ([lean.md](lean.md))
    - the loop (harness/llm.ts) against Argos's /v1/chat/completions, streaming
    - every tool call is wrapped:
        approve  -> stored in approvals.ts, waits for a family member

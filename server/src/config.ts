@@ -183,6 +183,9 @@ export type Config = {
   public_url: string;        // https://faith.example.lan, needed for passkeys (Face ID)
   /** More tools than max: offer only the most relevant per question (harness/router.ts). */
   tools: { max: number; always: string[] };
+  /** Small models (phone-class, like Gemma 4 E2B/E4B): a short prompt, a handful of tools, a short memory
+   *  (harness/lean.ts, docs/lean.md). `channels` turns it on: a list of channels, or "*" for every turn. */
+  lean: { channels: string[]; model?: string; max_tools: number; always: string[]; history_messages: number; context_chars: number; max_rounds: number; describe_chars: number };
   model: { base_url: string; model: string; vision_model?: string; embed_model?: string; api_key_env?: string; max_rounds: number; temperature?: number; history_messages: number; context_chars: number; timeout_s: number;
     /** A chat answer that takes longer is a bigger job: "I'll send it when it's done", and it carries on (0 = always wait). */
     answer_within_s: number;
@@ -309,6 +312,17 @@ const str = (v: unknown, d = "") => (typeof v === "string" ? v : v == null ? d :
 const num = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() && Number.isFinite(Number(v)) ? Number(v) : d);
 const bool = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : v === "true" ? true : v === "false" ? false : d);
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => String(x)) : typeof v === "string" && v ? [v] : []);
+const LEAN_CHANNELS = ["*", "hub", "personal", "api", "voice", "mattermost", "ha", "routine"];
+/** `lean:` (docs/lean.md). Off unless `channels` is set; FAITH_LEAN=voice,ha (or *) sets it from the env. */
+function parseLean(l: any = {}, env: NodeJS.ProcessEnv = {}): Config["lean"] {
+  const channels = env.FAITH_LEAN ? env.FAITH_LEAN.split(",").map((x) => x.trim()).filter(Boolean) : list(l.channels);
+  const bad = channels.find((c) => !LEAN_CHANNELS.includes(c));
+  if (bad) throw new ConfigError(`lean.channels: "${bad}" isn't a channel. Use any of ${LEAN_CHANNELS.join(", ")}.`);
+  const whole = (v: unknown, d: number, min: number) => Math.max(min, Math.floor(num(v, d)));
+  return { channels, model: l.model ? String(l.model) : undefined, max_tools: whole(l.max_tools, 8, 1), always: list(l.always),
+    history_messages: whole(l.history_messages, 6, 0), context_chars: whole(l.context_chars, 1200, 0), max_rounds: whole(l.max_rounds, 3, 1),
+    describe_chars: whole(l.describe_chars, 140, 40) };
+}
 const ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 /** Env var name for a per-person template: WIKI_TOKEN_{ID} -> WIKI_TOKEN_WIZARD. */
@@ -450,6 +464,7 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
     name: str(raw.name, "Faith"), family_name: str(raw.family_name, "the family"),
     port: num(env.PORT || raw.port, 8097), public_url: publicUrl,
     tools: { max: num(raw.tools?.max, 32), always: list(raw.tools?.always) },
+    lean: parseLean(raw.lean, env),
     model: {
       base_url: str(env.FAITH_MODEL_URL || m.base_url, "http://argos:8080/v1").replace(/\/+$/, ""), model: str(env.FAITH_MODEL || m.model, ""), vision_model: m.vision_model ? str(m.vision_model) : undefined, embed_model: m.embed_model ? str(m.embed_model) : undefined,
       api_key_env: m.api_key_env ? str(m.api_key_env) : "ARGOS_API_KEY", max_rounds: num(m.max_rounds, 6), temperature: m.temperature != null ? num(m.temperature, 0.4) : undefined,
