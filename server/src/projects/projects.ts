@@ -1,4 +1,4 @@
-import type { Config, Person } from "../config.js";
+import { isKid, type Config, type Person } from "../config.js";
 import type { Db } from "../db.js";
 import type { Agent, TurnResult } from "../harness/agent.js";
 import type { Notifier } from "../notifier.js";
@@ -48,7 +48,7 @@ export const projectIdOf = (o: Owner) => (o === "household" ? "family" : o === "
  *  Parents for grown-ups. The parents' chat: Parents and Family. Anything shared
  *  (the household screen, the family chat, an unknown voice): Family only. */
 export function visibleOwners(c: Caller): Owner[] {
-  if (c.scope.kind === "person" && !c.audience) return [`person:${c.scope.person.id}`, "household", ...(c.scope.person.role !== "child" ? (["parents"] as const) : [])];
+  if (c.scope.kind === "person" && !c.audience) return [`person:${c.scope.person.id}`, "household", ...(!isKid(c.scope.person.role) ? (["parents"] as const) : [])];
   if (c.audience === "parents") return ["parents", "household"];
   return ["household"];
 }
@@ -136,7 +136,7 @@ export class Projects {
   }
   setInstructions(c: Caller, id: string, text: unknown) {
     const p = this.get(c, id);
-    if (p.owner !== ownOwner(c) && c.scope.kind === "person" && c.scope.person.role === "child") throw new ProjectError(403, "Ask a grown-up to change the family's project.");
+    if (p.owner !== ownOwner(c) && c.scope.kind === "person" && isKid(c.scope.person.role)) throw new ProjectError(403, "Ask a grown-up to change the family's project.");
     const t = String(text ?? "").trim();
     if (t.length > 2000) throw new ProjectError(400, "A project's instructions are at most 2000 characters.");
     this.db.prepare("UPDATE projects SET instructions = ?, updated_at = ? WHERE id = ?").run(t, Date.now(), p.id);

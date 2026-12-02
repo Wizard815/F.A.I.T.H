@@ -1,4 +1,4 @@
-import { envValue, type Config, type Person } from "../config.js";
+import { envValue, isKid, type Config, type Person } from "../config.js";
 import type { Db } from "../db.js";
 import type { Registry } from "../connectors/registry.js";
 import type { Approvals } from "../approvals.js";
@@ -8,6 +8,7 @@ import { newId } from "../secrets.js";
 import { scopeKey, speakerLabel, who, type Caller } from "../scope.js";
 import { ModelError, runLoop, type LoopEvent, type Msg } from "./llm.js";
 import { systemPrompt } from "./prompt.js";
+import { leanOn, leanPrompt, slim } from "./lean.js";
 import { ToolRouter } from "./router.js";
 import { ModelGate } from "./gate.js";
 
@@ -81,8 +82,7 @@ export class Agent {
       .run(nid, key, c.scope.kind === "person" ? c.scope.person.id : null, c.channel, extId ?? null, now, now);
     return { id: nid, fresh: true };
   }
-  history(conversationId: string): Msg[] {
-    const n = this.cfg().model.history_messages;
+  history(conversationId: string, n = this.cfg().model.history_messages): Msg[] {
     const rows = this.db.prepare("SELECT role, content FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT ?").all(conversationId, n) as any[];
     return rows.reverse().map((r) => ({ role: r.role, content: r.content }));
   }
@@ -95,13 +95,12 @@ export class Agent {
   }
 
   /** One person's (or the household's) context from the wiki: profile, today's note, follow-ups. */
-  private async context(c: Caller, tools: Tool[], person: string) {
+  private async context(c: Caller, tools: Tool[], person: string, max = this.cfg().model.context_chars) {
     const t = tools.find((x) => /(^|_)context_for$/.test(x.name));
     if (!t) return undefined;
     try {
       const out = await t.run({ person });
       const text = typeof out === "string" ? out : JSON.stringify(out);
-      const max = this.cfg().model.context_chars;
       return text.length > max ? text.slice(0, max) + " …" : text;
     } catch (e: any) {
       // Answering without the wiki's context still works, but say so once: a wrong token or a down wiki shows here.
@@ -139,7 +138,7 @@ export class Agent {
           if (!this.canConfirm(c)) return { error: `"${summary}" needs someone to tap Yes on a FAITH screen. It can't be done from here.` };
           // Known by voice and face, not signed in: their own things to read, but a Yes needs a real sign-in.
           if (c.byVoiceAndFace) return { error: `"${summary}" needs a Yes from someone signed in. Tap your picture on the screen and enter your PIN, then ask again.` };
-          if (c.speaker && c.speaker.role === "child") return { error: `"${summary}" is for grown-ups. Ask a parent.` };
+          if (c.speaker && isKid(c.speaker.role)) return { error: `"${summary}" is for grown-ups. Ask a parent.` };
           const id = newId();
           this.db.prepare("INSERT INTO pending (id, conversation_id, owner_key, tool, args, summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
             .run(id, conversationId, this.ownerKey(c), t.name, JSON.stringify(args ?? {}), summary, Date.now());
@@ -246,17 +245,22 @@ export class Agent {
     if (!o.images?.length && !o.history && !o.heard && !o.readOnly) { const q = await this.quick(c, text, conv, emit); if (q) return q; }
     const set = await this.registry.toolsFor(c);
     if (o.readOnly) set.tools = set.tools.filter((t) => !t.write);
-    const context = await this.contextFor(c, conv.id, set.tools, conv.fresh || !!o.history);
+    // A small model (docs/lean.md): short prompt, few tools, short memory. Photos keep the full turn.
+    const lean = leanOn(cfg, c, !!o.images?.length);
+    const context = await this.contextFor(c, conv.id, set.tools, conv.fresh || !!o.history, lean ? cfg.lean.context_chars : undefined);
     const sources = this.registry.describe(set.sources) + (set.problems.length ? `\n(Not reachable right now: ${set.problems.map((p) => p.split(":")[0]).join(", ")}.)` : "");
     // HA's own overview of the house (areas, devices, aliases), when the Assist API is on.
-    const house = this.registry.ha && this.registry.allowedConnector(c, this.registry.ha.id) ? await this.registry.ha.houseContext(c) : undefined;
+    const house = !lean && this.registry.ha && this.registry.allowedConnector(c, this.registry.ha.id) ? await this.registry.ha.houseContext(c) : undefined;
     const extra = [o.extraSystem, house && `How the house is set up (from Home Assistant):\n${house}`].filter(Boolean).join("\n\n") || undefined;
-    const system = systemPrompt(cfg, c, sources, { context: context?.text, contextAbout: context?.about, extra, home: this.homeLine?.() });
-    const past = o.history ?? this.history(conv.id);
+    const promptOpts = { context: context?.text, contextAbout: context?.about, extra, home: this.homeLine?.() };
+    const system = lean ? leanPrompt(cfg, c, promptOpts) : systemPrompt(cfg, c, sources, promptOpts);
+    const keepPast = cfg.lean.history_messages;
+    const past = o.history ? (lean ? (keepPast ? o.history.slice(-keepPast) : []) : o.history) : this.history(conv.id, lean ? keepPast : undefined);
     const pending: TurnResult["pending"] = [], requests: TurnResult["requests"] = [];
     // Many tools (ha-mcp alone has 86): offer the ones this question needs. The previous question counts too.
     const before = [...past].reverse().find((m) => m.role === "user");
-    const offered = await this.router.pick(set.tools, `${typeof before?.content === "string" ? before.content : ""}\n${text}`);
+    const offered = await this.router.pick(set.tools, `${typeof before?.content === "string" ? before.content : ""}\n${text}`, lean);
+    const fit = (ts: Tool[]) => (lean ? ts.map((t) => slim(t, cfg.lean.describe_chars)) : ts);
     // A photo goes to the vision model (Argos serves it) as an image part.
     // Up to 8: a video sends 6 frames.
     const images = (o.images || []).filter((u) => /^data:image\/(png|jpe?g|webp|gif);base64,/.test(u)).slice(0, 8);
@@ -265,10 +269,10 @@ export class Agent {
     let photos: PhotoRef[] | undefined;
     const shows = (e: AgentEvent) => { if (e.type === "photos") photos = e.items; emit(e); };
     const result = await runLoop({
-      baseUrl: cfg.model.base_url, model: images.length && cfg.model.vision_model ? cfg.model.vision_model : cfg.model.model, key: envValue(cfg.model.api_key_env, this.env), temperature: cfg.model.temperature, timeoutMs: cfg.model.timeout_s * 1000,
+      baseUrl: cfg.model.base_url, model: images.length && cfg.model.vision_model ? cfg.model.vision_model : lean && cfg.lean.model ? cfg.lean.model : cfg.model.model, key: envValue(cfg.model.api_key_env, this.env), temperature: cfg.model.temperature, timeoutMs: cfg.model.timeout_s * 1000,
       messages: [{ role: "system", content: system }, ...past, userMsg],
-      tools: this.wrap(c, offered, conv.id, pending, requests, shows, seen),
-      callable: offered.length < set.tools.length ? this.wrap(c, set.tools.filter((t) => !offered.includes(t)), conv.id, pending, requests, shows, seen) : undefined, maxRounds: cfg.model.max_rounds, onEvent: emit, signal: o.signal,
+      tools: this.wrap(c, fit(offered), conv.id, pending, requests, shows, seen),
+      callable: offered.length < set.tools.length ? this.wrap(c, fit(set.tools.filter((t) => !offered.includes(t))), conv.id, pending, requests, shows, seen) : undefined, maxRounds: lean ? cfg.lean.max_rounds : cfg.model.max_rounds, onEvent: emit, signal: o.signal,
       gate: this.gate, background: () => !!o.job?.background,
     });
     this.save(conv.id, "user", images.length ? `${text} [photo]` : text);
@@ -280,11 +284,11 @@ export class Agent {
   /** What the wiki says about whoever is asking: on a new conversation, then again every 15 minutes
    *  or when the day changes. In a group chat or by voice that's the speaker (the wiki gives a shared
    *  token only what they share); on the household screen, the household's day. */
-  private async contextFor(c: Caller, conversationId: string, tools: Tool[], fresh: boolean) {
+  private async contextFor(c: Caller, conversationId: string, tools: Tool[], fresh: boolean, max?: number) {
     const about = c.scope.kind === "person" ? c.scope.person : c.speaker;
-    const key = `${conversationId}|${about?.id ?? "household"}`, day = new Date().toDateString(), hit = this.lastContext.get(key);
+    const key = `${conversationId}|${about?.id ?? "household"}|${max ?? ""}`, day = new Date().toDateString(), hit = this.lastContext.get(key);
     if (!fresh && hit && hit.day === day && Date.now() - hit.at < 15 * 60_000) return hit;
-    const v = { at: Date.now(), day, text: await this.context(c, tools, about?.id ?? "household"), about: about?.name ?? "the household" };
+    const v = { at: Date.now(), day, text: await this.context(c, tools, about?.id ?? "household", max), about: about?.name ?? "the household" };
     this.lastContext.set(key, v);
     if (this.lastContext.size > 300) this.lastContext.delete(this.lastContext.keys().next().value!);
     return v;

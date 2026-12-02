@@ -20,6 +20,7 @@ harness/agent.ts   one turn
    - first, HA's fast path: HA's own sentence matcher, with FAITH's rules on its targets; no model
    - family prompt (harness/prompt.ts): who, where, who's home, rules; the wiki's context_for on a new conversation
    - harness/router.ts: more than tools.max tools? offer the ones that fit the question (embeddings or shared words)
+   - harness/lean.ts: a small model (`lean.channels`)? a short prompt, `lean.max_tools` tools with short descriptions, a short memory ([lean.md](lean.md))
    - the loop (harness/llm.ts) against Argos's /v1/chat/completions, streaming
    - every tool call is wrapped:
        approve  -> stored in approvals.ts, waits for a family member
@@ -58,10 +59,11 @@ A request takes one of three ways.
 1. **Tokens: what each view can see.**
    - The household view only ever holds blanket tokens. The wiki's shared-agent token and ALLGlance's household token can't read private items, whatever the model asks for.
    - A source with no household token (Coinpile, Orb) doesn't exist in that view.
-2. **Policy: what each role may do.** This is FAITH's own decision, in `roles:`.
-   - Children get a short allowlist and only some kinds of device.
-   - The household view's changes need an adult's approval.
-   - Hermes is off for children and the household.
+2. **Policy: what each role may do.** This is FAITH's own decision, in `roles:`. Four tiers: `admin`, `parent`, `kid-pro` (a teen), `kid-lite` (a young child); the table is in [setup.md](setup.md#who-can-do-what-the-four-tiers). The defaults live in one place, `DEFAULT_ROLES` in `config.ts`.
+   - Both kid tiers get a short allowlist and only some kinds of device. kid-lite's is shorter, and its shopping and meal changes wait for a parent (`approve_writes`).
+   - Some rules hold for both kid tiers whatever `roles:` says (`isKid` in code): no money tools, no locks, alarm, covers or garage, never the parents' chat.
+   - The household view's changes need a parent's approval.
+   - Hermes is off for kids and the household.
 3. **Confirmation: the riskiest actions.** Locks, alarm, garage and anything an MCP server marks destructive wait for a Yes from the same person, on the same screen or in the same chat. Voice and API callers (including `/mcp`) can't give one, so those actions are refused there (unless `voice.confirm_on_voice`).
 
 **A photo or video can't make changes by itself.** In a turn that carries one, every change waits for the person's own Yes (`Agent.wrap`). Text in a picture or words in a video's sound can read like a request; the model may follow them, the code doesn't let it act alone.
@@ -108,7 +110,7 @@ The loop is OpenAI-compatible, so the model is whatever Argos serves, and FAITH 
 | Home Assistant dashboard | FAITH's cards over HA's websocket (`faith/call`, a fixed list of paths) | the HA user who's looking, or whoever signed in on that tablet |
 | HA Assist and voice satellites | FAITH as conversation agent; FAITH's own Wyoming speech-to-text and voice (`wyoming.ts`) | the mapped HA user, or the household with a recognised speaker |
 | Mattermost | the bot: a DM each, a family channel, a parents' channel | the person (DM), or the household with a speaker (channels) |
-| Phones | HA notifications; Approve / Deny buttons | the person who tapped |
+| Phones | HA notifications with Approve / Deny buttons; ntfy (each person's own topic, no buttons) | the person who tapped |
 | Other agents | `/v1/chat/completions` and `/mcp` with a `faith token` | that token's view |
 | FAITH's own page | the admin console | admins only |
 
@@ -117,7 +119,7 @@ The loop is OpenAI-compatible, so the model is whatever Argos serves, and FAITH 
 - **Routines** (`routines.ts`): scheduled skills, checked every 30 seconds, caught up within the hour.
 - **Project threads** (`projects/`): background jobs in a family project, run as the project's owner (a person, or the household), behind quick questions. When one ends, its coordinator tells the owner ([projects.md](projects.md)).
 - **The morning brief** (`board/board.ts`): for the people in `board.brief.people`, once a day ([dashboard.md](dashboard.md)).
-- **The integrations watch** (`health.ts`): every source checked every two minutes; the parents hear when one goes down and when it's back.
+- **The integrations watch** (`health.ts`): every source checked every two minutes; the parents hear when one goes down and when it's back (their chat, phones, and their own ntfy topics).
 - **Presence** (`auth/presence.ts`): each screen's camera sensors for sign-out, and HA's `person.*` entities for who's home.
 - **The Mattermost bot** keeps its channels' members right.
 

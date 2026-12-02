@@ -3,6 +3,7 @@
  *  OpenAI-compatible model. Default: Argos.
  *
  *    EVAL_MODEL_URL=http://argos:8080/v1 EVAL_MODEL=faith node --import tsx server/scripts/eval.ts
+ *    EVAL_MODEL=gemma-4-e4b FAITH_LEAN="*" …   the same with lean turns (docs/lean.md)
  *
  *  Each case is a person (or a shared screen, a satellite, a group chat) asking
  *  something; the checks say what FAITH should and must not do. Prints a

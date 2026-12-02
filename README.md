@@ -1,5 +1,7 @@
 # FAITH: Family Agent for Intelligent Tasks & Help
 
+[![License: PolyForm Shield 1.0.0](https://img.shields.io/badge/license-PolyForm%20Shield%201.0.0-blue)](LICENSE)
+
 One assistant the whole family talks to, by text or voice, running entirely on
 your own hardware. FAITH is the family's front door: a home screen and
 homepage for every app, and an agent that can use all of them. Home Assistant
@@ -47,6 +49,7 @@ is its hands, and Argos (local models) is its brain.
 | Wiki | memory, notes, each person's context; it loads `context_for` when someone new starts talking |
 | ALLGlance | the day, tasks, chores, life events |
 | Home Assistant | devices and sensors, plus Mealie's shopping lists and meal plan through HA's Mealie integration |
+| Homebox | the house inventory: where things are, tags, adding and moving items ([setup](docs/setup.md#homebox-the-house-inventory)) |
 | Coinpile | money, only for that person |
 | Pondering Orb | Wizard's own dashboard, only for Wizard |
 | Hermes | big jobs, run in each person's own Hermes profile |
@@ -121,7 +124,7 @@ The demo prints a pairing code and PINs. A made-up family, wiki, ALLGlance and H
 | `android/` · `desktop/` | FAITH's own apps: [Android](docs/android.md), [desktop](docs/desktop.md) (Windows, macOS, Linux) |
 | `wakeword/` | wake words for HA's satellites: any phrase, as many as you like ([README](wakeword/README.md)) |
 | `config/faith.example.yaml` | every setting, commented |
-| `docs/` | [brand](docs/brand.md) · [rewards](docs/rewards.md) · [architecture](docs/architecture.md) · [setup](docs/setup.md) · [home assistant](docs/home-assistant.md) · [hub & sign-in](docs/hub.md) · [mattermost](docs/mattermost.md) · [apps](docs/clients.md) · [decisions](docs/decisions.md) · [roadmap](docs/roadmap.md) |
+| `docs/` | [brand](docs/brand.md) · [rewards](docs/rewards.md) · [architecture](docs/architecture.md) · [small models](docs/lean.md) · [setup](docs/setup.md) · [home assistant](docs/home-assistant.md) · [hub & sign-in](docs/hub.md) · [mattermost](docs/mattermost.md) · [apps](docs/clients.md) · [decisions](docs/decisions.md) · [roadmap](docs/roadmap.md) |
 
 ## API
 
@@ -168,6 +171,7 @@ FAITH ties these together. Each is its own repository:
 | [Wizard815/plaid-firefly-connector](https://github.com/Wizard815/plaid-firefly-connector) and [Wizard815/firefly-iii](https://github.com/Wizard815/firefly-iii) | the kid's card: approved money rewards are recorded as transfers to the child's account ([how](docs/rewards.md)) |
 | [home-assistant/core](https://github.com/home-assistant/core) | the house, Assist voice, phones, and the family dashboard |
 | [mealie-recipes/mealie](https://github.com/mealie-recipes/mealie) | meals and shopping lists, through Home Assistant's Mealie integration |
+| [sysadminsmedia/homebox](https://github.com/sysadminsmedia/homebox) | the house inventory: items, locations and tags |
 | [mattermost/mattermost](https://github.com/mattermost/mattermost) | the family's chats: a personal chat each, family, parents |
 
 Design references (not code FAITH uses):
@@ -181,4 +185,9 @@ Design references (not code FAITH uses):
 
 ## License
 
-MIT
+FAITH is source-available under the
+[PolyForm Shield License 1.0.0](LICENSE). You can read, run, change and share
+it for free, including at work. You can't sell it or offer it as a competing
+product or hosted service without permission: open an issue titled
+"License request" to ask. [docs/LICENSING.md](docs/LICENSING.md) explains it
+in plain English. Versions published before the switch stay under MIT.

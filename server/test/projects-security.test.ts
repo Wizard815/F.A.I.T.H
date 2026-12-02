@@ -149,3 +149,12 @@ test("security: from voice or an API token, nothing goes into Family without a Y
   assert.match(String(v.out.error), /needs someone to tap Yes/);
   assert.deepEqual(A.projects.threads("family").map((t) => t.title), ["Family reads"]);
 });
+
+test("security: kids (child is kid-lite, teen is kid-pro) never see or start Parents threads", async () => {
+  const projects = (await A.app.inject({ url: "/api/projects", headers: as(tokens.robin) })).json().projects.map((p: any) => p.id);
+  assert.ok(!projects.includes("parents"), `Robin sees ${projects.join(", ")}`);
+  const r = await A.app.inject({ method: "POST", url: "/api/projects/parents/threads", headers: as(tokens.robin), payload: { brief: "x" } });
+  assert.ok([403, 404].includes(r.statusCode), `Robin starting a Parents thread → ${r.statusCode}`);
+  const grown = (await A.app.inject({ url: "/api/projects", headers: as(tokens.wizard) })).json().projects.map((p: any) => p.id);
+  assert.ok(grown.includes("parents"), "a grown-up does see Parents");
+});
