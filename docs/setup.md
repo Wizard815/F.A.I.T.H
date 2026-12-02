@@ -262,3 +262,5 @@ Every app the family uses goes under `apps:` in `faith.yaml`. They become the la
 ## Tokens for other apps
 
 `faith token add household <name>` / `person <id> <name>` makes a token for FAITH's OpenAI-compatible endpoint (`/v1/chat/completions`, model `faith`). Omi, Open WebUI or a script can then talk to FAITH with that view's access and rules.
+
+Overseer reads FAITH's action log (`GET /api/admin/audit`) with an admin's person token: `faith token add person wizard overseer`. That token reads the log only. The rest of the admin console still needs the admin signed in, and a non-admin's token gets 403.
