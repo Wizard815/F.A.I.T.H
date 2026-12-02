@@ -85,3 +85,15 @@ test("removing an app ends its token", async () => {
   const dash = A.auth.addToken("client", "wizard-dash", "wizard");
   assert.equal((await A.app.inject({ url: "/api/me", headers: as(dash) })).json().id, "wizard", "D.A.S.H: a client token made with the CLI");
 });
+
+test("Overseer reads the action log with an admin's person token; nobody else's token does, and it can't change anything", async () => {
+  const admin = A.auth.addToken("person", "overseer", "wizard");
+  const r = await A.app.inject({ url: "/api/admin/audit", headers: as(admin) });
+  assert.equal(r.statusCode, 200, r.body);
+  assert.ok(Array.isArray(r.json()));
+  const notAdmin = A.auth.addToken("person", "sam-reader", "sam");
+  assert.equal((await A.app.inject({ url: "/api/admin/audit", headers: as(notAdmin) })).statusCode, 403);
+  const house = A.auth.addToken("household", "kitchen-script");
+  assert.equal((await A.app.inject({ url: "/api/admin/audit", headers: as(house) })).statusCode, 401);
+  assert.equal((await A.app.inject({ url: "/api/admin/devices", headers: as(admin) })).statusCode, 401, "the token reads the log, not the rest of the admin console");
+});

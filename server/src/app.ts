@@ -111,6 +111,17 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
     if (c.scope.person.role !== "admin") throw new AuthError(403, "Only an admin can do that.");
     return c;
   };
+  /** Read-only admin data (the action log) for an admin's person token too,
+   *  so Overseer can read it without a browser session. Changes still need
+   *  needAdmin. */
+  const needAdminReader = (req: FastifyRequest) => {
+    const c = need(req);
+    const signedIn = c.channel === "hub" || c.channel === "personal";
+    const adminToken = c.channel === "api" && (c as any).apiKind === "person";
+    if (c.scope.kind !== "person" || !(signedIn || adminToken)) throw new AuthError(401, "Sign in first, or use an admin's person token.");
+    if (c.scope.person.role !== "admin") throw new AuthError(403, "Only an admin can do that.");
+    return c;
+  };
   const person = (id: unknown) => {
     const p = personById(cfg(), String(id || ""));
     if (!p) throw new AuthError(404, "No one by that name here.");
@@ -439,7 +450,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
     return { ...s, hubs, pending_approvals: approvals.pendingCount(), integrations: { checked: checked.length, down: health.down().map((x) => x.label) } };
   });
 
-  const ctx = { cfg, db, env, auth, agent, approvals, registry, rewards, voices, presence, notifier, routines, skills, passkeys, apiCaller, needAdmin, person, health };
+  const ctx = { cfg, db, env, auth, agent, approvals, registry, rewards, voices, presence, notifier, routines, skills, passkeys, apiCaller, needAdmin, needAdminReader, person, health };
   registerHaRoutes(app, ctx);
   registerAdminRoutes(app, ctx);
   registerMcpRoutes(app, { agent, registry, apiCaller, name: () => cfg().name });

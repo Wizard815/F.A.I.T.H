@@ -16,7 +16,8 @@ import type { Health } from "../health.js";
 
 export type AdminCtx = {
   cfg: () => Config; db: Db; env: NodeJS.ProcessEnv; auth: Auth; approvals: Approvals; registry: Registry; rewards: Rewards; routines: Routines;
-  skills: Skills; voices: Voices; notifier: Notifier; health: Health; needAdmin: (req: FastifyRequest) => Caller & { scope: { kind: "person"; person: Person } }; person: (id: unknown) => Person;
+  skills: Skills; voices: Voices; notifier: Notifier; health: Health; needAdmin: (req: FastifyRequest) => Caller & { scope: { kind: "person"; person: Person } };
+  needAdminReader: (req: FastifyRequest) => Caller; person: (id: unknown) => Person;
 };
 
 /** FAITH's own page is the admin console: the family uses Home Assistant
@@ -102,7 +103,7 @@ export function registerAdminRoutes(app: FastifyInstance, x: AdminCtx) {
   app.post("/api/admin/rewards/payouts/:id/retry", async (req) => { needAdmin(req); return rewards.pay((req.params as any).id); });
 
   // ---- the action log, and tokens ----
-  app.get("/api/admin/audit", async (req) => { needAdmin(req); return x.db.prepare("SELECT * FROM audit ORDER BY id DESC LIMIT 200").all(); });
+  app.get("/api/admin/audit", async (req) => { x.needAdminReader(req); return x.db.prepare("SELECT * FROM audit ORDER BY id DESC LIMIT 200").all(); });
   app.get("/api/admin/tokens", async (req) => { needAdmin(req); return auth.tokens(); });
   app.post("/api/admin/tokens", async (req) => {
     needAdmin(req);
