@@ -1,0 +1,69 @@
+# FAITH all-in-one: the server, the web app and the wake-word server
+# (wakeword/) in one image, so Unraid runs one FAITH container instead of two.
+#
+#   docker compose -f docker-compose.all-in-one.example.yml up -d --build
+#
+# FAITH starts the wake-word server itself (FAITH_WAKE) and starts it again if
+# it stops. It's bigger than the plain image (Python, Vosk, onnxruntime): use
+# Dockerfile when you don't use wake words.
+ARG BASE=python:3.12.16-slim-trixie
+
+FROM node:22-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY server/package.json server/
+COPY web/package.json web/
+RUN npm ci --no-audit --no-fund
+COPY server server
+COPY web web
+RUN npm run build && npm prune --omit=dev
+
+# Node itself: one binary, taken from the same image the build used.
+FROM node:22-slim AS node
+
+FROM ${BASE}
+ENV NODE_ENV=production \
+    PORT=8097 \
+    FAITH_DATA=/data \
+    FAITH_CONFIG=/config/faith.yaml \
+    FAITH_WEB=/app/web/dist \
+    NODE_NO_WARNINGS=1 \
+    FAITH_WAKE=/wake/server.py \
+    WAKE_WORDS_FILE=/wake-config/wake_words.txt \
+    WAKE_MODELS=/wake-config/models \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+# ffmpeg: photos and videos for the vision model, and the wake words' --test.
+# libstdc++6: node needs it; the Python image doesn't always carry it.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg libstdc++6 \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+
+# The wake-word server, as in wakeword/Dockerfile.
+WORKDIR /wake
+COPY wakeword/requirements.txt wakeword/fetch_models.py ./
+RUN pip install --no-deps -r requirements.txt && python fetch_models.py /wake
+COPY wakeword/engines.py wakeword/server.py wakeword/common_en.txt wakeword/wake_words.example.txt ./
+
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY server/package.json server/
+COPY web/package.json web/
+COPY --from=build /app/node_modules node_modules
+COPY --from=build /app/server/dist server/dist
+COPY --from=build /app/web/dist web/dist
+COPY server/skills server/skills
+COPY config/faith.example.yaml /app/faith.example.yaml
+# uid 1000, the same as the plain image's node user, so the same folders work.
+RUN useradd --uid 1000 --create-home --shell /usr/sbin/nologin faith \
+ && printf '#!/bin/sh\nexec node /app/server/dist/cli.js "$@"\n' > /usr/local/bin/faith && chmod +x /usr/local/bin/faith \
+ && mkdir -p /data /config /wake-config && chown -R faith:faith /data /config /wake-config
+USER faith
+VOLUME ["/data", "/config", "/wake-config"]
+EXPOSE 8097 10300 10400
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8097)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+CMD ["node", "server/dist/index.js"]

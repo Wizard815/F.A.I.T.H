@@ -53,6 +53,14 @@ if (cfg().wyoming) {
   app.log.info(`Speech-to-text for Home Assistant (Wyoming) on port ${port}${voices.enabled() ? ", with voice ID" : ""}.`);
   app.addHook("onClose", async () => stt.close());
 }
+if (process.env.FAITH_WAKE) {
+  // The all-in-one image (Dockerfile.all-in-one) carries the wake-word server; run it here.
+  const { Child } = await import("./child.js");
+  const wake = new Child({ name: "wake words", command: process.env.FAITH_WAKE_PYTHON || "python3", args: [process.env.FAITH_WAKE], file: process.env.FAITH_WAKE, log: app.log });
+  wake.start();
+  app.log.info("Wake words for Home Assistant (Wyoming) on port 10400, in this container.");
+  app.addHook("onClose", async () => wake.stop());
+}
 await app.listen({ port: cfg().port, host: process.env.HOST || "0.0.0.0" });
 app.log.info(`${cfg().name} is up. Model: ${cfg().model.base_url} (${cfg().model.model || "server default"}).`);
 for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, async () => { await app.close(); process.exit(0); });
