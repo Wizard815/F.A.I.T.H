@@ -30,6 +30,9 @@ export type LoopOpts = {
   onEvent?: (e: LoopEvent) => void; signal?: AbortSignal;
   /** The model's queue, and whether this turn is a big job running in the background (it waits behind quick ones). */
   gate?: ModelGate; background?: () => boolean;
+  /** The turn isn't done until one of these tools ran ("remember ..." needs a save): if the model stops
+   *  without one, it is told `nudge` once and goes on. */
+  mustUse?: { tools: string[]; nudge: string };
 };
 
 /** Run the loop, streaming text when the server streams. Servers that ignore
@@ -38,7 +41,7 @@ const RETRY_MS = [1500, 4000], MAX_PROMOTED = 12;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, Number(process.env.FAITH_RETRY_SCALE ?? 1) * ms));
 
 export async function runLoop(o: LoopOpts): Promise<{ text: string; toolsUsed: string[] }> {
-  const msgs = [...o.messages], used: string[] = []; let full = "";
+  const msgs = [...o.messages], used: string[] = []; let full = "", nudged = false;
   const schema = (t: LoopTool) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } });
   const tools = o.tools.map(schema), shown = new Set(o.tools.map((t) => t.name));
   /** A loaded skill names the tools its steps use: offer those it names that the router left out. */
@@ -108,7 +111,14 @@ export async function runLoop(o: LoopOpts): Promise<{ text: string; toolsUsed: s
     const said = visible(text);
     full += said;
     const real = calls.filter(Boolean).map((c, i) => ({ ...c, id: c.id || `call_${round}_${i}` }));
-    if (!real.length) return { text: full.trim(), toolsUsed: used };
+    if (!real.length) {
+      const must = o.mustUse;
+      if (!must || nudged || round + 1 >= o.maxRounds || used.some((u) => must.tools.includes(u))) return { text: full.trim(), toolsUsed: used };
+      nudged = true;
+      msgs.push({ role: "assistant", content: text || null }, { role: "user", content: must.nudge });
+      if (said) { full += "\n\n"; emit({ type: "text", delta: "\n\n" }); }
+      continue;
+    }
     msgs.push({ role: "assistant", content: text || null, tool_calls: real.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.args || "{}" } })) });
     for (const c of real) {
       if (o.signal?.aborted) throw new ModelError(499, "Stopped.");
