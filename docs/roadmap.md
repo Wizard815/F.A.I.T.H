@@ -49,3 +49,7 @@
 ## Next
 
 1. **A run on the real Unraid HA VM** with a real satellite and real voices. Synthetic voices are easier to tell apart than family members.
+
+## Ideas
+
+- **L.I.N.K** (Legendary Initiative & Navigation Keeper): FAITH's brother in the model stack, and Wizard's alone. He's FAITH's male counterpart but does more than chat: he may become the main model behind T.I.T.A.N and Overseer. Only a name and an idea for now; he'll get his own repo later. One likely shape: a `link` model name in Argos on the same main model as FAITH (an alias, so no extra GPU memory), with his personality and voice living in the app he talks through.
