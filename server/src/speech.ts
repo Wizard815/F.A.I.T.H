@@ -1,8 +1,10 @@
 import { envValue, type Config } from "./config.js";
 import { ModelError } from "./harness/llm.js";
+import { needModelCalls } from "./modelcalls.js";
 
 /** Speech to text through the model server (Argos's OpenAI-compatible /audio/transcriptions). */
 export async function transcribe(cfg: Config, env: NodeJS.ProcessEnv, audio: Buffer, mime: string) {
+  needModelCalls();
   const m = cfg.model, key = envValue(m.api_key_env, env);
   const form = new FormData();
   form.append("file", new Blob([new Uint8Array(audio)], { type: mime }), `speech.${mime.split("/")[1]?.split(";")[0] || "webm"}`);
@@ -39,6 +41,7 @@ export function speakable(text: string) {
 
 /** Text to speech through the model server (Argos's OpenAI-compatible /audio/speech). */
 export async function synthesize(cfg: Config, env: NodeJS.ProcessEnv, text: string, format: "mp3" | "wav" = "mp3", voice?: string) {
+  needModelCalls();
   const m = cfg.model, v = cfg.voice, key = envValue(m.api_key_env, env);
   let r: Response;
   try {

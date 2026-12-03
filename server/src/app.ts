@@ -4,6 +4,7 @@ import fstatic from "@fastify/static";
 import { existsSync } from "node:fs";
 import type { Config } from "./config.js";
 import { openDb, type Db } from "./db.js";
+import { loadModelCalls, needModelCalls } from "./modelcalls.js";
 import { Auth, AuthError } from "./auth/sessions.js";
 import { Passkeys } from "./auth/passkeys.js";
 import { Presence } from "./auth/presence.js";
@@ -39,6 +40,7 @@ export type App = Awaited<ReturnType<typeof buildApp>>;
 export async function buildApp(opts: { config: () => Config; dataFile: string; webDir?: string; env?: NodeJS.ProcessEnv; logger?: boolean; db?: Db }) {
   const cfg = opts.config, env = opts.env ?? process.env;
   const db = opts.db ?? openDb(opts.dataFile);
+  loadModelCalls(db, /^off$/i.test(env.FAITH_MODEL_CALLS || ""));
   const registry = new Registry(cfg, env);
   const presence = new Presence(cfg, registry.ha ? (id) => registry.ha!.state(id) : undefined);
   const auth = new Auth(db, cfg, presence);
@@ -280,7 +282,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
   // ---------- voice: speech in and out through Argos ----------
   const modelKey = () => envValue(cfg().model.api_key_env, env);
   app.post("/api/voice/transcribe", async (req) => {
-    need(req);
+    need(req); needModelCalls();
     const buf = req.body as Buffer;
     if (!Buffer.isBuffer(buf) || !buf.length) throw new AuthError(400, "Send the recording as audio/* bytes.");
     const type = String(req.headers["content-type"] || "audio/webm").split(";")[0];
@@ -295,7 +297,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
     return { text: String(d.text || "").trim() };
   });
   app.post("/api/voice/speak", async (req, reply) => {
-    need(req);
+    need(req); needModelCalls();
     const text = String((req.body as any)?.text || "").slice(0, 4000);
     if (!text.trim()) throw new AuthError(400, "Nothing to say.");
     let r: Response;

@@ -13,6 +13,7 @@ import type { Notifier } from "../notifier.js";
 import type { Caller } from "../scope.js";
 
 import type { Health } from "../health.js";
+import { modelCallsOn, setModelCalls } from "../modelcalls.js";
 
 export type AdminCtx = {
   cfg: () => Config; db: Db; env: NodeJS.ProcessEnv; auth: Auth; approvals: Approvals; registry: Registry; rewards: Rewards; routines: Routines;
@@ -23,6 +24,16 @@ export type AdminCtx = {
  *  (and Mattermost). Everything here needs an admin signed in. */
 export function registerAdminRoutes(app: FastifyInstance, x: AdminCtx) {
   const { cfg, auth, rewards, routines, skills, voices, needAdmin } = x;
+
+  // ---- the "Model calls" switch: off stops every model call, not the container ----
+  app.get("/api/admin/model-calls", async (req) => { needAdmin(req); return { on: modelCallsOn() }; });
+  app.put("/api/admin/model-calls", async (req) => {
+    const a = needAdmin(req), on = (req.body as any)?.on;
+    if (typeof on !== "boolean") throw new AuthError(400, 'Send {"on": true} or {"on": false}.');
+    setModelCalls(x.db, on);
+    x.db.prepare("INSERT INTO audit (at, who, channel, tool, summary, ok) VALUES (?, ?, ?, ?, ?, 1)").run(Date.now(), a.scope.person.id, a.channel, "model_calls", on ? "Model calls switched on" : "Model calls switched off");
+    return { on };
+  });
 
   // ---- overview: is everything connected? ----
   app.get("/api/admin/overview", async (req) => {

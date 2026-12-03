@@ -43,6 +43,7 @@ Each person in `people:` has a `role`. Tokens decide what each person can *see*;
   - Set `voice.tts_model` and `voice.tts_voice` for `/v1/audio/speech`.
   - The screen's 🎤 button records, Argos transcribes, and the reply is spoken when 🔊 is on, or always when you spoke.
 - Argos serves models on demand: the first question after a while can take as long as a model load.
+- **Switching model calls off:** the **Model calls** switch on the admin page's Overview stops every model call FAITH makes (chat, cameras and photos, speech in and out, the tool router, Hermes jobs) without stopping the container. Sign-in, the board, approvals and the apps keep working; asking FAITH something answers that model calls are off. The switch is saved, so it stays off after a restart, and the action log says who flipped it. API (admin): `GET /api/admin/model-calls`, `PUT` with `{"on": false}`. `FAITH_MODEL_CALLS=off` starts FAITH with it off. Argos can also block FAITH on its Callers page.
 
 ## Family wiki (LLM-will-remember-this)
 

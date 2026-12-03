@@ -1,6 +1,7 @@
 import { envValue, type Config } from "./config.js";
 import { call, ToolError } from "./connectors/types.js";
 import { visible } from "./harness/llm.js";
+import { needModelCalls } from "./modelcalls.js";
 
 /** One picture to the local vision model (Argos), one plain description back.
  *  For cameras: the picture never goes further than the model, and only the
@@ -15,6 +16,7 @@ const LOOK = [
 
 /** `known`: who HA's face recognition says is there. The model uses that name and names nobody else. */
 export async function look(cfg: Config, env: NodeJS.ProcessEnv, image: string, question?: string, known?: string): Promise<string> {
+  needModelCalls();
   const key = envValue(cfg.model.api_key_env, env);
   const r = await call(`${cfg.model.base_url}/chat/completions`, {
     method: "POST", timeoutMs: cfg.model.timeout_s * 1000,

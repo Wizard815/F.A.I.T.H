@@ -297,3 +297,31 @@ test("a photo goes to the vision model as an image part", async () => {
   assert.equal(last.messages.at(-1).content[1].type, "image_url");
   cfg.model.vision_model = undefined;
 });
+
+test("Model calls switch: off stops every model call without stopping FAITH, and stays off after a restart", async () => {
+  const dev = await pairedHub();
+  const kid = cookies(await A.app.inject({ method: "POST", url: "/api/auth/pin", cookies: { faith_device: dev }, payload: { person: "kid", pin: "1111" } })).faith_session;
+  assert.equal((await A.app.inject({ method: "PUT", url: "/api/admin/model-calls", cookies: { faith_device: dev, faith_session: kid }, payload: { on: false } })).statusCode, 403);
+  const wiz = cookies(await A.app.inject({ method: "POST", url: "/api/auth/pin", cookies: { faith_device: dev }, payload: { person: "wizard", pin: "2468" } })).faith_session;
+  const admin = { faith_device: dev, faith_session: wiz };
+  const off = await A.app.inject({ method: "PUT", url: "/api/admin/model-calls", cookies: admin, payload: { on: false } });
+  assert.equal(off.statusCode, 200, off.body);
+  const before = model.calls.length;
+  const tok = A.auth.addToken("household", "switch-test");
+  const r = await A.app.inject({ method: "POST", url: "/v1/chat/completions", headers: { authorization: `Bearer ${tok}` }, payload: { messages: [{ role: "user", content: "hi" }] } });
+  assert.equal(r.statusCode, 503);
+  assert.match(r.json().error, /switched off/);
+  const chat = sse((await A.app.inject({ method: "POST", url: "/api/chat", cookies: admin, payload: { text: "hi" } })).body);
+  assert.ok(JSON.stringify(chat).includes("switched off"), JSON.stringify(chat));
+  assert.equal((await A.app.inject({ method: "POST", url: "/api/voice/speak", cookies: admin, payload: { text: "hello" } })).statusCode, 503);
+  assert.equal(model.calls.length, before, "nothing may reach the model while off");
+  assert.equal((await A.app.inject({ url: "/api/session", cookies: admin })).statusCode, 200); // the rest of FAITH still works
+  // A restart on the same database keeps it off; the audit log says who did it.
+  const again = await buildApp({ config: () => parseConfig({ name: "Faith", model: { base_url: model.url }, people: [{ id: "wizard", name: "Wizard", role: "admin" }] }, {}), dataFile: ":memory:", db: A.db, env });
+  assert.equal((await A.app.inject({ url: "/api/admin/model-calls", cookies: admin })).json().on, false);
+  await again.app.close();
+  assert.ok((A.db.prepare("SELECT * FROM audit WHERE tool = 'model_calls'").all() as any[]).some((a) => a.who === "wizard" && /off/.test(a.summary)));
+  assert.equal((await A.app.inject({ method: "PUT", url: "/api/admin/model-calls", cookies: admin, payload: { on: true } })).json().on, true);
+  script = () => ({ content: "back" });
+  assert.equal((await A.app.inject({ method: "POST", url: "/v1/chat/completions", headers: { authorization: `Bearer ${tok}` }, payload: { messages: [{ role: "user", content: "hi" }] } })).statusCode, 200);
+});

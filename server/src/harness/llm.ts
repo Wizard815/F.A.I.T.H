@@ -4,6 +4,7 @@
  *  Golem loop (server/src/integrations/llm.ts, MIT). */
 
 import type { ModelGate } from "./gate.js";
+import { needModelCalls } from "../modelcalls.js";
 
 export type Msg = { role: "system" | "user" | "assistant" | "tool"; content: string | null | { type: string; [k: string]: unknown }[]; tool_calls?: any[]; tool_call_id?: string };
 export type LoopTool = { name: string; description: string; parameters: Record<string, unknown>; run: (args: any) => Promise<unknown> };
@@ -49,6 +50,7 @@ export async function runLoop(o: LoopOpts): Promise<{ text: string; toolsUsed: s
   };
   const emit = o.onEvent ?? (() => {});
   for (let round = 0; round < o.maxRounds; round++) {
+    needModelCalls();
     // Wait for a turn at the model (quick questions first), and hold it only while it answers.
     const release = o.gate ? await o.gate.acquire(o.background) : () => {};
     const { text, calls } = await (async () => { try {
