@@ -3,12 +3,18 @@ import { sha256 } from "../secrets.js";
 import type { Caller } from "../scope.js";
 import { ToolError, type Connector, type Tool } from "./types.js";
 
+/** What a connector needs from a tool server: its tools, and a way to call one. */
+export interface ToolClient {
+  tools(): Promise<McpTool[]>;
+  call(name: string, args: Record<string, unknown>): Promise<{ isError: boolean; text: string; structured?: unknown }>;
+}
+
 export type McpTool = { name: string; description?: string; inputSchema?: any; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } };
 
 /** JSON-RPC over MCP Streamable HTTP with a bearer token. Answers may be JSON
  *  or an SSE stream. Stateless servers (the wiki bridge, ALLGlance, Orb,
  *  Coinpile, Argos) ignore the session id; stateful ones get it back. */
-export class McpClient {
+export class McpClient implements ToolClient {
   private session = ""; private nextId = 1; private ready = false;
   constructor(private url: string, private token: string | undefined, private timeoutMs = 60000) {}
 
@@ -64,9 +70,12 @@ export function isReadOnly(t: McpTool) {
  *  token for that scope means the source simply isn't offered. */
 export class McpConnector implements Connector {
   id: string;
-  private clients = new Map<string, McpClient>();
+  private clients = new Map<string, ToolClient>();
   private cache = new Map<string, { at: number; tools: McpTool[] }>();
-  constructor(private cfg: McpCfg, private env: NodeJS.ProcessEnv = process.env, private ttlMs = 5 * 60_000) { this.id = cfg.id; }
+  constructor(protected cfg: McpCfg, protected env: NodeJS.ProcessEnv = process.env, private ttlMs = 5 * 60_000) { this.id = cfg.id; }
+
+  /** The client for one token (a satellite answers through its link instead of HTTP). */
+  protected makeClient(url: string, token: string | undefined): ToolClient { return new McpClient(url, token); }
 
   describe() { return this.cfg.description || `${this.id} (MCP)`; }
 
@@ -83,7 +92,7 @@ export class McpConnector implements Connector {
     const url = this.url(), k = sha256(`${url}\n${token}`);
     if (/from-env\.invalid/.test(url)) throw new ToolError(`${this.id}: ${this.cfg.url_env} is empty.`);
     let c = this.clients.get(k);
-    if (!c) { c = new McpClient(url, token === NO_TOKEN ? undefined : token); this.clients.set(k, c); }
+    if (!c) { c = this.makeClient(url, token === NO_TOKEN ? undefined : token); this.clients.set(k, c); }
     return { c, k };
   }
   publicName(name: string) {
@@ -93,6 +102,7 @@ export class McpConnector implements Connector {
   }
 
   async ping(caller: Caller) {
+    await this.ready();
     const token = this.tokenFor(caller);
     if (!token) throw new ToolError("no token for this view");
     const { c, k } = this.client(token);
@@ -107,7 +117,7 @@ export class McpConnector implements Connector {
   private warned = new Set<string>();
   /** Who the server says a token is, from whoami's first line: "You are acting for: Sam (member, id sam)."
    *  null when the server has no whoami, or answers in another shape (then nothing is checked). */
-  private async identity(c: McpClient, k: string, tools: McpTool[]) {
+  private async identity(c: ToolClient, k: string, tools: McpTool[]) {
     if (this.cfg.check_identity === false || !tools.some((t) => t.name === "whoami")) return null;
     const hit = this.identities.get(k);
     if (hit && Date.now() - hit.at < 10 * 60_000) return hit.who;
@@ -120,7 +130,7 @@ export class McpConnector implements Connector {
   }
   /** Why this token mustn't be used for this caller's view, or null. Privacy comes from tokens:
    *  a person's view gets that person's own token, a shared view a shared agent's, and never the master key. */
-  private async wrongToken(caller: Caller, c: McpClient, k: string, tools: McpTool[]): Promise<string | null> {
+  private async wrongToken(caller: Caller, c: ToolClient, k: string, tools: McpTool[]): Promise<string | null> {
     if (this.cfg.auth === "none") return null;
     const who = await this.identity(c, k, tools);
     if (!who) return null;
@@ -139,9 +149,13 @@ export class McpConnector implements Connector {
     return null;
   }
 
+  /** Throws when the source can't be asked at all (a satellite that isn't connected). */
+  protected async ready(): Promise<void> {}
+
   async tools(caller: Caller): Promise<Tool[]> {
     const token = this.tokenFor(caller);
     if (!token) return [];
+    await this.ready();
     const { c, k } = this.client(token);
     let hit = this.cache.get(k);
     if (!hit || Date.now() - hit.at > this.ttlMs) { hit = { at: Date.now(), tools: await c.tools() }; this.cache.set(k, hit); }

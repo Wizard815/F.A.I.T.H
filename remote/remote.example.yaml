@@ -1,0 +1,17 @@
+# faith-remote: what this PC offers the main FAITH. Nothing is offered unless listed here.
+home: http://<faith-ip>:8097                 # the main FAITH, reachable from this PC
+link_token_env: FAITH_REMOTE_LINK            # same value as link_token_env on the main FAITH
+
+servers:                                     # MCP servers on this PC (Streamable HTTP)
+  - id: printer
+    url: http://127.0.0.1:9100/mcp
+    token_env: PRINTER_MCP_TOKEN             # if that server wants one
+    tools: ["print_*"]                       # this PC's own allowlist; FAITH sees printer_print_...
+
+views:                                       # each token the main FAITH sends, and what it may use here
+  - name: household                          # = household_token_env on the main FAITH
+    token_env: VIEW_TOKEN_HOUSEHOLD
+    tools: ["printer_print_status"]
+  - name: wizard                             # = PC2_TOKEN_WIZARD on the main FAITH
+    token_env: VIEW_TOKEN_WIZARD
+    tools: ["printer_*"]

@@ -154,6 +154,16 @@ connectors:
     heard: true                              # what Omi heard is context: changes after it wait for a Yes
     roles: [admin, parent]
 
+  # Tools that live on another PC (a printer, its files, a local app): run faith-remote there
+  # (docs/remote.md). It calls in, so it has no url.
+  # - id: pc2
+  #   type: remote
+  #   description: "the office PC: its printer"
+  #   link_token_env: FAITH_REMOTE_LINK_PC2  # the remote's own token for calling in
+  #   person_token_env: PC2_TOKEN_{ID}       # each view's token; remote.yaml says what each may use there
+  #   household_token_env: PC2_TOKEN_HOUSEHOLD
+  #   roles: [admin, parent]
+
   - id: orb
     type: mcp
     url: http://<server-ip>:8095/mcp

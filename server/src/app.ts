@@ -26,6 +26,7 @@ import { registerAdminRoutes } from "./routes/admin.js";
 import { Health } from "./health.js";
 import { registerMcpRoutes } from "./routes/mcp.js";
 import { registerOmiRoutes } from "./routes/omi.js";
+import { registerRemoteRoutes } from "./routes/remote.js";
 import { registerBoardRoutes } from "./routes/board.js";
 import { Board } from "./board/board.js";
 import { BoardTools } from "./board/tools.js";
@@ -437,6 +438,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
   registerHaRoutes(app, ctx);
   registerAdminRoutes(app, ctx);
   registerMcpRoutes(app, { agent, registry, apiCaller, name: () => cfg().name });
+  registerRemoteRoutes(app, { registry, needAdmin });
   const omi = registerOmiRoutes(app, { cfg, db, auth, notifier });
   registerBoardRoutes(app, { cfg, env, board, agent, registry, need, needPerson });
 

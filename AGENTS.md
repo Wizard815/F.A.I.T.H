@@ -16,6 +16,7 @@ FAITH is the family's front-end agent: one container (server + web app) and a Ho
 | `server/src/wyoming.ts` | speech-to-text for HA's voice pipeline (Wyoming), which also notes who spoke | `npm test`; HA's own client: see `docs/home-assistant.md` |
 | `android/` | the Android app ([docs/android.md](docs/android.md)), on the [clients contract](docs/clients.md) | `cd android && ./gradlew assembleDebug testDebugUnitTest` |
 | `desktop/` | the desktop app (Electron; [docs/desktop.md](docs/desktop.md)), on the clients contract; its own npm package, outside the workspaces | `cd desktop && npm ci && npm test && npm run build && xvfb-run -a npm run e2e` |
+| `server/src/remote.ts` | faith-remote: another PC's MCP servers as one connector; it dials in ([docs/remote.md](docs/remote.md)) | `npm test` (`server/test/remote.test.ts`) |
 | `server/src/mattermost.ts` | the Mattermost bot (personal, family, parents chats) | `npm test`; real Mattermost: `server/scripts/mattermost/` (see `docs/mattermost.md`) |
 
 ## Rules
