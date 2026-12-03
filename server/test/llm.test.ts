@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { runLoop, visible } from "../src/harness/llm.js";
+import { missingArgs, runLoop, visible } from "../src/harness/llm.js";
 
 // A model server that's busy or swapping models (Argos/llama-swap) gets two more tries.
 test("the model answering 503 for a moment is tried again; a lasting error is reported plainly", async () => {
@@ -50,4 +50,29 @@ test("a model's reasoning in the answer (<think>, </think:id>) isn't shown", () 
   assert.equal(visible("Fish tacos."), "Fish tacos.");
   assert.equal(visible("<think>still thinking when it stopped"), "");
   assert.equal(visible("Done. <think>hmm"), "Done. ");
+});
+
+test("a call that leaves out a required argument isn't run, and says what's missing", async () => {
+  assert.deepEqual(missingArgs({ type: "object", required: ["text"] }, {}), ["text"]);
+  assert.deepEqual(missingArgs({ type: "object", required: ["text"] }, { text: "" }), ["text"]);
+  assert.deepEqual(missingArgs({ type: "object", required: ["text"] }, { text: "x" }), []);
+  assert.deepEqual(missingArgs({}, {}), []);
+  let n = 0; const seen: string[] = [];
+  const s = createServer(async (req, res) => {
+    let body = ""; for await (const ch of req) body += ch; n++;
+    const msgs = JSON.parse(body).messages; const last = msgs[msgs.length - 1];
+    if (last.role === "tool") seen.push(last.content);
+    const call = (args: string) => ({ role: "assistant", content: null, tool_calls: [{ id: `c${n}`, type: "function", function: { name: "memory_log", arguments: args } }] });
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ choices: [{ message: n === 1 ? call("{}") : n === 2 ? call('{"text":"Volcano project due Friday"}') : { role: "assistant", content: "Saved." } }] }));
+  });
+  await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
+  const ran: any[] = [];
+  try {
+    const r = await runLoop({ baseUrl: `http://127.0.0.1:${(s.address() as AddressInfo).port}`, model: "m", messages: [{ role: "user", content: "remember my volcano project is due Friday" }], maxRounds: 4,
+      tools: [{ name: "memory_log", description: "", parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, run: async (a: any) => { ran.push(a); return { ok: true }; } }] });
+    assert.equal(r.text, "Saved.");
+    assert.deepEqual(ran, [{ text: "Volcano project due Friday" }], "only the filled-in call ran");
+    assert.match(seen[0], /memory_log needs text/);
+  } finally { s.close(); }
 });
