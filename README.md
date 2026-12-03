@@ -95,6 +95,7 @@ The demo prints a pairing code and PINs. A made-up family, wiki, ALLGlance and H
    mkdir -p /mnt/user/appdata/faith/{data,config} && cp config/faith.example.yaml /mnt/user/appdata/faith/config/faith.yaml
    chown -R 1000:1000 /mnt/user/appdata/faith        # the container runs as node (uid 1000)
    ```
+   One container instead of two: copy `docker-compose.all-in-one.example.yml` instead. It carries the wake words for Home Assistant inside FAITH's container (`Dockerfile.all-in-one`).
 2. **Let FAITH find your services**, or fill the config in by hand.
    - `docker compose build && docker compose run --rm faith faith init --hosts <server-ip>,<ha-ip>`
    - It looks for each service on those hosts (and its usual container name) and asks who's in the family.
@@ -124,7 +125,7 @@ The demo prints a pairing code and PINs. A made-up family, wiki, ALLGlance and H
 | `android/` · `desktop/` | FAITH's own apps: [Android](docs/android.md), [desktop](docs/desktop.md) (Windows, macOS, Linux) |
 | `wakeword/` | wake words for HA's satellites: any phrase, as many as you like ([README](wakeword/README.md)) |
 | `config/faith.example.yaml` | every setting, commented |
-| `docs/` | [brand](docs/brand.md) · [rewards](docs/rewards.md) · [architecture](docs/architecture.md) · [small models](docs/lean.md) · [setup](docs/setup.md) · [home assistant](docs/home-assistant.md) · [hub & sign-in](docs/hub.md) · [mattermost](docs/mattermost.md) · [apps](docs/clients.md) · [decisions](docs/decisions.md) · [roadmap](docs/roadmap.md) |
+| `docs/` | [brand](docs/brand.md) · [rewards](docs/rewards.md) · [architecture](docs/architecture.md) · [small models](docs/lean.md) · [setup](docs/setup.md) · [home assistant](docs/home-assistant.md) · [hub & sign-in](docs/hub.md) · [mattermost](docs/mattermost.md) · [apps](docs/clients.md) · [tools on another PC](docs/remote.md) · [decisions](docs/decisions.md) · [roadmap](docs/roadmap.md) |
 
 ## API
 

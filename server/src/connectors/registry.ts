@@ -6,6 +6,7 @@ import { Homebox } from "./homebox.js";
 import { McpConnector } from "./mcp.js";
 import { Immich } from "./immich.js";
 import { Mealie } from "./mealie.js";
+import { Remotes, RemoteToolsConnector } from "./remote.js";
 import { Studio } from "./studio.js";
 import type { Connector, Tool } from "./types.js";
 
@@ -19,12 +20,16 @@ export type ToolSet = { tools: Tool[]; sources: string[]; problems: string[] };
 export class Registry {
   connectors: Connector[] = [];
   ha?: HomeAssistant;
+  /** FAITH's helpers on other PCs (faith-remote), which dial in. */
+  remotes: Remotes;
   /** Add a connector that isn't in the config (FAITH's own tools). */
   add(c: Connector) { this.connectors.push(c); }
 
   constructor(private cfg: () => Config, env: NodeJS.ProcessEnv = process.env) {
+    this.remotes = new Remotes(cfg, env);
     for (const c of cfg().connectors) {
-      if (c.type === "mcp") this.connectors.push(new McpConnector(c, env));
+      if (c.type === "remote") this.connectors.push(new RemoteToolsConnector(c, env, this.remotes));
+      else if (c.type === "mcp") this.connectors.push(new McpConnector(c, env));
       else if (c.type === "homeassistant") { this.ha = new HomeAssistant(c, cfg, env); this.connectors.push(this.ha); }
       else if (c.type === "hermes") this.connectors.push(new Hermes(c, env));
       else if (c.type === "studio") this.connectors.push(new Studio(c, env));

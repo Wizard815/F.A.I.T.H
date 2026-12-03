@@ -56,6 +56,8 @@ Use openWakeWord's automatic training ([its README](https://github.com/dscripka/
 
 ## Run
 
+To skip the second container, use the all-in-one image instead (`Dockerfile.all-in-one`, `docker-compose.all-in-one.example.yml` in the repo root): FAITH runs this server itself, restarts it if it stops, and reads `/wake-config` instead of `/config` (so `docker exec faith python /wake/server.py --check`). It's off when `FAITH_WAKE` is empty.
+
 The compose file next to FAITH's (`docker-compose.example.yml`) has it as `faith-wake`:
 
 ```bash

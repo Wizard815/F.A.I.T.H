@@ -43,6 +43,7 @@ Each person in `people:` has a `role`. Tokens decide what each person can *see*;
   - Set `voice.tts_model` and `voice.tts_voice` for `/v1/audio/speech`.
   - The screen's 🎤 button records, Argos transcribes, and the reply is spoken when 🔊 is on, or always when you spoke.
 - Argos serves models on demand: the first question after a while can take as long as a model load.
+- **Switching model calls off:** the **Model calls** switch on the admin page's Overview stops every model call FAITH makes (chat, cameras and photos, speech in and out, the tool router, Hermes jobs) without stopping the container. Sign-in, the board, approvals and the apps keep working; asking FAITH something answers that model calls are off. The switch is saved, so it stays off after a restart, and the action log says who flipped it. API (admin): `GET /api/admin/model-calls`, `PUT` with `{"on": false}`. `FAITH_MODEL_CALLS=off` starts FAITH with it off. Argos can also block FAITH on its Callers page.
 
 ## Family wiki (LLM-will-remember-this)
 
@@ -70,6 +71,7 @@ node scripts/family-setup.mjs add-member --name Robin --role child     # both ki
 - **How FAITH uses it as memory:**
   - **Whoever is talking gets their context** at the start of a chat, again every 15 minutes, and when the day changes. In a group chat or by voice that's the speaker, through the shared token: only what they share with the family.
   - **"Remember that…"** goes to `memory_log`, under "Decisions / facts worth keeping", in the notes of **whoever said it**. FAITH sets that in code (`teller_tools`), not only in the prompt. If Sam says "remember Wizard's present is a watch" in the family chat, it lands in Sam's notes, not Wizard's. Only `household` is kept as the model gave it.
+  - **"Noted" isn't saved.** Small local models often answer "noted" without calling the wiki, or skip it because a similar note is already there. When a message asks FAITH to remember something ("remember…", "don't forget…", "make a note…"), FAITH offers `memory_log` whatever the tool router picks, tells the model to save it, and if the model stops without saving, tells it once more. If it still doesn't save, the answer may say "noted" with nothing written: check the action log for a `memory_log` line.
   - **Recall.** The context is only today's note, so FAITH searches the person's notes before answering about something they told it before. `always: [memory_log, notes_search]` keeps those offered for every question.
   - **Finished chats are filed.** When a personal chat is put away ("new topic", or 4 quiet hours), it goes to that person's `raw/sources/` as a source for the wiki's Ingest (`memory.file_conversations`). Group chats and shared screens aren't filed.
   - The morning brief mentions the person's follow-ups; the evening wrap-up asks what's worth remembering.

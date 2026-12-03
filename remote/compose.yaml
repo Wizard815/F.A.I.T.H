@@ -1,0 +1,22 @@
+# faith-remote on another PC: offers that PC's MCP servers to the main FAITH.
+# It calls in, so it publishes no port. See docs/remote.md.
+#
+#   cp remote/remote.example.yaml remote/remote.yaml   # home, servers, views
+#   cp remote/.env.example remote/.env                 # the link token and view tokens
+#   docker compose -f remote/compose.yaml up -d --build
+#   docker exec faith-remote node server/dist/remote.js check
+services:
+  faith-remote:
+    build: ..
+    image: faith:local
+    container_name: faith-remote
+    restart: unless-stopped
+    command: ["node", "server/dist/remote.js"]
+    env_file: .env
+    environment:
+      FAITH_REMOTE_CONFIG: /config/remote.yaml
+    volumes:
+      - ./remote.yaml:/config/remote.yaml:ro
+    healthcheck:
+      disable: true            # it serves nothing; `docker logs faith-remote` says whether it's connected
+    network_mode: host         # so 127.0.0.1 in remote.yaml is this PC's own MCP servers

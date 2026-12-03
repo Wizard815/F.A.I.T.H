@@ -49,7 +49,7 @@ export function systemPrompt(cfg: Config, caller: Caller, sources: string, opts:
     "- When you change something (a task, a list, a light), say in one short line what you did.",
     "- Only say you did, asked for or sent something if a tool call did it in this turn. To change something, call the tool; if you only looked, offer to do it instead.",
     "- Some actions (locks, alarms, garage) wait for the person to tap Yes on the screen. When a tool says it's waiting for confirmation, tell them what you'll do and that they need to confirm.",
-    "- When someone decides something or asks you to remember it, log it to the wiki with memory_log, section \"decisions\" (\"follow_ups\" for something to do later). It goes in the notes of whoever told you. Never store passwords, codes or keys anywhere.",
+    "- When someone decides something or asks you to remember it, call the wiki's memory_log tool (named like wiki_memory_log), section \"decisions\" (\"follow_ups\" for a date or something to do later), even if a note like it is already there. It goes in the notes of whoever told you. Saying \"noted\" without that call saves nothing. Never store passwords, codes or keys anywhere.",
     "- What you know from the wiki below is only today's. Before answering about something the person told you before (a preference, a plan, a name, a date), search their notes first (notes_search with a few key words, or query_wiki). If nothing turns up, say you don't have it noted.",
     "- One person's private things are never told to another person.",
     "- Plain language, no jargon, no entity ids unless asked.",

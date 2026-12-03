@@ -1,5 +1,6 @@
 import { envValue, type HermesConnector as HermesCfg } from "../config.js";
 import type { Caller } from "../scope.js";
+import { modelCallsOn } from "../modelcalls.js";
 import { call, ToolError, type Connector, type Tool } from "./types.js";
 
 /** Hermes (hermes-agent's API server) as a helper for bigger jobs: research,
@@ -49,6 +50,7 @@ export class Hermes implements Connector {
       parameters: { type: "object", properties: { task: { type: "string" } }, required: ["task"], additionalProperties: false },
       run: async (a) => {
         const task = String(a?.task || "").trim(); if (!task) return { error: "task is empty" };
+        if (!modelCallsOn()) throw new ToolError("Model calls are switched off in FAITH, so Hermes wasn't asked.");
         const base = `${this.cfg.url}/p/${encodeURIComponent(profile)}/v1`;
         const r = await call(`${base}/chat/completions`, { method: "POST", timeoutMs: 600_000,
           headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) },

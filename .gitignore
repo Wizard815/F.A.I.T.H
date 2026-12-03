@@ -6,3 +6,4 @@ data/
 config/faith.yaml
 __pycache__/
 .pytest_cache/
+remote/remote.yaml

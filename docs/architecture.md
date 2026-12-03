@@ -112,6 +112,7 @@ The loop is OpenAI-compatible, so the model is whatever Argos serves, and FAITH 
 | Mattermost | the bot: a DM each, a family channel, a parents' channel | the person (DM), or the household with a speaker (channels) |
 | Phones | HA notifications with Approve / Deny buttons; ntfy (each person's own topic, no buttons) | the person who tapped |
 | Other agents | `/v1/chat/completions` and `/mcp` with a `faith token` | that token's view |
+| Another PC's tools | faith-remote calls in and offers that PC's MCP servers as one connector ([remote.md](remote.md)) | each call carries the asking view's token |
 | FAITH's own page | the admin console | admins only |
 
 ## What runs in the background

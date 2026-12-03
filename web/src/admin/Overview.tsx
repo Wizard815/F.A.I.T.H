@@ -28,6 +28,22 @@ function Watch() {
   );
 }
 
+/** The "Model calls" switch: off stops every call to the model server, not the container. */
+function ModelCalls() {
+  const [on, setOn] = useState<boolean | null>(null), [busy, setBusy] = useState(false), [err, setErr] = useState("");
+  useEffect(() => { api("/api/admin/model-calls").then((r) => setOn(r.on)).catch((e) => setErr(e.message)); }, []);
+  const flip = () => { setBusy(true); setErr(""); api("/api/admin/model-calls", { method: "PUT", body: { on: !on } }).then((r) => setOn(r.on)).catch((e) => setErr(e.message)).finally(() => setBusy(false)); };
+  return (
+    <Panel title="Model calls" right={on !== null && <button role="switch" aria-checked={on} aria-label="Model calls" className={on ? "btn-soft" : "btn-soft text-danger"} disabled={busy} onClick={flip}>{on ? "On" : "Off"}</button>}>
+      <div className="flex flex-wrap items-center gap-3" role="status" aria-live="polite">
+        {on !== null && <Badge ok={on}>{on ? "FAITH may call models" : "off: nothing goes to a model"}</Badge>}
+        <span className="text-[14px] text-muted">Off stops every model call (chat, cameras, speech in and out) without stopping FAITH. Sign-in, the board and approvals keep working, and it stays off after a restart.</span>
+      </div>
+      {err && <p className="mt-2 text-danger">{err}</p>}
+    </Panel>
+  );
+}
+
 export function Overview() {
   const [d, setD] = useState<any>(null), [err, setErr] = useState("");
   const load = () => api("/api/admin/overview").then(setD).catch((e) => setErr(e.message));
@@ -40,6 +56,7 @@ export function Overview() {
       {[["People", d.people], ["Waiting for approval", d.pending_approvals], ["Routines", d.routines], ["Money rewards owed", d.payouts_owed]].map(([k, v]) => (
         <div key={k} className="card px-5 py-4"><div className="eyebrow">{k}</div><div className="mt-1 font-serif text-[36px] font-semibold leading-none">{v}</div></div>))}
     </div>
+    <div className="mb-5"><ModelCalls /></div>
     <div className="grid gap-5 lg:grid-cols-2">
       <Panel title="The engine (Argos)"><div className="flex items-center gap-3"><Badge ok={d.model.ok}>{d.model.ok ? "answering" : `not answering${d.model.error ? `: ${d.model.error}` : ""}`}</Badge><span className="text-muted">{d.model.model} · {d.model.url}</span></div></Panel>
       <Panel title="Mattermost">{d.mattermost ? <div className="flex items-center gap-3"><Badge ok={d.mattermost.ready}>{d.mattermost.ready ? "chats ready" : "not connected yet"}</Badge><span className="text-muted">{d.mattermost.url}</span></div> : <p className="text-muted">Not set up (mattermost: in faith.yaml).</p>}</Panel>

@@ -145,7 +145,21 @@ export type HomeboxConnector = {
   private_tags: string[];        // items with one of these tags are for grown-ups only (default: private)
   roles?: PolicyName[];
 };
-export type Connector = McpConnector | HomeAssistantConnector | HermesConnector | StudioConnector | MealieConnector | ImmichConnector | HomeboxConnector;
+/** FAITH's helper on another PC (faith-remote): it dials in and offers that PC's own MCP servers.
+ *  Tokens work as for an mcp connector: each view's token decides, on the remote, which tools it gets. */
+export type RemoteConnector = {
+  id: string; type: "remote"; url: string;   // url is internal (remote://<id>); the remote calls in
+  link_token_env: string;        // the remote's own token for dialing in (FAITH_REMOTE_LINK_{ID}); tools need the view tokens too
+  household_token_env?: string;  // as mcp: what the shared view may use there
+  person_token_env?: string;     // e.g. PC2_TOKEN_{ID}
+  parents_token_env?: string;
+  tools?: string[];
+  roles?: PolicyName[];
+  prefix?: string;
+  description?: string;
+  always?: string[];
+};
+export type Connector = RemoteConnector | McpConnector | HomeAssistantConnector | HermesConnector | StudioConnector | MealieConnector | ImmichConnector | HomeboxConnector;
 
 /** An app on the family homepage (the launcher). */
 export type AppLink = { id: string; name: string; url: string; icon?: string; who: "anyone" | "person"; roles?: PolicyName[]; people?: string[] };
@@ -389,6 +403,13 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
   const connectors: Connector[] = (raw.connectors || []).map((c: any, i: number) => {
     const id = str(c?.id).trim(), type = str(c?.type, "mcp");
     if (!ID.test(id)) throw new ConfigError(`connectors[${i}].id "${id}" must be lowercase letters, digits, - or _.`);
+    const roles0 = c.roles ? policyList(c.roles, `connectors.${id}.roles`) : undefined;
+    if (type === "remote") {
+      if (c.url) throw new ConfigError(`connectors.${id}: a remote has no url; it calls in to FAITH (see docs/remote.md).`);
+      return { id, type, url: `remote://${id}`, link_token_env: str(c.link_token_env, `FAITH_REMOTE_LINK_${id.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`),
+        household_token_env: c.household_token_env, person_token_env: c.person_token_env, parents_token_env: c.parents_token_env, tools: c.tools ? list(c.tools) : undefined, roles: roles0,
+        prefix: c.prefix != null ? str(c.prefix) : undefined, description: c.description, always: c.always ? list(c.always) : undefined } as RemoteConnector;
+    }
     const url = str(c.url ?? (c.url_env ? "http://from-env.invalid" : "")).replace(/\/+$/, "");
     if (!/^https?:\/\//.test(url)) throw new ConfigError(`connectors.${id}.url must start with http:// or https://.`);
     const roles = c.roles ? policyList(c.roles, `connectors.${id}.roles`) : undefined;
@@ -429,7 +450,7 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
       return { id, type, url, key_env: c.key_env, model: str(c.model, "hermes-agent"), household_profile: c.household_profile ? str(c.household_profile) : undefined,
         ...(c.parents_profile ? { parents_profile: str(c.parents_profile) } : {}), ...(c.projects_only === true ? { projects_only: true } : {}), ...(owner ? { owner } : {}), roles: roles ?? ["admin", "parent"] } as HermesConnector;
     }
-    throw new ConfigError(`connectors.${id}.type must be mcp, homeassistant, hermes, studio, mealie, immich or homebox.`);
+    throw new ConfigError(`connectors.${id}.type must be mcp, remote, homeassistant, hermes, studio, mealie, immich or homebox.`);
   });
   const dupC = connectors.map((c) => c.id).find((id, i, a) => a.indexOf(id) !== i);
   if (dupC) throw new ConfigError(`Two connectors have the id "${dupC}".`);

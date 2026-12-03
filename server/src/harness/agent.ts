@@ -11,6 +11,7 @@ import { systemPrompt } from "./prompt.js";
 import { leanOn, leanPrompt, slim } from "./lean.js";
 import { ToolRouter } from "./router.js";
 import { ModelGate } from "./gate.js";
+import { memoryTool, rememberLine, rememberNudge, wantsRemembering } from "./remember.js";
 
 export type AgentEvent = LoopEvent | { type: "confirm"; id: string; summary: string } | { type: "approval"; id: string; summary: string } | { type: "conversation"; id: string }
   | { type: "photos"; items: PhotoRef[] };
@@ -251,7 +252,9 @@ export class Agent {
     const sources = this.registry.describe(set.sources) + (set.problems.length ? `\n(Not reachable right now: ${set.problems.map((p) => p.split(":")[0]).join(", ")}.)` : "");
     // HA's own overview of the house (areas, devices, aliases), when the Assist API is on.
     const house = !lean && this.registry.ha && this.registry.allowedConnector(c, this.registry.ha.id) ? await this.registry.ha.houseContext(c) : undefined;
-    const extra = [o.extraSystem, house && `How the house is set up (from Home Assistant):\n${house}`].filter(Boolean).join("\n\n") || undefined;
+    // "Remember ...": the save tool is always offered, and the model is held to using it.
+    const memory = !o.readOnly && wantsRemembering(text, cfg.name) ? memoryTool(set.tools) : undefined;
+    const extra = [o.extraSystem, memory && rememberLine(memory.name), house && `How the house is set up (from Home Assistant):\n${house}`].filter(Boolean).join("\n\n") || undefined;
     const promptOpts = { context: context?.text, contextAbout: context?.about, extra, home: this.homeLine?.() };
     const system = lean ? leanPrompt(cfg, c, promptOpts) : systemPrompt(cfg, c, sources, promptOpts);
     const keepPast = cfg.lean.history_messages;
@@ -259,7 +262,8 @@ export class Agent {
     const pending: TurnResult["pending"] = [], requests: TurnResult["requests"] = [];
     // Many tools (ha-mcp alone has 86): offer the ones this question needs. The previous question counts too.
     const before = [...past].reverse().find((m) => m.role === "user");
-    const offered = await this.router.pick(set.tools, `${typeof before?.content === "string" ? before.content : ""}\n${text}`, lean);
+    const picked = await this.router.pick(set.tools, `${typeof before?.content === "string" ? before.content : ""}\n${text}`, lean);
+    const offered = memory && !picked.includes(memory) ? [...picked, memory] : picked;
     const fit = (ts: Tool[]) => (lean ? ts.map((t) => slim(t, cfg.lean.describe_chars)) : ts);
     // A photo goes to the vision model (Argos serves it) as an image part.
     // Up to 8: a video sends 6 frames.
@@ -274,6 +278,7 @@ export class Agent {
       tools: this.wrap(c, fit(offered), conv.id, pending, requests, shows, seen),
       callable: offered.length < set.tools.length ? this.wrap(c, fit(set.tools.filter((t) => !offered.includes(t))), conv.id, pending, requests, shows, seen) : undefined, maxRounds: lean ? cfg.lean.max_rounds : cfg.model.max_rounds, onEvent: emit, signal: o.signal,
       gate: this.gate, background: () => !!o.job?.background,
+      mustUse: memory ? { tools: [memory.name], nudge: rememberNudge(memory.name) } : undefined,
     });
     this.save(conv.id, "user", images.length ? `${text} [photo]` : text);
     this.save(conv.id, "assistant", result.text);

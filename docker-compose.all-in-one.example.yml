@@ -1,0 +1,32 @@
+# FAITH on Unraid as ONE container: the server, the web app and the wake-word
+# server together (Dockerfile.all-in-one). Same .env and folders as
+# docker-compose.example.yml; use one file or the other, not both.
+#
+# Moving from the two-container layout: stop and remove faith-wake, then
+#   sudo chown -R 1000:1000 ${FAITH_APPDATA}/wake    # it ran as uid 10001
+# Home Assistant keeps finding the wake words on port 10400.
+services:
+  faith:
+    build:
+      context: .
+      dockerfile: Dockerfile.all-in-one
+    image: faith-aio:local
+    container_name: faith
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TZ: ${TZ:-America/Detroit}
+      # FAITH_WAKE: ""   # turn the wake words off without changing images
+    ports:
+      - "8097:8097"
+      - "10400:10400"     # wake words (Wyoming): add it in HA as a Wyoming Protocol integration
+      # - "10300:10300"   # speech-to-text for HA's voice pipeline (wyoming: in faith.yaml)
+    volumes:
+      - ${FAITH_APPDATA:-/mnt/user/appdata/faith}/data:/data
+      - ${FAITH_APPDATA:-/mnt/user/appdata/faith}/config:/config
+      - ${FAITH_APPDATA:-/mnt/user/appdata/faith}/wake:/wake-config   # wake_words.txt, models/
+    networks: [ai_net]
+
+networks:
+  ai_net:
+    external: true   # where Argos, the wiki, ALLGlance, Coinpile and Orb already are
