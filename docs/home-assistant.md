@@ -104,7 +104,7 @@ satellite (wake word) -> HA Assist pipeline -> speech-to-text -> FAITH (conversa
 
 FAITH's wake word service (`wakeword/`, container `faith-wake`) listens for any phrases you write in a file: "hey faith", "okay faith", each child's own. All of them work at once. Details, tuning and testing with your own voice: [wakeword/README.md](../wakeword/README.md).
 
-1. **Run it** next to FAITH (`faith-wake` in `docker-compose.example.yml`, port 10400), or inside FAITH's own container with the all-in-one image (`docker-compose.all-in-one.example.yml`: one container, same port, folder mounted at `/wake-config`). It writes `wake_words.txt` with "hey faith" and "okay faith" on first start. Edit it: one phrase per line.
+1. **Run it.** It runs inside FAITH's own container (`docker-compose.example.yml`, port 10400, folder mounted at `/wake-config`), or as its own `faith-wake` container in `docker-compose.split.example.yml`. It writes `wake_words.txt` with "hey faith" and "okay faith" on first start. Edit it: one phrase per line.
 2. **Add it to HA:** Settings → Devices & services → Add integration → **Wyoming Protocol** → host `<server-ip>`, port `10400`.
 3. **Use it in the assistant:** Settings → Voice assistants → your FAITH assistant → ⋮ → **Add streaming wake word processing**. Choose `faith-wake` and a word, or **any** to listen for all of them.
 4. **The satellites:**

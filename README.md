@@ -95,7 +95,7 @@ The demo prints a pairing code and PINs. A made-up family, wiki, ALLGlance and H
    mkdir -p /mnt/user/appdata/faith/{data,config} && cp config/faith.example.yaml /mnt/user/appdata/faith/config/faith.yaml
    chown -R 1000:1000 /mnt/user/appdata/faith        # the container runs as node (uid 1000)
    ```
-   One container instead of two: copy `docker-compose.all-in-one.example.yml` instead. It carries the wake words for Home Assistant inside FAITH's container (`Dockerfile.all-in-one`).
+   That's one container: FAITH carries the wake words for Home Assistant inside it (`Dockerfile.all-in-one`, port 10400). The older two-container layout is `docker-compose.split.example.yml`.
 2. **Let FAITH find your services**, or fill the config in by hand.
    - `docker compose build && docker compose run --rm faith faith init --hosts <server-ip>,<ha-ip>`
    - It looks for each service on those hosts (and its usual container name) and asks who's in the family.
