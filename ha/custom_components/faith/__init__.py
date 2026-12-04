@@ -38,12 +38,12 @@ from .const import CONF_PANEL_URL, CONF_TOKEN, CONF_URL, DOMAIN, PANEL_PATH, SCA
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.CONVERSATION, Platform.SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-VERSION = "0.5.1"
+VERSION = "0.5.2"
 CARDS_URL = "/faith_static"
 
 # What the cards may ask FAITH. Every call gets the logged-in HA user added here.
 CARD_PATHS = {
-    "/api/ha/view", "/api/ha/wall", "/api/ha/chat", "/api/ha/chat/history", "/api/ha/speak", "/api/ha/prefs/cards", "/api/ha/approvals", "/api/ha/rewards",
+    "/api/ha/view", "/api/ha/wall", "/api/ha/wall/note", "/api/ha/wall/zone", "/api/ha/wall/photos", "/api/ha/wall/photo", "/api/ha/chat", "/api/ha/chat/history", "/api/ha/speak", "/api/ha/prefs/cards", "/api/ha/approvals", "/api/ha/rewards",
     "/api/ha/rewards/claim", "/api/ha/rewards/redeem", "/api/ha/rewards/award",
     "/api/ha/hub/people", "/api/ha/hub/pair", "/api/ha/hub/signin", "/api/ha/hub/signout", "/api/ha/hub/activity",
 }
@@ -153,6 +153,17 @@ async def _decide(hass: HomeAssistant, request_id: str, approve: bool, user_id: 
         _LOGGER.warning("FAITH couldn't take that decision: %s", err)
 
 
+def _browser_ip() -> str | None:
+    """The address HA saw for this browser (HA applies its own trusted_proxies), or None."""
+    try:
+        from homeassistant.helpers.http import current_request
+
+        req = current_request.get()
+        return str(req.remote) if req is not None and req.remote else None
+    except Exception:  # noqa: BLE001 - older HA: the fence falls back to HA's own address
+        return None
+
+
 @websocket_api.websocket_command({vol.Required("type"): "faith/call", vol.Required("path"): str, vol.Optional("body", default={}): dict})
 @websocket_api.async_response
 async def ws_call(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
@@ -162,6 +173,10 @@ async def ws_call(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
         connection.send_error(msg["id"], "not_allowed", f"Cards can't call {path}")
         return
     body = {**msg["body"], "user_id": connection.user.id}  # never trust a user id from the browser
+    body.pop("client_ip", None)
+    ip = _browser_ip()
+    if ip:
+        body["client_ip"] = ip  # the wall's network fence (wall.nets) checks where the tablet is
     try:
         result = await _client(hass).request("POST", path, body, timeout=180 if path in ("/api/ha/chat", "/api/ha/speak") else 30)
     except FaithError as err:

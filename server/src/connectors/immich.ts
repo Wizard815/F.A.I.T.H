@@ -86,6 +86,24 @@ export class Immich implements Connector {
     return this.bytes(k.key, `/assets/${assetId}/thumbnail?size=preview`);
   }
 
+  /** Photos for the wall's idle screen: an album by name, or random ones this view's account can see.
+   *  Only pictures (not videos), only ids and when and where: the card fetches each through thumbnail. */
+  async wallPhotos(caller: Caller, album?: string): Promise<{ id: string; taken: string; place?: string }[]> {
+    const k = this.keyOf(caller);
+    if (!k.key) throw new ToolError(`No Immich key for this view (${k.env || "set household_key_env for the shared screens"}).`);
+    const wrong = await this.wrongKey(caller);
+    if (wrong) throw new ToolError(wrong);
+    let assets: any[];
+    if (album) {
+      const all = (await this.req(k.key, "GET", "/albums")) as any[];
+      const a = (all || []).find((x) => String(x?.albumName || "").toLowerCase() === album.toLowerCase());
+      if (!a) throw new ToolError(`There's no album called "${album}" that this account can see. Share it with the family account in Immich.`);
+      assets = ((await this.req(k.key, "GET", `/albums/${a.id}`)) as any)?.assets || [];
+      assets = assets.sort(() => Math.random() - 0.5);
+    } else assets = ((await this.req(k.key, "POST", "/search/random", { size: 60, type: "IMAGE" })) as any[]) || [];
+    return assets.filter((a) => a?.type !== "VIDEO" && /^[0-9a-f-]{36}$/i.test(String(a?.id))).slice(0, 60).map((a) => { const r = this.ref(a); return { id: r.id, taken: r.taken, ...(r.place ? { place: r.place } : {}) }; });
+  }
+
   /** Immich's own page for a photo (the person signs in to Immich there). */
   private link(id: string) { return `${this.cfg.public_url || this.cfg.url}/photos/${id}`; }
 

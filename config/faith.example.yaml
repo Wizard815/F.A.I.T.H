@@ -31,6 +31,8 @@ model:
 #   history_messages: 6
 
 # The family. ids match the wiki's schema/family.md members.
+# The family. To keep names out of this file (to share it or keep it in git), move this list to
+# people.local.yaml next to it, or name a file with people_file: (docs/setup.md, "A private roster").
 people:
   - id: wizard
     name: Wizard
@@ -216,6 +218,7 @@ mattermost:
   token_env: MATTERMOST_BOT_TOKEN
   answer_in_groups: mention      # in the two channels, only when @faith is mentioned (or "always")
   new_topic_after_minutes: 240   # a chat quiet this long starts fresh; "new topic" does it any time (0 = never)
+  voice_replies: voice           # answer a voice message with a voice file too: voice, always or never
                                  # the chat put away is filed in that person's wiki folder (memory.file_conversations)
   manage_members: true           # add the family, remove anyone else (no children in the parents' chat)
 
@@ -330,3 +333,18 @@ wall:
   week_starts: sunday              # or monday
   countdown_days: 60               # how far ahead countdowns look
   chores: true                     # chores beside the calendar (ALLGlance, each viewer's own token)
+  nets: [lan]                      # the shared screen works only from these networks ("lan" = private addresses); [] = anywhere
+  notes: { enabled: true, max: 12, days: 14 }     # notes anyone at the screen can leave
+  zone: { minutes: [10, 15, 20] }  # Zone Mode chore timer; add script: script.zone_mode to let the house join in
+  photos: { enabled: true, after_minutes: 10, seconds: 20 }   # Immich photos when it's quiet (album: Wall for one album)
+
+# The approval checker (docs/checker.md): an outward action (send, post, share, buy) needs the person's own words,
+# quoted by a model with no tools and checked in code; otherwise it waits for their Yes.
+checker:
+  enabled: true
+  # model: titan-guard             # a small Argos model is enough; default: the main model
+
+# Each person's own goals file (docs/goals.md), kept in mind in their own chats only.
+goals:
+  enabled: true
+  prompt_chars: 600

@@ -5,13 +5,15 @@ import { RewardsError, type Rewards } from "../rewards.js";
 import { policyOf, type Caller } from "../scope.js";
 import type { Skills } from "../skills.js";
 import type { Connector, Tool } from "./types.js";
+import { GoalsError, SECTIONS, type Goals } from "../goals.js";
+import { NoteError, type Notes } from "../notes.js";
 
 /** FAITH's own tools: skills, points and rewards, and sending someone a
  *  message. They go through the same policy and approval checks as every
  *  other source's tools. */
 export class FaithTools implements Connector {
   id = "faith";
-  approvals?: Approvals; notifier?: Notifier;
+  approvals?: Approvals; notifier?: Notifier; goals?: Goals; notes?: Notes;
   constructor(private cfg: () => Config, private skills: Skills, private rewards: Rewards) {}
   describe() { return "FAITH itself: skills (recipes for bigger jobs), the children's points and rewards, and messages to the family"; }
 
@@ -36,7 +38,7 @@ export class FaithTools implements Connector {
     if (caller.scope.kind === "household") return !(caller.speaker && this.cfg().approvals.approvers.includes(caller.speaker.role));
     return false;
   }
-  private guard<T>(fn: () => Promise<T> | T) { return Promise.resolve().then(fn).catch((e) => { if (e instanceof RewardsError) return { error: e.message } as any; throw e; }); }
+  private guard<T>(fn: () => Promise<T> | T) { return Promise.resolve().then(fn).catch((e) => { if (e instanceof RewardsError || e instanceof GoalsError || e instanceof NoteError) return { error: e.message } as any; throw e; }); }
 
   async tools(caller: Caller): Promise<Tool[]> {
     const pol = policyOf(caller), skills = this.skills.forPolicy(pol);
@@ -110,6 +112,32 @@ export class FaithTools implements Connector {
         const sent = await this.notifier.send(p ? p.id : to, String(a?.text || ""), { from: this.by(caller) });
         return sent.length ? { ok: true, sent_to: sent } : { error: `Couldn't reach ${a?.to}: no chat or phone is set up for them.` };
       } });
+    // The goals file: the person's own, only in their own view (never a shared screen, a group chat or someone speaking on one).
+    const own = caller.scope.kind === "person" && !caller.audience && !caller.speaker ? caller.scope.person : undefined;
+    if (own && this.goals && this.cfg().goals.enabled) {
+      const goals = this.goals;
+      add({ name: "goals_read", write: false, description: `${own.name}'s own goals file: mission, where they are now, goals, challenges, projects and ideas. Read it when they ask about their goals or plans, or what to work on.`,
+        parameters: { type: "object", properties: {}, additionalProperties: false },
+        run: () => this.guard(() => { const g = goals.get(own.id); return { ...g, ...(SECTIONS.some((x) => g[x]) ? {} : { note: "It's empty. Offer to fill it in together: start with their mission and two or three goals." }) }; }) });
+      add({ name: "goals_update", write: true, explain: (a) => `${a?.mode === "add" ? "add to" : "rewrite"} the ${a?.section} part of your goals file`,
+        description: `Change ${own.name}'s goals file, only when they ask. mode add puts one line at the end of a part; replace rewrites the part (empty text clears it).`,
+        parameters: { type: "object", properties: { section: { type: "string", enum: [...SECTIONS] }, text: { type: "string" }, mode: { type: "string", enum: ["add", "replace"] } }, required: ["section", "text"], additionalProperties: false },
+        run: (a) => this.guard(() => { goals.set(own.id, String(a?.section), String(a?.text ?? ""), a?.mode === "add" ? "add" : "replace"); return { ok: true, section: a?.section }; }) });
+    }
+
+    if (this.notes && this.cfg().wall.notes.enabled) {
+      const notes = this.notes;
+      add({ name: "note_board", write: false, description: "The notes on the family's wall screen (the kitchen calendar).",
+        parameters: { type: "object", properties: {}, additionalProperties: false }, run: async () => ({ notes: notes.list() }) });
+      add({ name: "note_board_add", write: true, explain: (a) => `put a note on the wall: "${String(a?.text || "").slice(0, 80)}"`,
+        description: "Put a short note on the family's wall screen, everyone sees it (Out of milk; Robin: practice at 5). Not for anything private.",
+        parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false },
+        run: (a) => this.guard(() => ({ ok: true, note: notes.add(String(a?.text || ""), this.cfg().people.find((p) => p.id === this.by(caller))?.name || this.by(caller)) })) });
+      add({ name: "note_board_done", write: true, explain: (a) => `take note ${a?.id} off the wall`,
+        description: "Take a note off the wall screen (its id from note_board).",
+        parameters: { type: "object", properties: { id: { type: "number" } }, required: ["id"], additionalProperties: false },
+        run: (a) => this.guard(() => notes.done(Number(a?.id))) });
+    }
     return T;
   }
 }

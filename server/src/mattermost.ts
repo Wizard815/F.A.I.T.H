@@ -4,7 +4,7 @@ import type { Agent, TurnResult } from "./harness/agent.js";
 import { Approvals, type ApprovalEvent } from "./approvals.js";
 import type { Caller } from "./scope.js";
 import type { PhotoRef } from "./connectors/types.js";
-import { transcribe } from "./speech.js";
+import { synthesize, transcribe } from "./speech.js";
 import { MediaError, photo, video } from "./media.js";
 
 const MAX_FILE = 15_000_000, MAX_VIDEO = 50_000_000;
@@ -181,6 +181,19 @@ export class MattermostBot {
     return ids;
   }
 
+  /** An answer read aloud (Argos's text-to-speech), uploaded as a voice file. If speech is down the words still go. */
+  private async voiceFile(channelId: string, text: string): Promise<string[]> {
+    try {
+      const a = await synthesize(this.cfg(), this.env, text, "mp3");
+      const form = new FormData();
+      form.append("channel_id", channelId);
+      form.append("files", new Blob([new Uint8Array(a.audio)], { type: a.mime }), `${this.cfg().name.toLowerCase()}-reply.${/wav/.test(a.mime) ? "wav" : "mp3"}`);
+      const r = await fetch(`${this.mm.url}/api/v4/files`, { method: "POST", body: form, signal: AbortSignal.timeout(30000), headers: { Authorization: `Bearer ${this.token()}`, "X-Requested-With": "XMLHttpRequest" } });
+      const d: any = await r.json().catch(() => ({}));
+      return r.ok && d?.file_infos?.[0]?.id ? [String(d.file_infos[0].id)] : [];
+    } catch (e: any) { this.log.warn({ err: e?.message }, "mattermost: couldn't make a spoken answer; sent the words only"); return []; }
+  }
+
   // ---------------- messages ----------------
 
   /** The caller FAITH answers as, for a room and the person writing. */
@@ -274,8 +287,13 @@ export class MattermostBot {
           if (!/reply\W+yes\b/i.test(reply)) reply += `\n\nReply **yes** to go ahead, or **no**.`;
         }
         if (r.requests.length && room.kind === "family") reply += `\n\n_Sent to the parents to approve._`;
-        if (r.photos?.length) return this.upload(post.channel_id, this.callerFor(room, person, post.channel_id), r.photos).then((ids) => this.say(post, reply, ids));
-        return this.say(post, reply);
+        // Spoken back: a voice message gets a voice answer (local text-to-speech), as well as the words.
+        const speak = this.mm.voice_replies === "always" || (this.mm.voice_replies === "voice" && att.heard.length > 0);
+        const files = async () => [
+          ...(r.photos?.length ? await this.upload(post.channel_id, this.callerFor(room, person, post.channel_id), r.photos) : []),
+          ...(speak && r.text ? await this.voiceFile(post.channel_id, r.text) : []),
+        ];
+        return files().then((ids) => this.say(post, reply, ids));
       };
       // A bigger job says so now and posts its answer here when it's done; quick questions meanwhile go first.
       const r = await this.agent.turnOrLater({ caller: this.callerFor(room, person, post.channel_id), text: [text, ...att.notes].join("\n\n"), images: att.images, extId: `mm:${post.channel_id}`, freshAfterMs: this.mm.new_topic_after_minutes * 60_000 },

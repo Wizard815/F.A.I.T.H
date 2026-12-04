@@ -23,6 +23,8 @@ FAITH makes the two channels (private) and opens a DM with each person.
   - iPhone HEIC photos: FAITH's ffmpeg can't open them, so it asks for a JPEG. Set the iPhone camera to *Most Compatible*, or use the HA card, which converts them on the phone.
 - **A voice message** (any audio file) is turned into words by Argos and counts as what was said. FAITH shows what it heard (_Heard: "…"_) above its answer.
   - A voice message in a group chat that starts with "Faith, …" counts as calling it.
+  - FAITH answers a voice message out loud too: the words, plus a short voice file made by Argos's text-to-speech (local, like the speech-to-text). `mattermost.voice_replies`: `voice` (the default), `always`, or `never`. If text-to-speech is down, the words still come.
+  - This is the phone idea from NetworkChuck's claude-phone, done the local way: talk to FAITH from the Mattermost app, hear her answer. A live call (Mattermost Calls) would need a custom call bot; it isn't built.
 - Up to four attachments per message, up to 15 MB each (videos 50 MB).
 
 **A fresh start.** Each chat is one conversation that FAITH remembers.

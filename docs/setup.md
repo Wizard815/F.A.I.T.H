@@ -8,6 +8,15 @@ The names of the variables go in `faith.yaml` (`household_token_env`, `person_to
 
 Run `docker exec faith faith doctor` after each step. For each view it lists the sources, the tools (`*` = changes things) and what failed.
 
+## A private roster
+
+The family (names, roles, HA user ids, emails) can live in its own file, so `faith.yaml` can be shared or kept in git without them. Idea from The Burrow's `family.local.json`.
+
+- Put the `people:` list in `people.local.yaml` next to `faith.yaml` (FAITH reads it by itself), or name a file: `people_file: family.yaml` (next to `faith.yaml`, or a full path), or set `FAITH_PEOPLE`.
+- The file is either a list, or `people:` with the list under it, the same as in `faith.yaml`.
+
+**What goes wrong:** "The family is in two places": `faith.yaml` still has `people:`. Take it out. "there's no …": the file named in `people_file` isn't there.
+
 ## Who can do what (the four tiers)
 
 Each person in `people:` has a `role`. Tokens decide what each person can *see*; the role decides what FAITH lets them *do*.
@@ -133,6 +142,8 @@ connectors:
 - The photo isn't kept with the recipe. Add it in Mealie if you want the original card there.
 
 ## Immich (the photo library)
+
+Immich isn't running yet, or stopped? Start with the checklist in [immich.md](immich.md).
 
 FAITH searches each person's own Immich library: "photos of Robin at the beach last summer", "the birthday cake", "videos from the snow day". It shows the photos in the answer (the HA card, the apps, Mattermost), looks closely at them when asked, puts them in albums, and makes share links.
 

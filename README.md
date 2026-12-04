@@ -68,11 +68,12 @@ is its hands, and Argos (local models) is its brain.
 |---|---|
 | ![The hub card on a wall tablet, at night](docs/screenshots/ha-hub.png) | ![The hub card by day](docs/screenshots/ha-hub-light.png) |
 | ![The family wall calendar](docs/screenshots/wall-week-light.png) | ![The wall calendar at night](docs/screenshots/wall-week-dark.png) |
+| ![Zone Mode, a chore timer on the wall](docs/screenshots/wall-zone.png) | ![Notes on the wall](docs/screenshots/wall-notes.png) |
 | ![Signing in on the tablet](docs/screenshots/ha-sign-in.png) | ![FAITH's admin page](docs/screenshots/admin.png) |
 
 ## Where the family meets FAITH
 
-- **Home Assistant:** FAITH's cards on the family dashboard, with the hub card as the wall tablet's home (tap FAITH to talk, it answers out loud) and a Skylight-style family wall calendar ([docs/wall.md](docs/wall.md)); voice satellites that know who's talking ([how](docs/home-assistant.md#voice-a-jarvis-for-the-house)); Assist voice; phone notifications ([docs](docs/home-assistant.md#the-family-dashboard-faiths-cards)).
+- **Home Assistant:** FAITH's cards on the family dashboard, with the hub card as the wall tablet's home (tap FAITH to talk, it answers out loud) and a Skylight-style family wall calendar with notes, a Zone Mode chore timer and family photos when it's quiet, usable only from home ([docs/wall.md](docs/wall.md)); voice satellites that know who's talking ([how](docs/home-assistant.md#voice-a-jarvis-for-the-house)); Assist voice; phone notifications ([docs](docs/home-assistant.md#the-family-dashboard-faiths-cards)).
 - **Mattermost:** a personal chat each, a family channel, a parents' channel ([docs](docs/mattermost.md)).
 - **FAITH's apps:** the Android app (`android/`, [docs](docs/android.md)), the desktop app (`desktop/`, [docs](docs/desktop.md)) and D.A.S.H the pocket handheld, all on one contract: sign in as one person, ask, speak, say Yes, and an inbox for notifications ([docs/clients.md](docs/clients.md)). Beside Ask, the apps have a **Board**: Pondering Orb's dashboard inside FAITH, with each person's projects, log and morning brief ([docs/dashboard.md](docs/dashboard.md)).
 - **Family projects:** a background project for each person, plus Family and Parents. FAITH works on a job there and reports back, with that project's own tokens ([docs/projects.md](docs/projects.md)).
@@ -126,7 +127,7 @@ The demo prints a pairing code and PINs. A made-up family, wiki, ALLGlance and H
 | `android/` · `desktop/` | FAITH's own apps: [Android](docs/android.md), [desktop](docs/desktop.md) (Windows, macOS, Linux) |
 | `wakeword/` | wake words for HA's satellites: any phrase, as many as you like ([README](wakeword/README.md)) |
 | `config/faith.example.yaml` | every setting, commented |
-| `docs/` | [brand](docs/brand.md) · [rewards](docs/rewards.md) · [architecture](docs/architecture.md) · [small models](docs/lean.md) · [setup](docs/setup.md) · [home assistant](docs/home-assistant.md) · [hub & sign-in](docs/hub.md) · [mattermost](docs/mattermost.md) · [apps](docs/clients.md) · [tools on another PC](docs/remote.md) · [decisions](docs/decisions.md) · [roadmap](docs/roadmap.md) |
+| `docs/` | [brand](docs/brand.md) · [rewards](docs/rewards.md) · [architecture](docs/architecture.md) · [small models](docs/lean.md) · [setup](docs/setup.md) · [home assistant](docs/home-assistant.md) · [hub & sign-in](docs/hub.md) · [mattermost](docs/mattermost.md) · [apps](docs/clients.md) · [tools on another PC](docs/remote.md) · [wall calendar](docs/wall.md) · [approval checker](docs/checker.md) · [goals file](docs/goals.md) · [backup & restore drill](docs/backup.md) · [Immich checklist](docs/immich.md) · [decisions](docs/decisions.md) · [roadmap](docs/roadmap.md) |
 
 ## API
 

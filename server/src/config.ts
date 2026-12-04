@@ -1,4 +1,5 @@
 import { readFileSync, existsSync } from "node:fs";
+import { dirname, isAbsolute, join } from "node:path";
 import { parse } from "yaml";
 
 /** Tiers a family member can have (docs/setup.md, "Who can do what"):
@@ -245,7 +246,27 @@ export type Config = {
   /** Family projects (projects/): a background project per person, plus Family and Parents. */
   projects: ProjectsConfig;
   /** The family wall calendar (faith-wall-card, docs/wall.md). Its calendars are on the homeassistant connector. */
-  wall: { week_starts: "sunday" | "monday"; countdown_days: number; chores: boolean };
+  wall: WallConfig;
+  /** The dark-room checker (harness/checker.ts, docs/checker.md): before an outward action runs on the
+   *  model's word alone, a second model call with no tools quotes the person's own words that asked for
+   *  it, and FAITH checks the quote in code. No quote: it waits for the person's Yes. */
+  checker: { enabled: boolean; model?: string; tools: string[] };
+  /** Each person's goals file (goals.ts, docs/goals.md): what they're working toward, kept by FAITH,
+   *  read only by them. */
+  goals: { enabled: boolean; max_chars: number; prompt_chars: number };
+};
+
+/** The wall card's extras (docs/wall.md). */
+export type WallConfig = {
+  week_starts: "sunday" | "monday"; countdown_days: number; chores: boolean;
+  /** Where the shared screen may be used from. "lan" = private and loopback addresses. Empty: anywhere. */
+  nets: string[];
+  /** Notes on the wall: anyone at the screen may add one. */
+  notes: { enabled: boolean; max: number; days: number };
+  /** Zone Mode: a chore timer that takes over the screen. `script`: an HA script told when it starts and ends. */
+  zone: { minutes: number[]; script?: string };
+  /** The idle photo screen: after `after_minutes` with no touch, photos from Immich (an album, or the household's). */
+  photos: { enabled: boolean; album?: string; after_minutes: number; seconds: number };
 };
 
 /** Family projects (docs/projects.md). Threads run in the background with the project owner's own tokens. */
@@ -300,6 +321,8 @@ export type MattermostConfig = {
   answer_in_groups: "mention" | "always";   // in the two group channels: only when @mentioned (default) or every message
   manage_members: boolean;                   // add the right people and remove anyone else from the two channels
   new_topic_after_minutes: number;           // a chat quiet this long starts fresh next time (0 = never); "new topic" does it any time
+  /** Spoken answers (local text-to-speech through the model server): to a voice message (default), always, or never. */
+  voice_replies: "voice" | "always" | "never";
 };
 
 export class ConfigError extends Error {}
@@ -529,7 +552,11 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
     mattermost = { url, token_env: str(mm.token_env, "MATTERMOST_BOT_TOKEN"), team: str(mm.team).toLowerCase(),
       family_channel: chan(mm.family_channel, "faith-family", "Family"), parents_channel: chan(mm.parents_channel, "faith-parents", "Parents"),
       answer_in_groups: ans as MattermostConfig["answer_in_groups"], manage_members: bool(mm.manage_members, true),
-      new_topic_after_minutes: Math.max(0, num(mm.new_topic_after_minutes, 240)) };
+      new_topic_after_minutes: Math.max(0, num(mm.new_topic_after_minutes, 240)), voice_replies: (() => {
+        const v = str(mm.voice_replies, "voice");
+        if (!["voice", "always", "never"].includes(v)) throw new ConfigError("mattermost.voice_replies is voice, always or never.");
+        return v as MattermostConfig["voice_replies"];
+      })() };
   }
   const publicUrl = str(env.FAITH_PUBLIC_URL || raw.public_url).replace(/\/+$/, "");
   return {
@@ -582,10 +609,32 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
       const w = raw.wall || {};
       const ws = str(w.week_starts, "sunday").toLowerCase();
       if (ws !== "sunday" && ws !== "monday") throw new ConfigError("wall.week_starts is sunday or monday.");
-      return { week_starts: ws as "sunday" | "monday", countdown_days: Math.max(1, Math.min(366, num(w.countdown_days, 60))), chores: bool(w.chores, true) };
+      const nets = w.nets == null ? ["lan"] : list(w.nets);
+      for (const n of nets) if (!netOk(n)) throw new ConfigError(`wall.nets: "${n}" isn't an address, a CIDR block (192.168.1.0/24) or "lan".`);
+      const minutes = w.zone?.minutes == null ? [10, 15, 20] : (Array.isArray(w.zone.minutes) ? w.zone.minutes : [w.zone.minutes]).map((m: unknown) => num(m, 0));
+      if (!minutes.length || minutes.some((m: number) => !(m >= 1 && m <= 120))) throw new ConfigError("wall.zone.minutes is a list of minutes, each 1 to 120.");
+      const script = w.zone?.script ? str(w.zone.script) : undefined;
+      if (script && !/^script\.[a-z0-9_]+$/.test(script)) throw new ConfigError(`wall.zone.script must be a script.* entity (got "${script}").`);
+      return {
+        week_starts: ws as "sunday" | "monday", countdown_days: Math.max(1, Math.min(366, num(w.countdown_days, 60))), chores: bool(w.chores, true), nets,
+        notes: { enabled: bool(w.notes?.enabled, true), max: Math.max(1, Math.min(50, num(w.notes?.max, 12))), days: Math.max(1, Math.min(90, num(w.notes?.days, 14))) },
+        zone: { minutes, ...(script ? { script } : {}) },
+        photos: { enabled: bool(w.photos?.enabled, true), ...(w.photos?.album ? { album: str(w.photos.album) } : {}), after_minutes: Math.max(1, Math.min(240, num(w.photos?.after_minutes, 10))), seconds: Math.max(5, Math.min(600, num(w.photos?.seconds, 20))) },
+      };
     })(),
+    checker: (() => {
+      const c = raw.checker || {};
+      const tools = c.tools == null ? CHECKED_TOOLS : list(c.tools);
+      return { enabled: bool(c.enabled, true), ...(c.model ? { model: str(c.model) } : {}), tools };
+    })(),
+    goals: { enabled: bool(raw.goals?.enabled, true), max_chars: Math.max(500, Math.min(50_000, num(raw.goals?.max_chars, 8000))), prompt_chars: Math.max(0, Math.min(4000, num(raw.goals?.prompt_chars, 600))) },
   };
 }
+
+/** Outward actions the dark-room checker looks at by default: things that leave the house or spend. */
+export const CHECKED_TOOLS = ["*send*", "*email*", "*mail*", "*post*", "*publish*", "*share*", "*invite*", "*buy*", "*purchase*", "*order*", "*pay*", "*transfer*", "*sms*"];
+
+const netOk = (n: string) => n === "lan" || /^[0-9a-f:.]+(\/\d{1,3})?$/i.test(n);
 
 const TOPIC = /^[A-Za-z0-9_-]{1,64}$/;
 /** A person's ntfy topic from the template. */
@@ -639,7 +688,25 @@ export function loadConfig(path: string, env: NodeJS.ProcessEnv = process.env): 
   if (!existsSync(path)) throw new ConfigError(`No config at ${path}. Copy config/faith.example.yaml there and fill in your family.`);
   let raw: unknown;
   try { raw = parse(readFileSync(path, "utf8")); } catch (e: any) { throw new ConfigError(`${path} isn't valid YAML: ${e.message}`); }
-  return parseConfig(raw, env);
+  return parseConfig(withRoster(raw, path, env), env);
+}
+
+/** The private roster (docs/config.md): the family's names, roles and HA ids can live in their own
+ *  file (people_file, or FAITH_PEOPLE), so faith.yaml can be shared or kept in git without them. */
+export function withRoster(raw: any, configPath: string, env: NodeJS.ProcessEnv = process.env) {
+  if (!raw || typeof raw !== "object") return raw;
+  const named = raw.people_file ? String(raw.people_file) : env.FAITH_PEOPLE;
+  const near = join(dirname(configPath), "people.local.yaml");
+  const file = named ? (isAbsolute(named) ? named : join(dirname(configPath), named)) : existsSync(near) ? near : undefined;
+  if (!file) return raw;
+  if (!existsSync(file)) throw new ConfigError(`people_file: there's no ${file}. Make it (a list of people, like people: in faith.yaml) or take the line out.`);
+  if (raw.people?.length) throw new ConfigError(`The family is in two places: people: in ${configPath} and ${file}. Keep one (the roster file keeps names out of faith.yaml).`);
+  let roster: any;
+  try { roster = parse(readFileSync(file, "utf8")); } catch (e: any) { throw new ConfigError(`${file} isn't valid YAML: ${e.message}`); }
+  const people = Array.isArray(roster) ? roster : roster?.people;
+  if (!Array.isArray(people) || !people.length) throw new ConfigError(`${file} has no people. It's a list: - id: wizard / name: Wizard / role: admin.`);
+  const { people_file: _, ...rest } = raw;
+  return { ...rest, people };
 }
 
 /** Glob match with * only (tool and entity names). */

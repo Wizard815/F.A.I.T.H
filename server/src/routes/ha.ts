@@ -16,10 +16,12 @@ import { ModelError } from "../harness/llm.js";
 import { speakable, synthesize, transcribe } from "../speech.js";
 import { MediaError, photo, video } from "../media.js";
 import type { Caller } from "../scope.js";
+import { NoteError, type Notes } from "../notes.js";
+import { outside } from "../fence.js";
 
 export type HaCtx = {
   cfg: () => Config; db: Db; env: NodeJS.ProcessEnv; auth: Auth; agent: Agent; approvals: Approvals; registry: Registry; rewards: Rewards;
-  voices: Voices; presence: Presence; apiCaller: (req: FastifyRequest) => Caller & { apiKind?: string };
+  voices: Voices; presence: Presence; apiCaller: (req: FastifyRequest) => Caller & { apiKind?: string }; notes: Notes;
 };
 
 const SCREEN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
@@ -86,10 +88,62 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
     };
   });
   // ---- the family wall calendar (faith-wall-card) ----
-  app.post("/api/ha/wall", async (req) => {
+  // The shared screen needs no sign-in, so it only works from home (wall.nets, fence.ts).
+  // Someone on their own HA account is signed in as themselves, so the fence isn't for them.
+  const wallWho = (req: FastifyRequest) => {
     const w = who(req), b: any = req.body || {};
-    const v = await wallView(cfg(), x.registry, w.caller, rewards, { start: b.start, days: b.days });
+    if (w.shared) {
+      const why = outside(cfg().wall.nets, req, b.client_ip ? String(b.client_ip) : undefined);
+      if (why) throw new AuthError(403, `The family screen only works at home (${why}). Sign in to Home Assistant as yourself, or add the network to wall.nets.`);
+    }
+    return w;
+  };
+  const byName = (w: Who) => w.caller.scope.kind === "person" ? w.caller.scope.person.name : w.screen ? `the ${w.screen} screen` : "the family screen";
+  app.post("/api/ha/wall", async (req) => {
+    const w = wallWho(req), b: any = req.body || {};
+    const v = await wallView(cfg(), x.registry, w.caller, rewards, { start: b.start, days: b.days }, { notes: x.notes });
     return { ...v, name: cfg().name, viewer: w.caller.scope.kind === "person" ? pub(w.caller.scope.person) : null, hub: w.hub ? { person: pub(w.hub.person), remaining_seconds: w.hub.remaining } : null };
+  });
+  // Notes on the wall: anyone at the screen may leave one or tick one off. They're logged like any change.
+  app.post("/api/ha/wall/note", async (req) => {
+    const w = wallWho(req), b: any = req.body || {};
+    try {
+      if (b.done != null) { const r = x.notes.done(Number(b.done)); agent.audit(w.caller, "wall_note_done", String(b.done), true); return { ...r, notes: x.notes.list() }; }
+      const author = w.caller.scope.kind === "person" ? w.caller.scope.person : undefined;
+      const n = x.notes.add(String(b.text || ""), byName(w), author?.color);
+      agent.audit(w.caller, "wall_note", n.text, true);
+      return { ok: true, note: n, notes: x.notes.list() };
+    } catch (e: any) { if (e instanceof NoteError) throw new AuthError(e.status, e.message); throw e; }
+  });
+  // Zone Mode: a chore timer on the wall. FAITH tells HA's script (wall.zone.script) when it starts and ends,
+  // so the house can join in (music on, lights up). The script is the admin's, named in the config.
+  app.post("/api/ha/wall/zone", async (req) => {
+    const w = wallWho(req), b: any = req.body || {};
+    const z = cfg().wall.zone, phase = b.phase === "end" ? "end" : b.phase === "stop" ? "stop" : "start";
+    const minutes = Number(b.minutes);
+    if (phase === "start" && !z.minutes.includes(minutes)) throw new AuthError(400, `Zone Mode runs for ${z.minutes.join(", ")} minutes.`);
+    const chore = String(b.chore || "").slice(0, 100), person = cfg().people.find((p) => p.id === b.person)?.id;
+    agent.audit(w.caller, "wall_zone", `${phase} ${chore}${person ? ` (${person})` : ""}${phase === "start" ? `, ${minutes} min` : ""}`, true);
+    if (!z.script || !x.registry.ha) return { ok: true, script: false };
+    try {
+      await x.registry.ha.callService("script", "turn_on", { entity_id: z.script, variables: { phase, chore, minutes: phase === "start" ? minutes : 0, person: person ?? "" } });
+      return { ok: true, script: true };
+    } catch (e: any) { return { ok: true, script: false, note: `The timer runs, but HA's ${z.script} didn't start: ${e.message}` }; }
+  });
+  // The idle photo screen: Immich photos with the screen's own key (the household's, or the signed-in person's).
+  app.post("/api/ha/wall/photos", async (req) => {
+    const w = wallWho(req), p = cfg().wall.photos;
+    const im = x.registry.connectors.find((c: any) => typeof c.wallPhotos === "function") as any;
+    if (!p.enabled || !im || !x.registry.allowedConnector(w.caller, im.id)) return { photos: [], seconds: p.seconds, after_minutes: p.after_minutes };
+    try { return { photos: await im.wallPhotos(w.caller, p.album), seconds: p.seconds, after_minutes: p.after_minutes }; }
+    catch (e: any) { return { photos: [], seconds: p.seconds, after_minutes: p.after_minutes, error: `Photos: ${e.message}` }; }
+  });
+  app.post("/api/ha/wall/photo", async (req) => {
+    const w = wallWho(req), b: any = req.body || {};
+    const im = x.registry.connectors.find((c: any) => typeof c.wallPhotos === "function") as any;
+    if (!cfg().wall.photos.enabled || !im) throw new AuthError(404, "Photos aren't set up.");
+    const r = await agent.photo(w.caller, im.id, String(b.id || ""));
+    return { data: `data:${r.mime};base64,${r.bytes.toString("base64")}` };
   });
   app.post("/api/ha/prefs/cards", async (req) => {
     const c = who(req).caller, b: any = req.body || {};

@@ -164,6 +164,17 @@ test("photos go to the vision model; voice messages are heard through speech-to-
   assert.equal(seen.content, "what's for dinner tonight");
   assert.match(r!, /^_Heard: “what's for dinner tonight”_/);
   assert.match(r!, /Fish tacos/);
+  // A voice message gets a spoken answer too (local text-to-speech), uploaded as a voice file.
+  const voiced = mm.posts.at(-1) as any;
+  assert.equal(voiced.file_ids?.length, 1, JSON.stringify(voiced));
+  const f = mm.files.get(voiced.file_ids[0])!;
+  assert.equal(f.mime, "audio/mpeg");
+  assert.match(f.name, /reply\.mp3$/);
+  assert.equal(f.bytes.toString(), "mp3:Fish tacos.");
+  // Typed questions get words only.
+  script = () => ({ content: "Tuesday." });
+  await bot.handle({ id: "f3", user_id: mm.id("wizard"), channel_id: dmOf("wizard"), message: "when is trash day?" });
+  assert.ok(!(mm.posts.at(-1) as any).file_ids?.length);
 });
 
 test("a video goes as frames, and its sound is context, not a request", async (t) => {
