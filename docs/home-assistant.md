@@ -312,9 +312,9 @@ FAITH reads and changes Mealie through HA's Mealie integration (shopping lists a
 
 ## The family dashboard (FAITH's cards)
 
-The family uses Home Assistant; FAITH's own page is the admin console. The integration serves five cards, loaded automatically.
+The family uses Home Assistant; FAITH's own page is the admin console. The integration serves six cards, loaded automatically.
 
-**A whole dashboard, ready to paste:** [`ha/dashboards/faith-family.yaml`](../ha/dashboards/faith-family.yaml). It has three views: the wall tablet (the hub card), Today (the day, chat, points, who's here) and Front door (the camera, a "Who's at the door?" button and the chat). In HA: Settings → Dashboards → Add dashboard → New dashboard from scratch, then ⋮ → Edit → ⋮ → Raw configuration editor, and paste it. On a person's own phone, delete the `screen:` lines.
+**A whole dashboard, ready to paste:** [`ha/dashboards/faith-family.yaml`](../ha/dashboards/faith-family.yaml). It has four views: the wall tablet (the hub card), Calendar (the wall calendar), Today (the day, chat, points, who's here) and Front door (the camera, a "Who's at the door?" button and the chat). In HA: Settings → Dashboards → Add dashboard → New dashboard from scratch, then ⋮ → Edit → ⋮ → Raw configuration editor, and paste it. On a person's own phone, delete the `screen:` lines.
 
 The cards one by one:
 
@@ -329,7 +329,11 @@ The cards one by one:
   screen: kitchen
 - type: custom:faith-rewards-card  # points, jobs to claim, rewards; parents give points
   screen: kitchen
+- type: custom:faith-wall-card     # the family wall calendar: week, day or month, coloured by person
+  screen: kitchen                  # optional: view: week (day, month), title: "..."  (docs/wall.md)
 ```
+
+- **The wall card is the family calendar** (Skylight-style), with dinner, chores, points and countdowns beside it. Setup, privacy and what goes wrong: [wall.md](wall.md).
 
 - **The hub card is the wall screen.**
   - FAITH's emblem sits in the middle. Tap it to talk, and tap again to send.

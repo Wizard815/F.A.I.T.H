@@ -105,8 +105,14 @@ export type HomeAssistantConnector = {
   cameras: { entity: string; name: string; who: PolicyName[];
     /** HA's face recognition for this camera (Frigate, Double Take): a sensor whose state is the name it saw. */
     face_entity?: string }[];
+  /** The family's calendars (calendar.* entities) for the wall calendar (docs/wall.md) and the
+   *  calendar_events / calendar_add tools. A calendar isn't shown unless it's listed here. */
+  calendars: WallCalendar[];
   roles?: PolicyName[];
 };
+/** One calendar on the wall. `person` gives it that person's colour; `private` shows it only to
+ *  that person, signed in; `countdown` lists its all-day days as countdowns; `add` lets FAITH add to it. */
+export type WallCalendar = { entity: string; name: string; person?: string; color?: string; private: boolean; countdown: boolean; add: boolean };
 export type HermesConnector = {
   id: string; type: "hermes"; url: string; model: string;
   key_env?: string;                // HERMES_API_KEY_{PROFILE}: each profile's own API_SERVER_KEY (Hermes refuses a shared one)
@@ -232,6 +238,8 @@ export type Config = {
   health: { interval_s: number };
   /** The info board for FAITH's apps (board/), brought over from Pondering Orb. */
   board: BoardConfig;
+  /** The family wall calendar (faith-wall-card, docs/wall.md). Its calendars are on the homeassistant connector. */
+  wall: { week_starts: "sunday" | "monday"; countdown_days: number; chores: boolean };
 };
 
 /** The info board (docs/dashboard.md). Everything here is optional; a part that isn't set up doesn't show. */
@@ -409,6 +417,18 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
           const face = k?.face_entity ? str(k.face_entity) : undefined;
           if (face && !/^[a-z_]+\.[a-z0-9_]+$/.test(face)) throw new ConfigError(`connectors.${id}.cameras ${entity}: face_entity "${face}" isn't an entity id (sensor.front_door_last_face).`);
           return { entity, name: str(k?.name, entity.slice(7).replace(/_/g, " ")), who, ...(face ? { face_entity: face } : {}) };
+        }),
+        calendars: (Array.isArray(c.calendars) ? c.calendars : []).map((k: any) => {
+          const entity = str(typeof k === "string" ? k : k?.entity);
+          const at = `connectors.${id}.calendars ${entity}`;
+          if (!/^calendar\.[a-z0-9_]+$/.test(entity)) throw new ConfigError(`connectors.${id}.calendars: "${entity}" isn't a calendar entity (calendar.family).`);
+          const person = k?.person ? str(k.person) : undefined;
+          if (person && !people.some((p) => p.id === person)) throw new ConfigError(`${at}: no one with the id "${person}".`);
+          if (k?.private && !person) throw new ConfigError(`${at}: a private calendar needs a person (whose it is).`);
+          const color = k?.color ? str(k.color) : undefined;
+          if (color && !/^#[0-9a-fA-F]{6}$/.test(color)) throw new ConfigError(`${at}: color is a hex colour like "#c0841a".`);
+          return { entity, name: str(k?.name, entity.slice(9).replace(/_/g, " ")), ...(person ? { person } : {}), ...(color ? { color } : {}),
+            private: bool(k?.private, false), countdown: bool(k?.countdown, false), add: bool(k?.add, false) };
         }) } as HomeAssistantConnector;
     }
     if (type === "studio") return { id, type, url, user_env: str(c.user_env, "STUDIO_USER_{ID}"), password_env: str(c.password_env, "STUDIO_PASSWORD_{ID}"), roles: roles ?? ["admin", "parent"] } as StudioConnector;
@@ -518,6 +538,12 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
     notifications: { approvals_push: bool(raw.notifications?.approvals_push, true), ntfy: parseNtfy(raw.notifications?.ntfy, people) },
     health: { interval_s: num(raw.health?.interval_s, 120) },
     board: parseBoard(raw.board || {}, people),
+    wall: (() => {
+      const w = raw.wall || {};
+      const ws = str(w.week_starts, "sunday").toLowerCase();
+      if (ws !== "sunday" && ws !== "monday") throw new ConfigError("wall.week_starts is sunday or monday.");
+      return { week_starts: ws as "sunday" | "monday", countdown_days: Math.max(1, Math.min(366, num(w.countdown_days, 60))), chores: bool(w.chores, true) };
+    })(),
   };
 }
 

@@ -12,6 +12,7 @@ import { Registry } from "./connectors/registry.js";
 import { ToolError } from "./connectors/types.js";
 import { Agent, type AgentEvent } from "./harness/agent.js";
 import { ModelError, type Msg } from "./harness/llm.js";
+import { wallView } from "./wall.js";
 import { dashboard, haSummary } from "./dashboard.js";
 import { Approvals, ApprovalError } from "./approvals.js";
 import { envValue } from "./config.js";
@@ -270,6 +271,8 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
 
   // ---------- the home screen ----------
   app.get("/api/dashboard", async (req) => dashboard(cfg(), registry, need(req), { approvals }));
+  // The family wall calendar for FAITH's own apps (docs/wall.md); the HA card uses /api/ha/wall.
+  app.get("/api/wall", async (req) => { const q: any = req.query || {}; return wallView(cfg(), registry, need(req), rewards, { start: q.start, days: Number(q.days) || undefined }); });
 
   // The family homepage: the apps this viewer may open.
   app.get("/api/apps", async (req) => {

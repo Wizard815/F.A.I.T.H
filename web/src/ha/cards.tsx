@@ -11,6 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 import css from "./cards.css?inline";
 import { hubSession, makeApi, setDeviceToken, setHubSession, type Api, type CardConfig, type Hass } from "./bridge";
 import { Emblem, type EmblemState } from "../emblem/Emblem";
+import { WallCard } from "./wall";
 
 declare global {
   namespace JSX { interface IntrinsicElements { "ha-card": any; "ha-icon": any } }
@@ -19,26 +20,26 @@ declare global {
 
 type Item = { title: string; time?: string; meta?: string; label?: string; done?: boolean };
 type CardData = { id: string; title: string; kind: string; items?: Item[]; approvals?: { id: string; summary: string; requested_by: string }[]; entities?: { entity_id: string; name: string; state: string }[]; text?: string; error?: string; empty?: string };
-type Person = { id: string; name: string; role: string; color?: string };
+export type Person = { id: string; name: string; role: string; color?: string };
 type Layout = { can_arrange: boolean; available: { id: string; title: string }[]; order: string[]; hidden: string[]; saved: boolean };
 type View = { layout?: Layout; home?: Person[]; name: string; person: Person | null; household: boolean; hub: { person: Person; remaining_seconds: number } | null; can_sign_in: boolean; pair_needed?: boolean; can_approve: boolean; pending_approvals: number; cards: CardData[]; apps: { id: string; name: string; url: string; icon?: string }[] };
 
 const ICON: Record<string, string> = { today: "mdi:calendar-today", meals: "mdi:silverware-fork-knife", shopping: "mdi:cart-outline", chores: "mdi:broom", home: "mdi:home-outline", approvals: "mdi:shield-check-outline" };
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 /** A person's face tile: a hexagon, one cell of the hive. */
-const Avatar = ({ p, size = 40, ring }: { p: Person; size?: number; ring?: boolean }) => {
+export const Avatar = ({ p, size = 40, ring }: { p: Person; size?: number; ring?: boolean }) => {
   const face = <span className="avatar" style={{ width: size, height: size, fontSize: size * 0.36, background: p.color || "var(--fc-accent)", color: inkOn(p.color) }}>{initials(p.name)}</span>;
   return ring ? <span className="hexring">{face}</span> : face;
 };
 /** Initials that read on a person's colour: dark on a light colour, cream on a dark one. */
-function inkOn(hex?: string) {
+export function inkOn(hex?: string) {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex || ""); if (!m) return undefined;
   const lin = (i: number) => { const c = parseInt(m[1].slice(i, i + 2), 16) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
   const l = 0.2126 * lin(0) + 0.7152 * lin(2) + 0.0722 * lin(4);
   return (l + 0.05) / 0.0625 > 1.05 / (l + 0.05) ? "#2b1e15" : "#fffaf0";   // whichever contrasts more
 }
 /** An error as a family member should read it. */
-const plain = (e: string) => (/couldn.t reach|cannot connect|econnrefused|timed out|failed to fetch|networkerror/i.test(e) ? "FAITH isn't answering. Check that its container is running." : e);
+export const plain = (e: string) => (/couldn.t reach|cannot connect|econnrefused|timed out|failed to fetch|networkerror/i.test(e) ? "FAITH isn't answering. Check that its container is running." : e);
 function niceTime(t?: string) {
   if (!t) return "";
   if (/^\d{2}:\d{2}$/.test(t)) { const [h, m] = t.split(":").map(Number); return new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); }
@@ -51,7 +52,7 @@ function niceTime(t?: string) {
 
 /** FAITH's replies can carry a little Markdown (bold, italics, code, bullets).
  *  Render just that, as React elements (never as HTML). */
-function Md({ text }: { text: string }) {
+export function Md({ text }: { text: string }) {
   const inline = (line: string) => line.split(/(\*\*[^*]+\*\*|__[^_]+__|\*[^*\s][^*]*\*|`[^`]+`)/g).map((t, i) =>
     /^(\*\*|__).+\1$/.test(t) ? <b key={i}>{t.slice(2, -2)}</b> : /^\*.+\*$/.test(t) ? <i key={i}>{t.slice(1, -1)}</i> : /^`.+`$/.test(t) ? <code key={i}>{t.slice(1, -1)}</code> : t);
   const out: ReactNode[] = [];
@@ -76,7 +77,7 @@ const upcoming = (time?: string, now = new Date()) => {
 };
 
 /** Reload when this tablet's sign-in changes (any FAITH card on it can change it). */
-function useView<T>(api: Api, path: string, body: Record<string, unknown> = {}, everyMs = 60_000) {
+export function useView<T>(api: Api, path: string, body: Record<string, unknown> = {}, everyMs = 60_000) {
   const [data, setData] = useState<T | null>(null), [err, setErr] = useState("");
   const load = useCallback(() => api.call<T>(path, body).then((d) => { setData(d); setErr(""); }).catch((e) => setErr(e.message)), [api, path, JSON.stringify(body)]);
   useEffect(() => {
@@ -239,7 +240,7 @@ function useSignOutIn(api: Api, data: View | null | undefined, reload: () => voi
   const left = until ? Math.max(0, Math.round((until - Date.now()) / 1000)) : Infinity;
   return { soon: left <= 20, left, stay: () => api.call("/api/ha/hub/activity").then(reload).catch(() => {}) };
 }
-const signOut = async (api: Api) => { await api.call("/api/ha/hub/signout").catch(() => {}); setHubSession(api.screen!, null); };
+export const signOut = async (api: Api) => { await api.call("/api/ha/hub/signout").catch(() => {}); setHubSession(api.screen!, null); };
 
 // ------------------------------------------------------------------ faith-who-card
 function WhoCard({ api }: { api: Api; config: CardConfig }) {
@@ -272,7 +273,7 @@ function WhoCard({ api }: { api: Api; config: CardConfig }) {
 // ------------------------------------------------------------------ talking to FAITH (chat card and hub card)
 type Photo = { source: string; id: string; kind: "photo" | "video"; taken: string; place?: string; people?: string[]; link?: string };
 type Line = { me?: boolean; text: string; tools?: string[]; confirm?: { id: string; summary: string; done?: string }; waiting?: string; photos?: Photo[] };
-const FRIENDLY: [RegExp, string][] = [[/get_day|tasks/, "Checked the calendar"], [/chores/, "Looked at chores"], [/^meals$|meal_plan/, "Meal plan"], [/recipe/, "Recipes"], [/shopping/, "Shopping list"],
+const FRIENDLY: [RegExp, string][] = [[/get_day|tasks|calendar_events/, "Checked the calendar"], [/calendar_add/, "Calendar"], [/chores/, "Looked at chores"], [/^meals$|meal_plan/, "Meal plan"], [/recipe/, "Recipes"], [/shopping/, "Shopping list"],
   [/home_/, "The house"], [/memory_|context_for|wiki|notes/, "The wiki"], [/points|reward/, "Points"], [/skill_load/, "Used a skill"], [/message_send/, "Sent a message"], [/hermes|studio/, "Hermes"], [/coinpile/, "Money"], [/^photos_/, "Photos"]];
 const friendly = (t: string) => FRIENDLY.find(([r]) => r.test(t))?.[1] ?? t.replace(/_/g, " ");
 
@@ -283,7 +284,7 @@ const toBase64 = (bytes: Uint8Array) => { let s = ""; for (let i = 0; i < bytes.
 
 /** One conversation with FAITH: text or a recording, Yes/No on held actions,
  *  and (when `speak`) the reply read aloud by Argos. `level` feeds the emblem. */
-function useChat(api: Api, speak: boolean) {
+export function useChat(api: Api, speak: boolean, lead = "") {
   const [lines, setLines] = useState<Line[]>([]), [busy, setBusy] = useState(false), [rec, setRec] = useState<MediaRecorder | null>(null), [talking, setTalking] = useState(false), [said, setSaid] = useState(0);
   const conv = useRef<string | null>(null), an = useRef<AnalyserNode | null>(null), playing = useRef<HTMLAudioElement | null>(null);
   const reset = useCallback(() => { conv.current = null; api.call("/api/ha/chat/history").then((h: any) => { conv.current = h.conversation_id; setLines(h.messages.map((m: any) => ({ me: m.role === "user", text: m.content }))); }).catch(() => setLines([])); }, [api]);
@@ -307,7 +308,7 @@ function useChat(api: Api, speak: boolean) {
   const send = async (body: Record<string, unknown>, shown: string) => {
     setBusy(true); setLines((l) => [...l, ...(shown ? [{ me: true, text: shown }] : []), { text: "…" }]);
     try {
-      const r: any = await api.call("/api/ha/chat", { ...body, conversation_id: conv.current });
+      const r: any = await api.call("/api/ha/chat", { ...body, ...(lead ? { lead } : {}), conversation_id: conv.current });
       conv.current = r.conversation_id;
       setLines((l) => [...l.slice(0, -1), ...(r.heard ? [{ me: true, text: r.heard + (r.speaker ? ` (${r.speaker.name}${r.own_view ? ", known by voice and face: their own view" : ""})` : "") }] : []),
         ...r.confirms.map((c: any) => ({ text: "", confirm: c })), ...r.approvals.map((a: any) => ({ text: "", waiting: a.summary })), { text: r.text, tools: r.tools, photos: r.photos?.length ? r.photos : undefined }]);
@@ -359,7 +360,7 @@ function Photos({ api, photos }: { api: Api; photos: Photo[] }) {
   );
 }
 
-function Held({ l, answer }: { l: Line; answer: (id: string, ok: boolean) => void }) {
+export function Held({ l, answer }: { l: Line; answer: (id: string, ok: boolean) => void }) {
   if (l.confirm) return <div className="box"><div>Do this? <b>{l.confirm.summary}</b></div>{l.confirm.done ? <div className="meta">{l.confirm.done}</div> : <div className="btns"><button className="primary" onClick={() => answer(l.confirm!.id, true)}>Yes</button><button onClick={() => answer(l.confirm!.id, false)}>No</button></div>}</div>;
   return <div className="box wait"><div>Waiting for a grown-up: <b>{l.waiting}</b></div></div>;
 }
@@ -574,6 +575,7 @@ function register() {
   define("faith-who-card", "FAITH: who's here", "For a shared tablet: shows who is signed in, and lets a person sign in with their PIN.", WhoCard, 2);
   define("faith-chat-card", "FAITH: chat", "Talk or type to FAITH.", ChatCard, 6);
   define("faith-hub-card", "FAITH: hub", "The wall screen: FAITH in the middle (tap to talk, answers out loud), the time, and who's here.", HubCard, 9);
+  define("faith-wall-card", "FAITH: family calendar", "The family wall calendar: the week or month coloured by person, dinner, chores, points and countdowns. Add an event by typing or talking.", WallCard, 12);
   define("faith-rewards-card", "FAITH: points & rewards", "Children's points, jobs to claim and rewards; parents give points.", RewardsCard, 4);
   for (const ms of [0, 500, 2000, 6000]) setTimeout(rebuildMissing, ms);
 }

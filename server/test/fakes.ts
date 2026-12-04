@@ -60,7 +60,7 @@ export async function fakeMcp(tools: FakeTool[]) {
 }
 
 /** Enough of Home Assistant's REST API for FAITH. */
-export async function fakeHa(states: Record<string, { state: string; attributes?: any }>, opts: { token?: string; shopping?: string[]; meals?: { cal: string; date: string; summary: string }[]; areas?: Record<string, string>; cameras?: Record<string, Buffer>; forecast?: any[] } = {}) {
+export async function fakeHa(states: Record<string, { state: string; attributes?: any }>, opts: { token?: string; shopping?: string[]; meals?: { cal: string; date: string; summary: string }[]; areas?: Record<string, string>; cameras?: Record<string, Buffer>; forecast?: any[]; events?: { cal: string; summary: string; start: { date?: string; dateTime?: string }; end?: { date?: string; dateTime?: string }; location?: string }[] } = {}) {
   const services: { domain: string; service: string; data: any; token: string }[] = [];
   const recognized: string[] = [];
   const shopping = [...(opts.shopping || [])];
@@ -122,12 +122,20 @@ export async function fakeHa(states: Record<string, { state: string; attributes?
       return json(all().map((x) => ({ e: x.entity_id, a: x.entity_id.includes("kitchen") ? "Kitchen" : "" })));
     }
     m = u.pathname.match(/^\/api\/calendars\/(.+)$/);
+    if (m && (opts.events || []).some((x) => x.cal === decodeURIComponent(m![1]))) {
+      // Like HA: events that overlap [start, end).
+      const from = u.searchParams.get("start") || "", to = u.searchParams.get("end") || "";
+      const at = (v: { date?: string; dateTime?: string }) => new Date(v.dateTime || `${v.date}T00:00:00`).getTime();
+      return json(opts.events!.filter((x) => x.cal === decodeURIComponent(m![1])).filter((x) => at(x.start) < new Date(to).getTime() && at(x.end || x.start) >= new Date(from).getTime())
+        .map((x) => ({ summary: x.summary, start: x.start, end: x.end || x.start, uid: `${x.cal}-${x.summary}`, ...(x.location ? { location: x.location } : {}) })));
+    }
     if (m) return json((opts.meals || []).filter((x) => x.cal === decodeURIComponent(m![1])).map((x) => ({ summary: x.summary, start: { date: x.date }, end: { date: x.date } })));
     m = u.pathname.match(/^\/api\/services\/([a-z_]+)\/([a-z_]+)$/);
     if (m) {
       services.push({ domain: m[1], service: m[2], data: b, token });
       if (m[1] === "weather" && m[2] === "get_forecasts") return json({ changed_states: [], service_response: { [b.entity_id]: { forecast: opts.forecast || [] } } });
       if (m[1] === "todo" && m[2] === "get_items") return json({ changed_states: [], service_response: { [b.entity_id]: { items: shopping.map((x) => ({ summary: x, status: "needs_action" })) } } });
+      if (m[1] === "calendar" && m[2] === "create_event") { (opts.events ??= []).push({ cal: b.entity_id, summary: b.summary, start: b.start_date ? { date: b.start_date } : { dateTime: String(b.start_date_time).replace(" ", "T") }, end: b.end_date ? { date: b.end_date } : { dateTime: String(b.end_date_time).replace(" ", "T") } }); return json([]); }
       if (m[1] === "todo" && m[2] === "add_item") { shopping.push(b.item); return json([]); }
       if (m[1] === "todo" && m[2] === "update_item" && b.status === "completed") { const i = shopping.indexOf(b.item); if (i >= 0) shopping.splice(i, 1); return json([]); }
       if (states[b?.entity_id] && /turn_on|unlock|open/.test(m[2])) states[b.entity_id].state = m[2] === "unlock" ? "unlocked" : "on";
