@@ -25,6 +25,14 @@ export const NOT_IN_THE_EXPORT: Record<string, string> = {
   sqlite_sequence: "SQLite's own counters, rebuilt from the rows",
 };
 
+/** Rows that are never exported, and why: throwaway project threads promise to keep nothing,
+ *  so a backup mustn't keep them either (docs/projects.md). */
+export const ROWS_NOT_IN_THE_EXPORT: Record<string, { where: string; why: string }> = {
+  project_threads: { where: "throwaway = 1", why: "throwaway threads keep nothing" },
+  conversations: { where: "id IN (SELECT conversation_id FROM project_threads WHERE throwaway = 1)", why: "a throwaway thread's conversation" },
+  messages: { where: "conversation_id IN (SELECT conversation_id FROM project_threads WHERE throwaway = 1)", why: "a throwaway thread's messages" },
+};
+
 type TableFile = { table: string; schema: string; indexes: string[]; columns: string[]; rows: unknown[][] };
 export type Manifest = { faith_export: 1; exported_at: string; tables: Record<string, { rows: number; sha256: string }>; skipped: Record<string, string> };
 
@@ -41,9 +49,11 @@ function tables(db: Db) {
 function dump(db: Db, name: string, schema: string): string {
   const indexes = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL ORDER BY name").all(name) as any[]).map((r) => String(r.sql));
   const columns = (db.prepare(`PRAGMA table_info(${q(name)})`).all() as any[]).map((c) => String(c.name));
+  const left = ROWS_NOT_IN_THE_EXPORT[name];
+  const where = left && tables(db).some((t) => t.name === "project_threads") ? ` WHERE NOT (${left.where})` : "";
   let rows: any[];
-  try { rows = db.prepare(`SELECT * FROM ${q(name)} ORDER BY rowid`).all() as any[]; }
-  catch { rows = db.prepare(`SELECT * FROM ${q(name)} ORDER BY ${columns.map((_, i) => i + 1).join(", ")}`).all() as any[]; }
+  try { rows = db.prepare(`SELECT * FROM ${q(name)}${where} ORDER BY rowid`).all() as any[]; }
+  catch { rows = db.prepare(`SELECT * FROM ${q(name)}${where} ORDER BY ${columns.map((_, i) => i + 1).join(", ")}`).all() as any[]; }
   const t: TableFile = { table: name, schema, indexes, columns, rows: rows.map((r) => columns.map((c) => cell(r[c]))) };
   return JSON.stringify(t, null, 1) + "\n";
 }

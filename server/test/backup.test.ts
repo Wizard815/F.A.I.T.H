@@ -24,7 +24,7 @@ const setup = async () => {
 test("TestBackup: every table FAITH makes has a decision: exported, or left out with a reason", async () => {
   const A = await setup();
   const all = (A.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as any[]).map((r) => r.name).sort();
-  const exported = ["audit", "board_briefs", "board_log", "board_projects", "conversations", "goals", "inbox", "messages", "mm_state", "omi_seen", "payouts", "person_prefs", "points_ledger", "requests", "reward_activities", "reward_catalog", "routines", "settings", "voiceprints", "wall_notes"];
+  const exported = ["audit", "board_briefs", "board_log", "board_projects", "conversations", "goals", "inbox", "messages", "mm_state", "omi_seen", "payouts", "person_prefs", "points_ledger", "project_threads", "projects", "requests", "reward_activities", "reward_catalog", "routines", "settings", "voiceprints", "wall_notes"];
   const undecided = all.filter((t) => !exported.includes(t) && !(t in NOT_IN_THE_EXPORT));
   assert.deepEqual(undecided, [], "a new table: add it to this list (it's exported) or to NOT_IN_THE_EXPORT with the reason");
   await A.app.close();
@@ -57,5 +57,24 @@ test("TestBackup: the drill passes, and secrets stay home", async () => {
   writeFileSync(g, readFileSync(g, "utf8").replace("trusts", "fears"));
   assert.throws(() => restoreData(dir, join(dir, "again.db")), /changed since the export/);
   assert.ok(!existsSync(join(dir, "again.db")), "a failed restore leaves no half-made file");
+  await A.app.close();
+});
+
+test("TestBackup: projects are kept, throwaway threads and what they said are not", async () => {
+  const A = await setup();
+  const wiz = { scope: { kind: "person", person: { id: "wizard", name: "Wizard", role: "admin" } }, channel: "personal", label: "wizard" } as any;
+  const keep = A.projects.start(wiz, "mine", { title: "Plan the garden", brief: "keep me" });
+  const gone = A.projects.start(wiz, "mine", { title: "Secret gift idea", brief: "forget me", throwaway: true });
+  await A.projects.idle?.();
+  for (const t of [keep, gone]) {
+    const conv = (A.db.prepare("SELECT conversation_id FROM project_threads WHERE id = ?").get(t.id) as any)?.conversation_id;
+    if (conv) A.db.prepare("INSERT INTO messages (conversation_id, role, content, created_at) VALUES (?, 'user', ?, ?)").run(conv, t.id === gone.id ? "the secret gift" : "the garden", Date.now());
+  }
+  const dir = mkdtempSync(join(tmpdir(), "faith-export-"));
+  exportData(A.db, dir);
+  const all = ["projects", "project_threads", "conversations", "messages"].map((t) => existsSync(join(dir, "tables", `${t}.json`)) ? readFileSync(join(dir, "tables", `${t}.json`), "utf8") : "").join("\n");
+  assert.match(all, /Plan the garden/);
+  assert.ok(!/Secret gift|forget me|secret gift/.test(all), "nothing of the throwaway thread in the backup");
+  assert.equal(restoreDrill(A.db).ok, true);
   await A.app.close();
 });

@@ -42,7 +42,7 @@ export class Registry {
   allowedConnector(caller: Caller, id: string) {
     const cfg = this.cfg(), role = policyOf(caller);
     const c = cfg.connectors.find((x) => x.id === id);
-    if (!c && id !== "faith" && id !== "board") return false; // "faith" and "board" are FAITH's own tools, always there
+    if (!c && id !== "faith" && id !== "board" && id !== "projects") return false; // FAITH's own tools, always there
     if (c?.roles && !c.roles.includes(role)) return false;
     const pol = cfg.roles[role];
     return !pol.connectors || pol.connectors.includes(id);
@@ -76,6 +76,9 @@ export class Registry {
           if (anyGlob(pol.deny_tools, t.name)) continue;
           if (kid && anyGlob(KID_NEVER_TOOLS, t.name)) continue;   // money: never for a kid, whatever roles: says
           if (t.write && !this.writeAllowed(caller, t.name)) continue;
+          // A throwaway thread only looks things up: a change (or a note to the wiki, or a
+          // question to Hermes, which remembers) would outlive it.
+          if (t.write && caller.work?.throwaway) continue;
           out.push(t.write && !t.selfApproves && this.needsApproval(caller, t.name) ? { ...t, approval: true } : t);
         }
       } catch (e: any) { problems.push(`${c.id}: ${e.message}`); }

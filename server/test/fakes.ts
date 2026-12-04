@@ -37,7 +37,7 @@ export async function fakeModel(script: (req: any, n: number) => Said | Promise<
   return { url: `${url}/v1`, calls, stt, embeds, close: () => s.close() };
 }
 
-export type FakeTool = { name: string; readOnly?: boolean; destructive?: boolean; description?: string; run: (args: any, token: string) => unknown };
+export type FakeTool = { name: string; readOnly?: boolean; destructive?: boolean; description?: string; inputSchema?: object; run: (args: any, token: string) => unknown };
 /** A stateless MCP server; records which bearer token each call used. */
 export async function fakeMcp(tools: FakeTool[]) {
   const seen: { path?: string; method: string; token: string; tool?: string; args?: any }[] = [];
@@ -47,7 +47,7 @@ export async function fakeMcp(tools: FakeTool[]) {
     if (msg?.id === undefined) { res.statusCode = 202; return res.end(); }
     let result: any;
     if (msg.method === "initialize") result = { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "fake", version: "1" } };
-    else if (msg.method === "tools/list") result = { tools: tools.map((t) => ({ name: t.name, description: t.description ?? `${t.name} tool`, inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: !!t.readOnly, ...(t.destructive ? { destructiveHint: true } : {}) } })) };
+    else if (msg.method === "tools/list") result = { tools: tools.map((t) => ({ name: t.name, description: t.description ?? `${t.name} tool`, inputSchema: t.inputSchema ?? { type: "object", properties: {} }, annotations: { readOnlyHint: !!t.readOnly, ...(t.destructive ? { destructiveHint: true } : {}) } })) };
     else if (msg.method === "tools/call") {
       const t = tools.find((x) => x.name === msg.params.name);
       result = t ? { content: [{ type: "text", text: JSON.stringify(await t.run(msg.params.arguments, token)) }] } : { isError: true, content: [{ type: "text", text: "no such tool" }] };

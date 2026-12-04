@@ -13,7 +13,7 @@ docker exec faith faith restore /backups/faith /data/faith-restored.db
 
 ## What's in an export
 
-One JSON file per table in `tables/`, rows in a fixed order (so a diff shows what changed), and `manifest.json` with each file's row count and checksum: chats, the action log, approvals, points and rewards, routines, the board, goals files, wall notes, the inbox and voice prints.
+One JSON file per table in `tables/`, rows in a fixed order (so a diff shows what changed), and `manifest.json` with each file's row count and checksum: chats, the action log, approvals, points and rewards, routines, the board, goals files, wall notes, the inbox, voice prints, and family projects with their threads.
 
 **Left out on purpose**, because they're sign-in secrets or only live minutes:
 
@@ -25,6 +25,8 @@ One JSON file per table in `tables/`, rows in a fixed order (so a diff shows wha
 | API tokens (`api_tokens`) | `faith token add` (HA, apps, Overseer) |
 | Paired screens (`devices`) | `faith pair <screen>` |
 | Pairing codes, passkey challenges, waiting Yes buttons | nothing: they expire in minutes |
+
+Throwaway project threads, and their chats, are never exported: they promise to keep nothing.
 
 FAITH's family data mostly lives in the apps that own it (the wiki, ALLGlance, HA, Immich). Back those up too.
 

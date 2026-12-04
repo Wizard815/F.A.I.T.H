@@ -21,7 +21,7 @@ before(async () => {
   immich = await fakeImmich({ "k-sam": { email: "sam@example.org", name: "Sam", photos: [{ id: PHOTO, what: "beach sunset", date: "2026-07-04" }] } });
   const cfg = parseConfig({
     model: { base_url: model.url },
-    people: [{ id: "wizard", name: "Wizard", role: "admin" }, { id: "sam", name: "Sam", role: "adult", color: "#A0522D" }],
+    people: [{ id: "wizard", name: "Wizard", role: "admin" }, { id: "sam", name: "Sam", role: "parent", color: "#A0522D" }],
     connectors: [{ id: "homeassistant", type: "homeassistant", url: ha.url, token_env: "HA", expose: { domains: ["lock"] } }, { id: "photos", type: "immich", url: immich.url }],
   }, {});
   A = await buildApp({ config: () => cfg, dataFile: ":memory:", env: { HA: "ha", IMMICH_KEY_SAM: "k-sam" } });
@@ -47,7 +47,7 @@ test("sign in once with the password; the computer keeps a key, not the password
   const d = await f.signIn("Sam ", "correct horse battery", "Sam's laptop desktop");
   assert.match(d.token, /^fapp_/);
   assert.match(d.name, /^sam-sam-s-laptop-desktop-/);
-  assert.deepEqual(d.person, { id: "sam", name: "Sam", role: "adult", color: "#A0522D" });
+  assert.deepEqual(d.person, { id: "sam", name: "Sam", role: "parent", color: "#A0522D" });
   assert.equal((await f.me()).id, "sam");
 });
 
