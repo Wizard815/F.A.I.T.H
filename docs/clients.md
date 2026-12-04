@@ -114,6 +114,7 @@ Changes (a signed-in person's own; each goes through FAITH's rules and the actio
 | Call | Does |
 |---|---|
 | `POST /api/board/brief` | Writes today's brief now → `{ day, text, by, at }`. It takes as long as the model needs (allow 5 minutes). |
+| `GET /api/wall?start=YYYY-MM-DD&days=7` | The family wall calendar ([wall.md](wall.md)): the viewer's calendars (private ones only to their person), meals, chores, children's points, countdowns, weather. `days` is 1 to 42. |
 | `POST /api/board/log` `{ "text", "project"? }` | Logs what you got done. No project: General. Too long is refused (`board.log_max`). |
 | `POST /api/board/projects` `{ "name", "status"?, "next"? }` | Adds a project. |
 | `PATCH /api/board/projects/<name>` `{ "status"?, "next"?, "name"?, "starred"?, "archived"? }` | Changes one. `POST` works too, for apps that can't send `PATCH`. |

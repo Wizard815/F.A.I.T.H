@@ -19,6 +19,15 @@ export function visible(text: string) {
   return out.trim() ? out : "";
 }
 
+/** The required arguments a call left out (or left empty). Small models
+ *  sometimes call a tool with {} again and again until the turn runs out of
+ *  steps (seen with memory_log in the hive lab): saying what is missing lets
+ *  them fix the call, and nothing runs half-filled. */
+export function missingArgs(parameters: Record<string, unknown> | undefined, args: any): string[] {
+  const req = Array.isArray((parameters as any)?.required) ? (parameters as any).required as unknown[] : [];
+  return req.filter((k): k is string => typeof k === "string" && (args?.[k] === undefined || args?.[k] === null || args?.[k] === ""));
+}
+
 export class ModelError extends Error { constructor(public status: number, message: string) { super(message); } }
 
 export type LoopOpts = {
@@ -127,7 +136,10 @@ export async function runLoop(o: LoopOpts): Promise<{ text: string; toolsUsed: s
       try {
         let args: any = {};
         try { args = c.args ? JSON.parse(c.args) : {}; } catch { throw new Error(`the arguments weren't valid JSON: ${c.args.slice(0, 120)}`); }
-        out = t ? await t.run(args) : { error: `There is no tool called ${c.name}. Use one of: ${o.tools.map((x) => x.name).join(", ")}` };
+        const missing = t ? missingArgs(t.parameters, args) : [];
+        out = !t ? { error: `There is no tool called ${c.name}. Use one of: ${o.tools.map((x) => x.name).join(", ")}` }
+          : missing.length ? { error: `${c.name} needs ${missing.join(", ")}. Call it again with ${missing.length > 1 ? "them" : "it"} filled in.` }
+          : await t.run(args);
         if (t) used.push(t.name);
         if (out && typeof out === "object" && "error" in (out as any)) ok = false;
       } catch (e: any) { out = { error: e?.message || String(e) }; ok = false; }

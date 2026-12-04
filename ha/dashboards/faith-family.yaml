@@ -16,6 +16,16 @@ views:
         screen: kitchen
         cards: [today]
 
+  - title: Calendar                 # the family wall calendar: week, day or month, coloured by person
+    path: calendar
+    icon: mdi:calendar-month
+    type: panel
+    theme: FAITH
+    cards:
+      - type: custom:faith-wall-card
+        screen: kitchen
+        view: week
+
   - title: Today                    # the day, meals, shopping, chores, approvals, points
     path: today
     icon: mdi:calendar-today

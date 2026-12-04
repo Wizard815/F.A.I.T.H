@@ -11,6 +11,7 @@ import type { Rewards } from "../rewards.js";
 import type { Decision, Voices } from "../voice.js";
 import { envValue, isKid } from "../config.js";
 import { dashboard } from "../dashboard.js";
+import { wallView } from "../wall.js";
 import { ModelError } from "../harness/llm.js";
 import { speakable, synthesize, transcribe } from "../speech.js";
 import { MediaError, photo, video } from "../media.js";
@@ -84,6 +85,12 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
       layout: { can_arrange: !!p && !fixed, available, order: cards.map((k) => k.id), hidden: mine?.hidden ?? [], saved: !!mine },
     };
   });
+  // ---- the family wall calendar (faith-wall-card) ----
+  app.post("/api/ha/wall", async (req) => {
+    const w = who(req), b: any = req.body || {};
+    const v = await wallView(cfg(), x.registry, w.caller, rewards, { start: b.start, days: b.days });
+    return { ...v, name: cfg().name, viewer: w.caller.scope.kind === "person" ? pub(w.caller.scope.person) : null, hub: w.hub ? { person: pub(w.hub.person), remaining_seconds: w.hub.remaining } : null };
+  });
   app.post("/api/ha/prefs/cards", async (req) => {
     const c = who(req).caller, b: any = req.body || {};
     if (c.scope.kind !== "person") throw new AuthError(403, "Sign in to arrange your own cards.");
@@ -136,6 +143,9 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
     } catch (e) { if (e instanceof MediaError) throw new AuthError(400, e.message); throw e; }
     if (!text && images.length) text = notes.length ? "What's in this video?" : "What's in this photo?";
     if (!text) throw new AuthError(400, b.audio ? "I didn't catch that." : "Say something first.");
+    // A card can say what the words are about (the wall's Add: "Add this to the family calendar:"), spoken or typed.
+    const lead = typeof b.lead === "string" ? b.lead.replace(/\s+/g, " ").trim().slice(0, 120) : "";
+    if (lead) text = `${lead} ${text}`;
     auth.touch(caller.sessionHash);
     const events: AgentEvent[] = [];
     const opts = { caller, text: [text, ...notes].join("\n\n"), images, conversationId: b.conversation_id || undefined,

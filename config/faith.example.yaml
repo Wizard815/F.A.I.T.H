@@ -117,6 +117,17 @@ connectors:
       - entity: camera.front_door
         name: Front door
         who: [admin, parent, parents]
+    calendars:                     # the family wall calendar (faith-wall-card) and calendar tools (docs/wall.md)
+      - entity: calendar.family    # any HA calendar: Local Calendar, CalDAV, Google...
+        name: Family
+        add: true                  # FAITH may add events here (from the shared screen, a grown-up approves)
+      - entity: calendar.partner_work
+        person: partner            # coloured as that person (people[].color)
+      - entity: calendar.wizard_private
+        person: wizard
+        private: true              # only Wizard, signed in, sees it
+      - entity: calendar.birthdays
+        countdown: true            # its all-day days count down on the wall
 
   - id: mealie                               # adding recipes from a photo or a link (HA can't add them)
     type: mealie
@@ -313,3 +324,9 @@ dashboard:
 #   max_depth: 2            # follow-up threads a chain of coordinator turns may start
 #   throwaway_hours: 24     # throwaway threads are deleted this long after they last changed
 #   auto_resolve_days: 3    # read, finished threads are put away after this many quiet days (0 off)
+
+# The family wall calendar (faith-wall-card; docs/wall.md). Its calendars are under the homeassistant connector.
+wall:
+  week_starts: sunday              # or monday
+  countdown_days: 60               # how far ahead countdowns look
+  chores: true                     # chores beside the calendar (ALLGlance, each viewer's own token)

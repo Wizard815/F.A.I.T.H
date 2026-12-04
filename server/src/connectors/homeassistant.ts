@@ -1,10 +1,13 @@
-import { anyGlob, envValue, isKid, KID_NEVER_DOMAINS, personEnv, type Config, type HomeAssistantConnector as HaCfg } from "../config.js";
+import { anyGlob, envValue, isKid, KID_NEVER_DOMAINS, personEnv, type Config, type HomeAssistantConnector as HaCfg, type WallCalendar } from "../config.js";
 import { policyOf, type Caller } from "../scope.js";
 import { call, ToolError, type Connector, type Tool } from "./types.js";
 import { MediaError, photo } from "../media.js";
 import { look } from "../vision.js";
 
 type State = { entity_id: string; state: string; attributes: Record<string, any>; last_changed?: string };
+/** One event on the family's calendars, as the wall and the tools see it. Times are HA's (ISO with offset); all-day days are YYYY-MM-DD, end exclusive. */
+export type CalEvent = { id: string; title: string; start: string; end: string; all_day: boolean; calendar: string; calendar_name: string; people: string[]; location?: string };
+const ymd = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: process.env.TZ || undefined, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 const ENTRY_TYPES = ["breakfast", "lunch", "dinner", "side", "dessert", "snack", "drink"];
 
 /** Home Assistant over its REST API. HA is the hands of the house: lights,
@@ -364,6 +367,59 @@ export class HomeAssistant implements Connector {
         } });
     }
 
+    const cals = this.calendarsFor(caller);
+    if (cals.length) {
+      const names = cals.map((c) => `${c.name}${c.person ? ` (${this.config().people.find((p) => p.id === c.person)?.name ?? c.person}'s)` : ""}`).join(", ");
+      add({ name: "calendar_events", write: false, description: `The family's calendar (the wall calendar): events from a date for some days. Calendars: ${names}.`,
+        parameters: { type: "object", properties: { start: { type: "string", description: "YYYY-MM-DD, default today" }, days: { type: "integer", minimum: 1, maximum: 42 } }, additionalProperties: false },
+        run: async (a) => {
+          const r = await this.events(String(a?.start || ""), Math.min(42, Math.max(1, Number(a?.days) || 7)), caller);
+          const who = (ids: string[]) => ids.map((id) => this.config().people.find((p) => p.id === id)?.name ?? id);
+          return { events: r.events.map((e) => ({ title: e.title, start: e.start, end: e.end, all_day: e.all_day, calendar: e.calendar_name, ...(e.people.length ? { who: who(e.people) } : {}), ...(e.location ? { location: e.location } : {}) })), ...(r.errors.length ? { errors: r.errors } : {}) };
+        } });
+      const writable = cals.filter((c) => c.add);
+      if (writable.length) {
+        const pick = (name?: string) => {
+          if (!name) return writable[0];
+          const norm = (v: string) => v.toLowerCase().replace(/^calendar\./, "").replace(/['’]s\b/g, "").replace(/\bcalendar\b/g, "").replace(/[_\s]+/g, " ").trim();
+          const w = norm(String(name));
+          return writable.find((c) => norm(c.entity) === w || norm(c.name) === w) ?? writable.find((c) => c.person && (c.person === w || norm(this.config().people.find((p) => p.id === c.person)?.name ?? "") === w));
+        };
+        // "Tue, Dec 8 at 3:30 PM" on a Yes card or an approval; the raw values if they don't parse.
+        const when = (a: any) => {
+          const d = new Date(`${a?.date}T${/^\d{2}:\d{2}$/.test(String(a?.start_time)) ? a.start_time : "12:00"}:00`);
+          if (Number.isNaN(d.getTime())) return `${a?.date}${a?.start_time ? ` at ${a.start_time}` : ""}`;
+          return `${d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}${a?.start_time ? ` at ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` : ""}`;
+        };
+        add({ name: "calendar_add", write: true, explain: (a) => `add "${a?.title}" to the ${pick(a?.calendar)?.name ?? "family"} calendar on ${when(a)}`,
+          description: `Add an event to the family's calendar. Calendars you can add to: ${writable.map((c) => c.name).join(", ")} (the first is the default; pick a person's own calendar when it's for them). No start_time means all day.`,
+          parameters: { type: "object", properties: { title: { type: "string" }, date: { type: "string", description: "YYYY-MM-DD" }, start_time: { type: "string", description: "HH:MM, 24-hour" }, end_time: { type: "string", description: "HH:MM; default an hour after the start" },
+            end_date: { type: "string", description: "YYYY-MM-DD, for an all-day event that lasts more than one day (the last day)" }, calendar: { type: "string" }, location: { type: "string" } }, required: ["title", "date"], additionalProperties: false },
+          run: async (a) => {
+            const cal = pick(a?.calendar);
+            if (!cal) return { error: `No calendar called "${a?.calendar}" to add to. Calendars: ${writable.map((c) => c.name).join(", ")}.` };
+            const title = String(a?.title || "").trim(), date = String(a?.date || "");
+            if (!title) return { error: "title is empty" };
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(new Date(`${date}T12:00:00`).getTime())) return { error: "date is YYYY-MM-DD" };
+            const hm = /^([01]\d|2[0-3]):[0-5]\d$/;
+            const data: Record<string, unknown> = { entity_id: cal.entity, summary: title, ...(a?.location ? { location: String(a.location) } : {}) };
+            if (a?.start_time) {
+              if (!hm.test(String(a.start_time)) || (a?.end_time && !hm.test(String(a.end_time)))) return { error: "times are HH:MM, 24-hour" };
+              const start = new Date(`${date}T${a.start_time}:00`);
+              let end = a?.end_time ? new Date(`${date}T${a.end_time}:00`) : new Date(start.getTime() + 3600_000);
+              if (end <= start) end = new Date(end.getTime() + 86400_000); // "22:00 to 01:00" ends the next day
+              const local = (d: Date) => `${ymd(d)} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:00`;
+              Object.assign(data, { start_date_time: local(start), end_date_time: local(end) });
+            } else {
+              const last = /^\d{4}-\d{2}-\d{2}$/.test(String(a?.end_date || "")) && String(a.end_date) >= date ? String(a.end_date) : date;
+              Object.assign(data, { start_date: date, end_date: ymd(new Date(new Date(`${last}T12:00:00`).getTime() + 86400_000)) }); // HA's end date is the day after
+            }
+            await this.api("POST", "/api/services/calendar/create_event", data, caller);
+            return { ok: true, calendar: cal.name, added: title, when: when(a) };
+          } });
+      }
+    }
+
     if (this.cfg.meal_calendars.length) {
       add({ name: "meals", write: false, description: "What's planned to eat (Mealie's meal plan through Home Assistant), from a date for some days.",
         parameters: { type: "object", properties: { start: { type: "string", description: "YYYY-MM-DD, default today" }, days: { type: "integer", minimum: 1, maximum: 14 } }, additionalProperties: false },
@@ -401,6 +457,36 @@ export class HomeAssistant implements Connector {
         } });
     }
     return T;
+  }
+
+  /** The calendars this viewer may see: every listed one, except private calendars, which only their own person sees (signed in). */
+  calendarsFor(caller: Caller): WallCalendar[] {
+    const me = caller.scope.kind === "person" ? caller.scope.person.id : undefined;
+    return (this.cfg.calendars || []).filter((c) => !c.private || (!!me && c.person === me));
+  }
+
+  /** Events from the viewer's calendars between two dates (YYYY-MM-DD, `days` long). Who an event is
+   *  for: the calendar's person, else the people named in its title ("Robin's swim lesson"). */
+  async events(start: string, days: number, caller: Caller, only?: (c: WallCalendar) => boolean): Promise<{ events: CalEvent[]; errors: { calendar: string; error: string }[] }> {
+    const from = /^\d{4}-\d{2}-\d{2}$/.test(start) ? new Date(`${start}T00:00:00`) : new Date(new Date().toDateString());
+    const to = new Date(from.getTime() + Math.max(1, days) * 86400_000);
+    const people = this.config().people;
+    const named = (title: string) => people.filter((p) => new RegExp(`(^|[^\\p{L}])${p.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^\\p{L}]|$)`, "iu").test(title)).map((p) => p.id);
+    const events: CalEvent[] = [], errors: { calendar: string; error: string }[] = [];
+    await Promise.all(this.calendarsFor(caller).filter(only ?? (() => true)).map(async (cal) => {
+      try {
+        const got = (await this.api("GET", `/api/calendars/${encodeURIComponent(cal.entity)}?start=${encodeURIComponent(from.toISOString())}&end=${encodeURIComponent(to.toISOString())}`, undefined, caller)) as any[];
+        for (const e of got || []) {
+          const allDay = !!e.start?.date && !e.start?.dateTime;
+          const s0 = String(e.start?.dateTime || e.start?.date || ""), e0 = String(e.end?.dateTime || e.end?.date || s0);
+          const title = String(e.summary || "Busy");
+          events.push({ id: `${cal.entity}|${e.uid || ""}|${e.recurrence_id || ""}|${s0}`, title, start: s0, end: e0, all_day: allDay, calendar: cal.entity, calendar_name: cal.name,
+            people: cal.person ? [cal.person] : named(title), ...(e.location ? { location: String(e.location) } : {}) });
+        }
+      } catch (err: any) { errors.push({ calendar: cal.name, error: err.message }); }
+    }));
+    events.sort((a, b) => (a.all_day === b.all_day ? 0 : a.all_day ? -1 : 1) || a.start.localeCompare(b.start) || a.title.localeCompare(b.title));
+    return { events, errors };
   }
 
   /** Meal plan entries from the meal calendars (used by the tool and the dashboard). */

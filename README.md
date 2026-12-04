@@ -67,11 +67,12 @@ is its hands, and Argos (local models) is its brain.
 | | |
 |---|---|
 | ![The hub card on a wall tablet, at night](docs/screenshots/ha-hub.png) | ![The hub card by day](docs/screenshots/ha-hub-light.png) |
+| ![The family wall calendar](docs/screenshots/wall-week-light.png) | ![The wall calendar at night](docs/screenshots/wall-week-dark.png) |
 | ![Signing in on the tablet](docs/screenshots/ha-sign-in.png) | ![FAITH's admin page](docs/screenshots/admin.png) |
 
 ## Where the family meets FAITH
 
-- **Home Assistant:** FAITH's cards on the family dashboard, with the hub card as the wall tablet's home (tap FAITH to talk, it answers out loud); voice satellites that know who's talking ([how](docs/home-assistant.md#voice-a-jarvis-for-the-house)); Assist voice; phone notifications ([docs](docs/home-assistant.md#the-family-dashboard-faiths-cards)).
+- **Home Assistant:** FAITH's cards on the family dashboard, with the hub card as the wall tablet's home (tap FAITH to talk, it answers out loud) and a Skylight-style family wall calendar ([docs/wall.md](docs/wall.md)); voice satellites that know who's talking ([how](docs/home-assistant.md#voice-a-jarvis-for-the-house)); Assist voice; phone notifications ([docs](docs/home-assistant.md#the-family-dashboard-faiths-cards)).
 - **Mattermost:** a personal chat each, a family channel, a parents' channel ([docs](docs/mattermost.md)).
 - **FAITH's apps:** the Android app (`android/`, [docs](docs/android.md)), the desktop app (`desktop/`, [docs](docs/desktop.md)) and D.A.S.H the pocket handheld, all on one contract: sign in as one person, ask, speak, say Yes, and an inbox for notifications ([docs/clients.md](docs/clients.md)). Beside Ask, the apps have a **Board**: Pondering Orb's dashboard inside FAITH, with each person's projects, log and morning brief ([docs/dashboard.md](docs/dashboard.md)).
 - **Family projects:** a background project for each person, plus Family and Parents. FAITH works on a job there and reports back, with that project's own tokens ([docs/projects.md](docs/projects.md)).
@@ -95,7 +96,7 @@ The demo prints a pairing code and PINs. A made-up family, wiki, ALLGlance and H
    mkdir -p /mnt/user/appdata/faith/{data,config} && cp config/faith.example.yaml /mnt/user/appdata/faith/config/faith.yaml
    chown -R 1000:1000 /mnt/user/appdata/faith        # the container runs as node (uid 1000)
    ```
-   One container instead of two: copy `docker-compose.all-in-one.example.yml` instead. It carries the wake words for Home Assistant inside FAITH's container (`Dockerfile.all-in-one`).
+   That's one container: FAITH carries the wake words for Home Assistant inside it (`Dockerfile.all-in-one`, port 10400). The older two-container layout is `docker-compose.split.example.yml`.
 2. **Let FAITH find your services**, or fill the config in by hand.
    - `docker compose build && docker compose run --rm faith faith init --hosts <server-ip>,<ha-ip>`
    - It looks for each service on those hosts (and its usual container name) and asks who's in the family.
