@@ -4,7 +4,10 @@
  *    view: week               (day, week or month: where it starts, and goes back to after two quiet minutes)
  *  The family's calendars come from Home Assistant (connectors.homeassistant.calendars in faith.yaml),
  *  coloured by person. Beside them: tonight's dinner, what's next, chores, points and countdowns.
- *  "Add" sends what you type or say to FAITH, so a change from the shared screen waits for a grown-up. */
+ *  "Add" sends what you type or say to FAITH, so a change from the shared screen waits for a grown-up.
+ *  Also on the wall (ideas from NetworkChuck's The Burrow, MIT; no code copied): notes anyone can leave,
+ *  Zone Mode (a chore timer that takes over the screen) and, when nobody's touched it for a while,
+ *  the family's photos from Immich. */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Api, CardConfig } from "./bridge";
 import { Avatar, Held, inkOn, Md, plain, signOut, useChat, useView, type Person } from "./cards";
@@ -20,7 +23,11 @@ type Wall = {
   countdowns: { title: string; date: string; days: number; people: string[] }[];
   weather: { condition: string; temperature: number | null; unit: string; high: number | null; low: number | null } | null;
   can_add: boolean; errors: string[];
+  notes: { id: number; text: string; by: string; at: string; color?: string }[] | null;
+  zone: { minutes: number[]; script: boolean };
+  photos: { enabled: boolean; after_minutes: number; seconds: number };
 };
+type Zone = { chore: string; person?: WPerson; minutes: number; ends: number; over?: boolean };
 type Mode = "day" | "week" | "month";
 
 /** Warm, distinct colours for people without one in faith.yaml (they read on paper and on espresso). */
@@ -64,15 +71,28 @@ export function WallCard({ api, config }: { api: Api; config: CardConfig }) {
   const r = range(mode, anchor, ws);
   const { data, err, load } = useView<Wall>(api, "/api/ha/wall", r, 60_000);
   const [only, setOnly] = useState<string[]>([]), [open, setOpen] = useState<Ev | null>(null), [adding, setAdding] = useState(false);
+  const [noting, setNoting] = useState(false), [zoning, setZoning] = useState(false), [zone, setZone] = useState<Zone | null>(null), [idle, setIdle] = useState(false);
+  const [say, setSay] = useState("");
   const touched = useRef(Date.now());
 
   useEffect(() => { const i = setInterval(() => setNow(new Date()), 15_000); return () => clearInterval(i); }, []);
   useEffect(() => { if (data && data.week_starts !== ws) setWs(data.week_starts); }, [data?.week_starts]);
   // A wall goes back to this week after two quiet minutes, so the next person sees today.
   useEffect(() => {
-    if (adding || open) { touched.current = Date.now(); return; }
-    if (Date.now() - touched.current > 120_000 && (mode !== home || anchor !== today || only.length)) { setMode(home); setAnchor(today); setOnly([]); }
+    if (adding || open || noting || zoning || zone) { touched.current = Date.now(); return; }
+    const quiet = Date.now() - touched.current;
+    if (quiet > 120_000 && (mode !== home || anchor !== today || only.length)) { setMode(home); setAnchor(today); setOnly([]); }
+    // Nobody's touched it for a while: the family's photos, until someone does.
+    if (data?.photos.enabled && !idle && quiet > data.photos.after_minutes * 60_000) setIdle(true);
   }, [now]);
+  // Zone Mode: the clock runs on this screen; HA's script (if there is one) hears when it starts and ends.
+  const zoneCall = (phase: "start" | "end" | "stop", z: Zone) => api.call("/api/ha/wall/zone", { phase, chore: z.chore, minutes: z.minutes, ...(z.person ? { person: z.person.id } : {}) }).then((r: any) => { if (r?.note) setSay(r.note); }).catch((e) => setSay(plain(e.message)));
+  useEffect(() => {
+    if (!zone || zone.over) return;
+    const i = setInterval(() => { if (Date.now() >= zone.ends) { setZone((z) => z && { ...z, over: true }); void zoneCall("end", zone); } }, 500);
+    return () => clearInterval(i);
+  }, [zone]);
+  const note = (body: Record<string, unknown>) => api.call<{ notes: NonNullable<Wall["notes"]> }>("/api/ha/wall/note", body).then(() => { load(); return ""; }).catch((e) => plain(e.message));
 
   const color = useMemo(() => {
     const m = new Map<string, string>();
@@ -162,7 +182,7 @@ export function WallCard({ api, config }: { api: Api; config: CardConfig }) {
   const mins = next ? Math.round((at(next.start).getTime() - now.getTime()) / 60_000) : 0;
 
   return (
-    <ha-card class="wall" onPointerDown={() => { touched.current = Date.now(); }}>
+    <ha-card class="wall" onPointerDown={() => { touched.current = Date.now(); }} onKeyDown={() => { touched.current = Date.now(); }}>
       <header className="wall-top">
         <div className="title">
           <div className="eyebrow">{config.title ?? `${data?.name ?? "FAITH"} · family calendar`}</div>
@@ -210,7 +230,7 @@ export function WallCard({ api, config }: { api: Api; config: CardConfig }) {
           {next && <div className="rcard"><div className="eyebrow">Up next · {mins < 60 ? `in ${mins} min` : `at ${hm(at(next.start))}`}</div><button className="next" onClick={() => setOpen(next)} style={{ ["--c" as any]: evColor(next) }}>{next.title}</button></div>}
           {choreRows.length > 0 && (
             <div className="rcard">
-              <div className="eyebrow">Chores today</div>
+              <div className="eyebrow row-between">Chores today<button className="ghost small" onClick={() => setZoning(true)}><ha-icon icon="mdi:timer-outline" />Zone Mode</button></div>
               <ul className="chores">
                 {choreRows.map(({ p, list }) => {
                   const done = list.filter((c) => c.done).length, left = list.filter((c) => !c.done);
@@ -228,6 +248,18 @@ export function WallCard({ api, config }: { api: Api; config: CardConfig }) {
               </ul>
             </div>
           )}
+          {data?.notes && (
+            <div className="rcard notes">
+              <div className="eyebrow row-between">Notes<button className="ghost small" onClick={() => setNoting(true)}><ha-icon icon="mdi:plus" />Note</button></div>
+              {!data.notes.length && <div className="meta">Nothing yet. Leave the family a note.</div>}
+              <ul className="stickies">{data.notes.map((n) => (
+                <li key={n.id} style={{ ["--c" as any]: n.color || "var(--fc-accent)" }}>
+                  <span className="grow">{n.text}<span className="meta"> · {n.by}</span></span>
+                  <button className="ghost tick" aria-label={`Take off the note: ${n.text}`} onClick={() => note({ done: n.id }).then(setSay)}><ha-icon icon="mdi:check" /></button>
+                </li>
+              ))}</ul>
+            </div>
+          )}
           {!!data?.countdowns.length && (
             <div className="rcard">
               <div className="eyebrow">Counting down</div>
@@ -239,6 +271,13 @@ export function WallCard({ api, config }: { api: Api; config: CardConfig }) {
         </aside>
       </div>
 
+      <div className="sr-only" role="status" aria-live="polite">{say}</div>
+      {say && <div className="err" role="alert" onClick={() => setSay("")}>{say}</div>}
+      {noting && <NoteSheet onSave={(t) => note({ text: t })} onClose={() => setNoting(false)} />}
+      {zoning && data && <ZoneSheet data={data} color={color} onStart={(z) => { setZoning(false); setZone(z); void zoneCall("start", z); }} onClose={() => setZoning(false)} />}
+      {zone && <ZoneScreen z={zone} c={zone.person ? color.get(zone.person.id)! : "var(--fc-accent)"} now={now}
+        onDone={() => { if (!zone.over) void zoneCall("end", zone); setZone(null); }} onStop={() => { void zoneCall("stop", zone); setZone(null); }} />}
+      {idle && data && !zone && <PhotoScreen api={api} seconds={data.photos.seconds} now={now} next={next} onWake={() => { touched.current = Date.now(); setIdle(false); }} />}
       {open && <Detail e={open} color={evColor(open)} who={open.people.map((id) => person(id)).filter(Boolean).map((p) => ({ ...p!, color: color.get(p!.id) }))} onClose={() => setOpen(null)} />}
       {adding && <AddSheet api={api} onClose={() => { setAdding(false); load(); }} />}
     </ha-card>
@@ -300,6 +339,105 @@ function AddSheet({ api, onClose }: { api: Api; onClose: () => void }) {
         {held.map((l, i) => <Held key={i} l={l} answer={c.answer} />)}
         <div className="btns" style={{ justifyContent: "flex-end" }}><button onClick={onClose}>Done</button></div>
       </div>
+    </div>
+  );
+}
+
+/** A note for the wall: short, for everyone. */
+function NoteSheet({ onSave, onClose }: { onSave: (t: string) => Promise<string>; onClose: () => void }) {
+  const [text, setText] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+  useEffect(() => { const k = (ev: KeyboardEvent) => ev.key === "Escape" && onClose(); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, []);
+  const save = async () => { if (!text.trim() || busy) return; setBusy(true); const e = await onSave(text.trim()); setBusy(false); if (e) setErr(e); else onClose(); };
+  return (
+    <div className="overlay wall-sheet" role="dialog" aria-modal="true" aria-label="Leave a note" onClick={(ev) => ev.target === ev.currentTarget && onClose()}>
+      <div className="sheet">
+        <h2>Leave a note</h2>
+        <p className="meta">Everyone at home sees it: <i>“Out of milk”</i>, <i>“Robin: practice at 5”</i>.</p>
+        <form className="ask" onSubmit={(ev) => { ev.preventDefault(); void save(); }}>
+          <input autoFocus maxLength={200} value={text} onChange={(ev) => setText(ev.target.value)} aria-label="The note" placeholder="What should everyone know?" />
+          <button className="primary" type="submit" disabled={busy || !text.trim()}>Put it up</button>
+        </form>
+        {err && <div className="err" role="alert">{err}</div>}
+        <div className="btns" style={{ justifyContent: "flex-end" }}><button onClick={onClose}>Cancel</button></div>
+      </div>
+    </div>
+  );
+}
+
+/** Zone Mode: pick a chore, who's doing it and how long. */
+function ZoneSheet({ data, color, onStart, onClose }: { data: Wall; color: Map<string, string>; onStart: (z: Zone) => void; onClose: () => void }) {
+  const left = (data.chores ?? []).filter((c) => !c.done);
+  const [chore, setChore] = useState(left[0]?.title ?? ""), [who, setWho] = useState(left[0]?.people[0] ?? ""), [min, setMin] = useState(data.zone.minutes[0]);
+  useEffect(() => { const k = (ev: KeyboardEvent) => ev.key === "Escape" && onClose(); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, []);
+  return (
+    <div className="overlay wall-sheet" role="dialog" aria-modal="true" aria-label="Zone Mode" onClick={(ev) => ev.target === ev.currentTarget && onClose()}>
+      <div className="sheet zone-sheet">
+        <h2>Zone Mode</h2>
+        <p className="meta">A timer on the big screen. Beat the clock{data.zone.script ? "; the house joins in" : ""}.</p>
+        <label className="fld">The chore
+          <input list="faith-zone-chores" value={chore} onChange={(e) => { setChore(e.target.value); const c = left.find((x) => x.title === e.target.value); if (c?.people[0]) setWho(c.people[0]); }} placeholder="Tidy the living room" />
+          <datalist id="faith-zone-chores">{left.map((c) => <option key={c.title} value={c.title} />)}</datalist>
+        </label>
+        <div className="fld" role="group" aria-label="Who's doing it">Who
+          <div className="who-filter">
+            <button className="pchip" aria-pressed={!who} onClick={() => setWho("")}>Everyone</button>
+            {data.people.map((p) => <button key={p.id} className="pchip" aria-pressed={who === p.id} onClick={() => setWho(p.id)}><Avatar p={{ ...p, color: color.get(p.id) }} size={26} />{p.name}</button>)}
+          </div>
+        </div>
+        <div className="fld" role="group" aria-label="How long">How long
+          <div className="seg">{data.zone.minutes.map((m) => <button key={m} aria-pressed={min === m} onClick={() => setMin(m)}>{m} min</button>)}</div>
+        </div>
+        <div className="btns" style={{ justifyContent: "flex-end" }}>
+          <button onClick={onClose}>Cancel</button>
+          <button className="primary" disabled={!chore.trim()} onClick={() => onStart({ chore: chore.trim(), person: data.people.find((p) => p.id === who), minutes: min, ends: Date.now() + min * 60_000 })}><ha-icon icon="mdi:play" />Start</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The timer, filling the screen. */
+function ZoneScreen({ z, c, onDone, onStop }: { z: Zone; c: string; now: Date; onDone: () => void; onStop: () => void }) {
+  const [, tick] = useState(0);
+  useEffect(() => { const i = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(i); }, []);
+  const left = Math.max(0, z.ends - Date.now()), total = z.minutes * 60_000, f = 1 - left / total, R = 120, L = 2 * Math.PI * R;
+  const mm = Math.floor(left / 60_000), ss = Math.floor((left % 60_000) / 1000);
+  return (
+    <div className="zone-screen" role="dialog" aria-modal="true" aria-label={`Zone Mode: ${z.chore}`} style={{ ["--c" as any]: c }}>
+      <div className="eyebrow">Zone Mode{z.person ? ` · ${z.person.name}` : ""}</div>
+      <h2>{z.chore}</h2>
+      <div className="zone-ring">
+        <svg viewBox="0 0 280 280" aria-hidden="true"><circle cx="140" cy="140" r={R} className="track" /><circle cx="140" cy="140" r={R} style={{ stroke: c }} strokeDasharray={`${L * f} ${L}`} transform="rotate(-90 140 140)" /></svg>
+        <div className="zone-time" role="timer" aria-live="off">{z.over ? "Time!" : `${mm}:${String(ss).padStart(2, "0")}`}</div>
+      </div>
+      <div className="sr-only" role="status" aria-live="assertive">{z.over ? `Time's up for ${z.chore}.` : ""}</div>
+      <div className="btns">
+        <button className="primary big" onClick={onDone}><ha-icon icon="mdi:check-bold" />{z.over ? "Finished" : "Done!"}</button>
+        {!z.over && <button className="ghost" onClick={onStop}>Stop the timer</button>}
+      </div>
+    </div>
+  );
+}
+
+/** The family's photos when the wall sits idle. A touch anywhere brings the calendar back. */
+function PhotoScreen({ api, seconds, now, next, onWake }: { api: Api; seconds: number; now: Date; next?: Ev; onWake: () => void }) {
+  const [list, setList] = useState<{ id: string; taken: string; place?: string }[] | null>(null), [i, setI] = useState(0), [src, setSrc] = useState(""), [err, setErr] = useState("");
+  useEffect(() => { api.call<any>("/api/ha/wall/photos", {}).then((r) => { setList(r.photos || []); if (r.error) setErr(r.error); }).catch((e) => { setList([]); setErr(plain(e.message)); }); }, []);
+  useEffect(() => { if (!list?.length) return; const t = setInterval(() => setI((n) => (n + 1) % list.length), seconds * 1000); return () => clearInterval(t); }, [list]);
+  useEffect(() => { const p = list?.[i]; if (!p) return; api.call<{ data: string }>("/api/ha/wall/photo", { id: p.id }).then((r) => setSrc(r.data)).catch(() => setI((n) => (n + 1) % (list!.length || 1))); }, [i, list]);
+  useEffect(() => { if (list && !list.length && !err) onWake(); }, [list]);
+  const p = list?.[i];
+  return (
+    <div className="photo-screen" role="dialog" aria-modal="true" aria-label="Family photos. Touch to go back to the calendar." onPointerDown={onWake} onKeyDown={onWake} tabIndex={-1}>
+      {src && <img src={src} alt={p ? `A family photo${p.place ? ` in ${p.place}` : ""}${p.taken ? `, ${p.taken.slice(0, 10)}` : ""}` : ""} />}
+      <div className="photo-over">
+        <div className="clock">{now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</div>
+        <div className="date">{now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}</div>
+        {next && <div className="nextline">Next: {next.title} at {hm(at(next.start))}</div>}
+        {p && (p.place || p.taken) && <div className="meta">{[p.place, p.taken ? parse(p.taken.slice(0, 10)).toLocaleDateString([], { month: "long", year: "numeric" }) : ""].filter(Boolean).join(" · ")}</div>}
+        {err && <div className="meta">{err}</div>}
+      </div>
+      <button className="ghost wake" onClick={onWake}>Back to the calendar</button>
     </div>
   );
 }

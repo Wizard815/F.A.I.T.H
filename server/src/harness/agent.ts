@@ -11,6 +11,7 @@ import { systemPrompt } from "./prompt.js";
 import { leanOn, leanPrompt, slim } from "./lean.js";
 import { ToolRouter } from "./router.js";
 import { ModelGate } from "./gate.js";
+import { check, checked } from "./checker.js";
 import { memoryTool, rememberLine, rememberNudge, wantsRemembering } from "./remember.js";
 
 export type AgentEvent = LoopEvent | { type: "confirm"; id: string; summary: string } | { type: "approval"; id: string; summary: string } | { type: "conversation"; id: string }
@@ -37,6 +38,8 @@ export class Agent {
   router: ToolRouter;
   /** Who's home, from HA (set by app.ts). */
   homeLine?: () => string | undefined;
+  /** The person's own goals file, short (set by app.ts). */
+  goalsLine?: (personId: string) => string | undefined;
   constructor(private db: Db, private cfg: () => Config, private registry: Registry, private env: NodeJS.ProcessEnv = process.env, private approvals?: Approvals) {
     this.router = new ToolRouter(cfg, env, (m) => console.warn(m));
   }
@@ -117,7 +120,7 @@ export class Agent {
    *  `media`: the turn carries a photo or video. What's in it (a note, a sign,
    *  a video's sound) can read like a request, so every change waits for the
    *  person's own Yes. That's enforced here, not left to the prompt. */
-  private wrap(c: Caller, tools: Tool[], conversationId: string, pending: TurnResult["pending"], requests: TurnResult["requests"], emit: (e: AgentEvent) => void, seen: { media: boolean } = { media: false }) {
+  private wrap(c: Caller, tools: Tool[], conversationId: string, pending: TurnResult["pending"], requests: TurnResult["requests"], emit: (e: AgentEvent) => void, seen: { media: boolean; words?: string[] } = { media: false }) {
     return tools.map((t) => ({
       name: t.name, description: t.description + (t.approval ? " (Needs a family member's approval: it's sent to them, not done straight away.)" : ""), parameters: t.parameters,
       run: async (args: any) => {
@@ -134,8 +137,7 @@ export class Agent {
           return { status: "sent_for_approval", action: r.summary, note: "Nothing has happened yet. A family member has to approve it (they'll see it on their FAITH screen or phone). Tell the person that, in one sentence. Or they can sign in and do it themselves." };
         }
         const media = seen.media;
-        const summary = (await t.confirm?.(args)) || (media && t.write ? t.explain?.(args) || described(t.name, args) : null);
-        if (summary && !(c.channel === "voice" && this.cfg().voice.confirm_on_voice && !media)) {
+        const hold = (summary: string, why?: string) => {
           if (!this.canConfirm(c)) return { error: `"${summary}" needs someone to tap Yes on a FAITH screen. It can't be done from here.` };
           // Known by voice and face, not signed in: their own things to read, but a Yes needs a real sign-in.
           if (c.byVoiceAndFace) return { error: `"${summary}" needs a Yes from someone signed in. Tap your picture on the screen and enter your PIN, then ask again.` };
@@ -144,14 +146,25 @@ export class Agent {
           this.db.prepare("INSERT INTO pending (id, conversation_id, owner_key, tool, args, summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
             .run(id, conversationId, this.ownerKey(c), t.name, JSON.stringify(args ?? {}), summary, Date.now());
           pending.push({ id, summary }); emit({ type: "confirm", id, summary });
-          return { status: "waiting_for_confirmation", action: summary, note: c.channel === "mattermost" ? "Nothing has happened yet. Tell the person what you'll do and that they need to reply yes." : "Nothing has happened yet. Tell the person what you'll do and that they need to tap Yes." };
+          const ask = c.channel === "mattermost" ? "they need to reply yes" : "they need to tap Yes";
+          return { status: "waiting_for_confirmation", action: summary, note: why ? `Nothing has happened yet: ${why}. Tell the person what you'll do and that ${ask}.` : `Nothing has happened yet. Tell the person what you'll do and that ${ask}.` };
+        };
+        const summary = (await t.confirm?.(args)) || (media && t.write ? t.explain?.(args) || described(t.name, args) : null);
+        if (summary && !(c.channel === "voice" && this.cfg().voice.confirm_on_voice && !media)) return hold(summary);
+        // The dark-room checker (harness/checker.ts): an outward action the person didn't plainly ask for waits for their Yes.
+        let asked: string | undefined;
+        if (seen.words && !summary && checked(this.cfg(), t)) {
+          const what = t.explain?.(args) || described(t.name, args);
+          const v = await check(this.cfg(), this.env, this.gate, what, seen.words);
+          if (!v.ok) { this.audit(c, t.name, `${JSON.stringify(args ?? {})} (held: ${v.why})`, false); return hold(what, `the checker ${v.why.replace(/^the checker /, "")}, so it waits for the person's own Yes`); }
+          asked = v.quote;
         }
         try {
           const out = await t.run(args);
           if (t.media) seen.media = true;
           const pics = t.show?.(args, out);
           if (pics?.length) emit({ type: "photos", items: pics });
-          if (t.write) this.audit(c, t.name, JSON.stringify(args ?? {}), !(out && typeof out === "object" && "error" in (out as any)));
+          if (t.write) this.audit(c, t.name, JSON.stringify(args ?? {}) + (asked ? ` (asked: "${asked}")` : ""), !(out && typeof out === "object" && "error" in (out as any)));
           return out;
         } catch (e: any) { if (t.write) this.audit(c, t.name, `${JSON.stringify(args ?? {})} -> ${e.message}`, false); throw e; }
       },
@@ -254,7 +267,9 @@ export class Agent {
     const house = !lean && this.registry.ha && this.registry.allowedConnector(c, this.registry.ha.id) ? await this.registry.ha.houseContext(c) : undefined;
     // "Remember ...": the save tool is always offered, and the model is held to using it.
     const memory = !o.readOnly && wantsRemembering(text, cfg.name) ? memoryTool(set.tools) : undefined;
-    const extra = [o.extraSystem, memory && rememberLine(memory.name), house && `How the house is set up (from Home Assistant):\n${house}`].filter(Boolean).join("\n\n") || undefined;
+    // Their goals file, only in their own view: never a shared screen, a group chat or a speaker on one.
+    const goals = c.scope.kind === "person" && !c.audience && !c.speaker ? this.goalsLine?.(c.scope.person.id) : undefined;
+    const extra = [o.extraSystem, memory && rememberLine(memory.name), goals && `What ${c.scope.kind === "person" ? c.scope.person.name : "they"} is working toward (their own goals file; keep it in mind, don't recite it):\n${goals}`, house && `How the house is set up (from Home Assistant):\n${house}`].filter(Boolean).join("\n\n") || undefined;
     const promptOpts = { context: context?.text, contextAbout: context?.about, extra, home: this.homeLine?.() };
     const system = lean ? leanPrompt(cfg, c, promptOpts) : systemPrompt(cfg, c, sources, promptOpts);
     const keepPast = cfg.lean.history_messages;
@@ -268,7 +283,9 @@ export class Agent {
     // A photo goes to the vision model (Argos serves it) as an image part.
     // Up to 8: a video sends 6 frames.
     const images = (o.images || []).filter((u) => /^data:image\/(png|jpe?g|webp|gif);base64,/.test(u)).slice(0, 8);
-    const seen = { media: images.length > 0 || !!o.heard };   // a photo or a recording now, or a camera later in this turn
+    // A photo or a recording now, or a camera later in this turn. `words`: what the person said, for the dark-room checker.
+    const said = past.filter((m) => m.role === "user" && typeof m.content === "string").map((m) => m.content as string);
+    const seen = { media: images.length > 0 || !!o.heard, words: [...said, text] };
     const userMsg: Msg = images.length ? { role: "user", content: [{ type: "text", text }, ...images.map((url) => ({ type: "image_url", image_url: { url } }))] } : { role: "user", content: text };
     let photos: PhotoRef[] | undefined;
     const shows = (e: AgentEvent) => { if (e.type === "photos") photos = e.items; emit(e); };

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
+import { exportData, restoreData, restoreDrill, RestoreError } from "./backup.js";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import { loadConfig, ConfigError, type Config } from "./config.js";
@@ -24,6 +25,9 @@ const HELP = `faith: set up FAITH's people, screens and tokens
   faith token list | faith token revoke <name>
   faith signout <person>                end all their sessions
   faith doctor                          check every source with every token
+  faith export [dir]                    every lasting table as JSON (default $FAITH_DATA/export); no sign-in secrets
+  faith restore <dir> <new.db>          build a new database from an export (never over an existing file)
+  faith restore-drill                   export, restore into a throwaway file, and prove nothing was lost
   faith init [--hosts <server-ip>,<ha-ip>] [--person wizard:Wizard:admin ...] [--yes] [--force]
                                         find your services and write a first faith.yaml and .env checklist
 
@@ -127,11 +131,32 @@ async function main(argv: string[]) {
       }
       throw new AuthError(400, "faith token add | list | revoke");
     }
+    case "export": {
+      const dir = resolve(rest[0] || join(process.env.FAITH_DATA || "/data", "export"));
+      const m = exportData(db, dir);
+      const rows = Object.values(m.tables).reduce((n, t) => n + t.rows, 0);
+      console.log(`Exported ${Object.keys(m.tables).length} tables (${rows} rows) to ${dir}.\nLeft out on purpose: ${Object.keys(m.skipped).join(", ")} (see docs/backup.md).`);
+      return 0;
+    }
+    case "restore": {
+      if (!rest[0] || !rest[1]) throw new AuthError(400, "faith restore <export dir> <new database file>");
+      const m = restoreData(resolve(rest[0]), resolve(rest[1]));
+      console.log(`Restored ${Object.keys(m.tables).length} tables into ${resolve(rest[1])}.\nTo use it: stop FAITH, move faith.db aside, put this file there as faith.db, start FAITH.\nThen set PINs and passwords again, pair the screens again and make new tokens: those never leave the database.`);
+      return 0;
+    }
+    case "restore-drill": {
+      const d = restoreDrill(db);
+      for (const t of d.tables) console.log(`${t.same ? "ok  " : "BAD "} ${t.name.padEnd(20)} ${String(t.rows).padStart(6)} rows`);
+      console.log(`(not exported: ${d.skipped.join(", ")})`);
+      for (const p of d.problems) console.log(`problem: ${p}`);
+      console.log(d.ok ? "\nThe drill passed: an export restores to the same data." : `\nThe drill failed (${d.problems.length} problem${d.problems.length === 1 ? "" : "s"}).`);
+      return d.ok ? 0 : 1;
+    }
     default: console.log(HELP); return 1;
   }
 }
 
 main(process.argv.slice(2)).then((code) => process.exit(code), (e) => {
-  if (e instanceof AuthError || e instanceof ConfigError) { console.error(e.message); process.exit(1); }
+  if (e instanceof AuthError || e instanceof ConfigError || e instanceof RestoreError) { console.error(e.message); process.exit(1); }
   console.error(e); process.exit(1);
 });

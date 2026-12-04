@@ -13,6 +13,9 @@ import { ToolError } from "./connectors/types.js";
 import { Agent, type AgentEvent } from "./harness/agent.js";
 import { ModelError, type Msg } from "./harness/llm.js";
 import { wallView } from "./wall.js";
+import { Goals, GoalsError, SECTIONS, TITLES } from "./goals.js";
+import { Notes } from "./notes.js";
+import { outside } from "./fence.js";
 import { dashboard, haSummary } from "./dashboard.js";
 import { Approvals, ApprovalError } from "./approvals.js";
 import { envValue } from "./config.js";
@@ -51,6 +54,8 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
   const skills = new Skills(() => cfg().skills.dir, undefined, () => cfg().skills.packs);
   const rewards = new Rewards(db, cfg, Date.now, env);
   const faithTools = new FaithTools(cfg, skills, rewards);
+  const goals = new Goals(db, cfg), notes = new Notes(db, cfg);
+  faithTools.goals = goals; faithTools.notes = notes;
   registry.add(faithTools);
   const voices = new Voices(db, cfg, env);
   const app = Fastify({ logger: opts.logger ?? false, trustProxy: true, bodyLimit: 12_000_000 }); // photos for the vision model
@@ -65,6 +70,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
   const health = new Health(cfg, registry, notifier, env);
   notifier.presence = presence;
   agent.homeLine = () => presence.homeLine();
+  agent.goalsLine = (id) => goals.promptLine(id);
   faithTools.approvals = approvals; faithTools.notifier = notifier;
   approvals.on((e) => { notifier.onApproval(e).catch((err) => app.log.warn({ err: err.message }, "approval push failed")); });
   const routines = new Routines(db, cfg, agent, skills, notifier, app.log);
@@ -272,7 +278,21 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
   // ---------- the home screen ----------
   app.get("/api/dashboard", async (req) => dashboard(cfg(), registry, need(req), { approvals }));
   // The family wall calendar for FAITH's own apps (docs/wall.md); the HA card uses /api/ha/wall.
-  app.get("/api/wall", async (req) => { const q: any = req.query || {}; return wallView(cfg(), registry, need(req), rewards, { start: q.start, days: Number(q.days) || undefined }); });
+  app.get("/api/wall", async (req) => {
+    const c = need(req), q: any = req.query || {};
+    if (c.scope.kind !== "person") { const why = outside(cfg().wall.nets, req); if (why) throw new AuthError(403, `The family screen only works at home (${why}). Sign in as yourself, or add the network to wall.nets.`); }
+    return wallView(cfg(), registry, c, rewards, { start: q.start, days: Number(q.days) || undefined }, { notes });
+  });
+  // The goals file (goals.ts, docs/goals.md): only the person's own, from their own sign-in.
+  app.get("/api/me/goals", async (req) => { const p = needPerson(req).scope.person; return { ...goals.get(p.id), sections: SECTIONS, titles: TITLES }; });
+  app.put("/api/me/goals", async (req) => {
+    const c = needPerson(req), b: any = req.body || {};
+    try {
+      for (const s of SECTIONS) if (typeof b[s] === "string") goals.set(c.scope.person.id, s, b[s]);
+    } catch (e: any) { if (e instanceof GoalsError) throw new AuthError(e.status, e.message); throw e; }
+    agent.audit(c, "goals_update", Object.keys(b).filter((k) => (SECTIONS as readonly string[]).includes(k)).join(", "), true);
+    return goals.get(c.scope.person.id);
+  });
 
   // The family homepage: the apps this viewer may open.
   app.get("/api/apps", async (req) => {
@@ -450,7 +470,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
     return { ...s, hubs, pending_approvals: approvals.pendingCount(), integrations: { checked: checked.length, down: health.down().map((x) => x.label) } };
   });
 
-  const ctx = { cfg, db, env, auth, agent, approvals, registry, rewards, voices, presence, notifier, routines, skills, passkeys, apiCaller, needAdmin, needAdminReader, person, health };
+  const ctx = { notes, cfg, db, env, auth, agent, approvals, registry, rewards, voices, presence, notifier, routines, skills, passkeys, apiCaller, needAdmin, needAdminReader, person, health };
   registerHaRoutes(app, ctx);
   registerAdminRoutes(app, ctx);
   registerMcpRoutes(app, { agent, registry, apiCaller, name: () => cfg().name });
@@ -472,5 +492,5 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
   sweeper.unref();
   app.addHook("onClose", async () => { clearInterval(sweeper); presence.stop(); routines.stop(); board.stop(); });
 
-  return { app, auth, passkeys, presence, registry, agent, approvals, db, rewards, routines, skills, voices, notifier, faithTools, health, omi, board };
+  return { app, auth, passkeys, presence, registry, agent, approvals, db, rewards, routines, skills, voices, notifier, faithTools, health, omi, board, goals, notes };
 }

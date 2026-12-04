@@ -5,6 +5,7 @@ import type { Rewards } from "./rewards.js";
 import { isKid } from "./config.js";
 import { toItems, type Item } from "./dashboard.js";
 import type { Caller } from "./scope.js";
+import type { Note, Notes } from "./notes.js";
 
 /** The family wall calendar (faith-wall-card, docs/wall.md): the week or month of the family's
  *  calendars, coloured by person, with the meal plan, chores, points and countdowns beside it.
@@ -20,13 +21,19 @@ export type WallView = {
   countdowns: { title: string; date: string; days: number; people: string[] }[];
   weather: { condition: string; temperature: number | null; unit: string; high: number | null; low: number | null } | null;
   can_add: boolean;
+  /** Notes on the wall (notes.ts); null when they're off. */
+  notes: Note[] | null;
+  /** Zone Mode's timer lengths, and whether HA joins in. */
+  zone: { minutes: number[]; script: boolean };
+  /** The idle photo screen: on, and after how long. */
+  photos: { enabled: boolean; after_minutes: number; seconds: number };
   errors: string[];
 };
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const ymd = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: process.env.TZ || undefined, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 
-export async function wallView(cfg: Config, registry: Registry, caller: Caller, rewards: Rewards, q: { start?: string; days?: number } = {}): Promise<WallView> {
+export async function wallView(cfg: Config, registry: Registry, caller: Caller, rewards: Rewards, q: { start?: string; days?: number } = {}, x: { notes?: Notes } = {}): Promise<WallView> {
   const today = ymd(new Date());
   const start = /^\d{4}-\d{2}-\d{2}$/.test(String(q.start || "")) ? String(q.start) : today;
   const days = Math.max(1, Math.min(42, Math.round(Number(q.days) || 7)));
@@ -57,7 +64,11 @@ export async function wallView(cfg: Config, registry: Registry, caller: Caller, 
   return {
     start, days, week_starts: cfg.wall.week_starts, people,
     calendars: cals.map((c) => ({ entity: c.entity, name: c.name, ...(c.person ? { person: c.person } : {}), ...(c.color ? { color: c.color } : {}), can_add: c.add })),
-    events: ev.events, meals, chores, countdowns, weather, can_add: cals.some((c) => c.add), errors,
+    events: ev.events, meals, chores, countdowns, weather, can_add: cals.some((c) => c.add),
+    notes: x.notes && cfg.wall.notes.enabled ? x.notes.list() : null,
+    zone: { minutes: cfg.wall.zone.minutes, script: !!cfg.wall.zone.script && haOk },
+    photos: { enabled: cfg.wall.photos.enabled && registry.connectors.some((c: any) => typeof c.wallPhotos === "function" && registry.allowedConnector(caller, c.id)), after_minutes: cfg.wall.photos.after_minutes, seconds: cfg.wall.photos.seconds },
+    errors,
   };
 }
 

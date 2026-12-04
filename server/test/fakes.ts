@@ -280,6 +280,8 @@ export async function fakeImmich(accounts: Record<string, { email: string; name:
       res.setHeader("content-type", "image/jpeg"); return res.end(Buffer.from(`jpeg:${m[1]}`));
     }
     if ((m = p.match(/^\/assets\/([0-9a-f-]{36})$/))) { const x = mine.find((y) => y.id === m![1]); return x ? json(asset(x)) : json({ message: "Not found or no asset.read access" }, 400); }
+    if (p === "/search/random" && req.method === "POST") return json(mine.filter((x) => !b.type || (b.type === "VIDEO") === !!x.video).slice(0, b.size || 250).map(asset));
+    if ((m = p.match(/^\/albums\/([^/]+)$/)) && req.method === "GET") { const a = albums.find((x) => x.id === m![1] && x.key === key); return a ? json({ id: a.id, albumName: a.albumName, assets: a.assets.map((id) => mine.find((x) => x.id === id)).filter(Boolean).map(asset) }) : json({ message: "no album" }, 400); }
     if (p === "/albums" && req.method === "GET") return json(albums.filter((a) => a.key === key).map(({ id, albumName }) => ({ id, albumName })));
     if (p === "/albums" && req.method === "POST") { const a = { id: `album-${albums.length + 1}`, albumName: b.albumName, key, assets: b.assetIds || [] }; albums.push(a); return json({ id: a.id, albumName: a.albumName }, 201); }
     if ((m = p.match(/^\/albums\/([^/]+)\/assets$/))) { const a = albums.find((x) => x.id === m![1] && x.key === key); if (!a) return json({ message: "no album" }, 400); a.assets.push(...b.ids); return json(b.ids.map((id: string) => ({ id, success: true }))); }
