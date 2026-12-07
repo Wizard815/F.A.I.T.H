@@ -5,6 +5,7 @@
 
 import type { ModelGate } from "./gate.js";
 import { needModelCalls } from "../modelcalls.js";
+import { modelHeaders } from "./argos.js";
 
 export type Msg = { role: "system" | "user" | "assistant" | "tool"; content: string | null | { type: string; [k: string]: unknown }[]; tool_calls?: any[]; tool_call_id?: string };
 export type LoopTool = { name: string; description: string; parameters: Record<string, unknown>; run: (args: any) => Promise<unknown> };
@@ -73,7 +74,7 @@ export async function runLoop(o: LoopOpts): Promise<{ text: string; toolsUsed: s
       for (let attempt = 0; ; attempt++) {
         try {
           res = await fetch(`${o.baseUrl}/chat/completions`, { method: "POST", signal,
-            headers: { "Content-Type": "application/json", ...(o.key ? { Authorization: `Bearer ${o.key}` } : {}) },
+            headers: modelHeaders(o.key, { background: o.background?.() }),
             body: JSON.stringify({ model: o.model || undefined, messages: msgs, tools: tools.length ? tools : undefined, temperature: o.temperature, stream: true }) });
         } catch (e: any) {
           if (o.signal?.aborted) throw new ModelError(499, "Stopped.");

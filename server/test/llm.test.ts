@@ -76,3 +76,21 @@ test("a call that leaves out a required argument isn't run, and says what's miss
     assert.match(seen[0], /memory_log needs text/);
   } finally { s.close(); }
 });
+
+// Argos's scheduler: every call names FAITH; work nobody reads along with may wait (low).
+test("model calls tell Argos it's FAITH, and background turns go low", async () => {
+  const seen: { app?: string; prio?: string }[] = [];
+  const s = createServer((req, res) => {
+    req.resume();
+    seen.push({ app: req.headers["x-argos-app"] as string, prio: req.headers["x-argos-priority"] as string });
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: "ok" } }] }));
+  });
+  await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
+  const baseUrl = `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
+  try {
+    await runLoop({ baseUrl, model: "m", messages: [{ role: "user", content: "hi" }], tools: [], maxRounds: 1 });
+    await runLoop({ baseUrl, model: "m", messages: [{ role: "user", content: "hi" }], tools: [], maxRounds: 1, background: () => true });
+    assert.deepEqual(seen, [{ app: "FAITH", prio: undefined }, { app: "FAITH", prio: "low" }]);
+  } finally { s.close(); }
+});

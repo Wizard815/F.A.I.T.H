@@ -1,6 +1,7 @@
 import { envValue, type Config } from "./config.js";
 import { ModelError } from "./harness/llm.js";
 import { needModelCalls } from "./modelcalls.js";
+import { modelHeaders } from "./harness/argos.js";
 
 /** Speech to text through the model server (Argos's OpenAI-compatible /audio/transcriptions). */
 export async function transcribe(cfg: Config, env: NodeJS.ProcessEnv, audio: Buffer, mime: string) {
@@ -10,7 +11,7 @@ export async function transcribe(cfg: Config, env: NodeJS.ProcessEnv, audio: Buf
   form.append("file", new Blob([new Uint8Array(audio)], { type: mime }), `speech.${mime.split("/")[1]?.split(";")[0] || "webm"}`);
   form.append("model", cfg.voice.stt_model);
   let r: Response;
-  try { r = await fetch(`${m.base_url}/audio/transcriptions`, { method: "POST", body: form, headers: key ? { Authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(120_000) }); }
+  try { r = await fetch(`${m.base_url}/audio/transcriptions`, { method: "POST", body: form, headers: { "X-Argos-App": "FAITH", ...(key ? { Authorization: `Bearer ${key}` } : {}) }, signal: AbortSignal.timeout(120_000) }); }
   catch (e: any) { throw new ModelError(502, `Couldn't reach speech-to-text (${e?.cause?.code || e?.message}).`); }
   const d: any = await r.json().catch(() => ({}));
   if (!r.ok) throw new ModelError(502, `Speech-to-text answered ${r.status}.`);
@@ -46,7 +47,7 @@ export async function synthesize(cfg: Config, env: NodeJS.ProcessEnv, text: stri
   let r: Response;
   try {
     r = await fetch(`${m.base_url}/audio/speech`, { method: "POST", signal: AbortSignal.timeout(120_000),
-      headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) },
+      headers: modelHeaders(key),
       body: JSON.stringify({ model: v.tts_model, input: speakable(text).slice(0, 4000), ...((voice || v.tts_voice) ? { voice: voice || v.tts_voice } : {}), response_format: format }) });
   } catch (e: any) { throw new ModelError(502, `Couldn't reach text-to-speech (${e?.cause?.code || e?.message}).`); }
   if (!r.ok) throw new ModelError(502, `Text-to-speech answered ${r.status}.`);

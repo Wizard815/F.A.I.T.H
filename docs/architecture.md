@@ -103,6 +103,8 @@ FAITH could hand every turn to Hermes. It runs its own small loop instead (adapt
 
 The loop is OpenAI-compatible, so the model is whatever Argos serves, and FAITH also *is* a model to other apps: `/v1/chat/completions` with a `faith token` answers with that token's view and rules.
 
+Every model call (chat, embeddings, vision, speech) sends `X-Argos-App: FAITH`, so Argos shows FAITH's usage and applies its rules to FAITH alone. Work nobody reads along with (project threads, and a turn that went to the background because it took too long) also sends `X-Argos-Priority: low`: Argos never unloads another app's model for it, and it waits for room instead (up to `model.timeout_s`). A person's question sends no priority. See Argos's [apps and the scheduler](https://github.com/Wizard815/argos/blob/main/docs/kb/guides/routing/apps-and-the-scheduler.md).
+
 ## Where the family meets FAITH
 
 | Where | How | Who it acts as |

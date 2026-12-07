@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { envValue, glob, type Config } from "../config.js";
 import type { Tool } from "../connectors/types.js";
 import { needModelCalls } from "../modelcalls.js";
+import { modelHeaders } from "./argos.js";
 
 /** Picking the tools a question needs. A local model handles a dozen or two
  *  tools well and a hundred badly (ha-mcp alone brings 86), so when a caller
@@ -50,7 +51,7 @@ export class ToolRouter {
     needModelCalls();
     const m = this.cfg().model, key = envValue(m.api_key_env, this.env);
     const r = await fetch(`${m.base_url}/embeddings`, { method: "POST", signal: AbortSignal.timeout(30_000),
-      headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) }, body: JSON.stringify({ model: m.embed_model, input }) });
+      headers: modelHeaders(key), body: JSON.stringify({ model: m.embed_model, input }) });
     if (!r.ok) throw new Error(`embeddings answered ${r.status}`);
     const d: any = await r.json();
     const out = (d?.data ?? []).sort((a: any, b: any) => (a.index ?? 0) - (b.index ?? 0)).map((x: any) => (x.embedding as number[]).map(Number));
