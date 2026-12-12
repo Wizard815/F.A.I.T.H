@@ -97,6 +97,16 @@ connectors:
     person_token_env: ALLGLANCE_TOKEN_{ID}           # scripts/tokens.mjs add-person <owner_id>
     tools: [allglance_*]
 
+  # Radio Tower: the kitchen board the house's assistants share (T.I.T.A.N,
+  # A.U.T.O, Overseer). FAITH posts family and house news there. Household
+  # token only: everything in the kitchen is shared. Key: radio-tower key faith.
+  # - id: radio
+  #   type: mcp
+  #   url: http://radio-tower:8170/mcp
+  #   description: "Radio Tower: the kitchen board the house's assistants share. Post family and house news there; never anything private to one person."
+  #   household_token_env: FAITH_RADIO_KEY
+  #   tools: [radio_rooms, radio_read, radio_post]
+
   - id: homeassistant
     type: homeassistant
     url: http://<ha-ip>:8123

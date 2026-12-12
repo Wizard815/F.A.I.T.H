@@ -45,6 +45,10 @@ Everyone in a group chat reads FAITH's answer. So even when Wizard asks in the f
 
 The parents' chat uses the household tokens too, unless a connector has a `parents_token_env`. Use that for things both parents may see but the children may not, e.g. a joint Coinpile token or a wiki token for a parents' folder.
 
+**Other bots.** Radio Tower has its own `radio` bot in its own private channels
+(only Wizard is in them). Keep it out of `~faith-family` and `~faith-parents`:
+with `manage_members` on, FAITH would take it out anyway.
+
 ## Approvals
 
 When a child asks for a change in the family chat, or someone asks on a shared screen while nobody is signed in, FAITH posts it in the parents' chat:
