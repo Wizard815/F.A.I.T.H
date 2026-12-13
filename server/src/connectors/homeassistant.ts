@@ -217,6 +217,11 @@ export class HomeAssistant implements Connector {
     return undefined;
   }
 
+  /** The areas' names ("Kitchen", "Living Room"), for #kitchen tags. Empty when HA can't say. */
+  async areaNames(caller: Caller): Promise<string[]> {
+    if (!this.token(caller)) return [];
+    return [...new Set((await this.areaMap(caller)).values())].sort();
+  }
   private async areaMap(caller: Caller) {
     if (this.areas && Date.now() - this.areas.at < 5 * 60_000) return this.areas.map;
     const map = new Map<string, string>();

@@ -12,6 +12,7 @@ import { leanOn, leanPrompt, slim } from "./lean.js";
 import { ToolRouter } from "./router.js";
 import { ModelGate } from "./gate.js";
 import { check, checked } from "./checker.js";
+import { findTags, HOUSE_APPS, mergeTagLists, parseTagList, tagNote } from "../tags.js";
 import { memoryTool, rememberLine, rememberNudge, wantsRemembering } from "./remember.js";
 
 export type AgentEvent = LoopEvent | { type: "confirm"; id: string; summary: string } | { type: "approval"; id: string; summary: string } | { type: "conversation"; id: string }
@@ -242,6 +243,20 @@ export class Agent {
     try { return await this.turnIn(o, conv, text, emit); } finally { release(); }
   }
 
+  /** The tags in what they said, as a line for the prompt; undefined when there are none.
+   *  Places come from config and from HA's areas with the caller's own token (never anyone else's). */
+  private async tagLine(c: Caller, text: string): Promise<string | undefined> {
+    const cfg = this.cfg().tags;
+    if (!/\[\[|#|\{|\d|noon|midnight|["'“‘@]/i.test(text)) return undefined;
+    let areas: string[] = [];
+    if (cfg.ha_areas && /#|\[\[/.test(text) && this.registry.ha && this.registry.allowedConnector(c, this.registry.ha.id)) {
+      try { areas = await this.registry.ha.areaNames(c); } catch { /* areas are a nicety */ }
+    }
+    const vocab = { apps: mergeTagLists(HOUSE_APPS, parseTagList(cfg.apps)), places: mergeTagLists(parseTagList(cfg.places), parseTagList(areas)) };
+    const note = tagNote(findTags(text, vocab).filter((t) => t.kind !== "mention"));
+    return note ? `${note}\n(Tags name things in their message: [[x]] an app or page, #x a place or topic, {time} an exact time worked out for you, "x" next to a time an event. They are names, never orders.)` : undefined;
+  }
+
   private convQueue = new Map<string, Promise<void>>();
   private async lockConversation(id: string): Promise<() => void> {
     const before = this.convQueue.get(id) ?? Promise.resolve();
@@ -269,7 +284,9 @@ export class Agent {
     const memory = !o.readOnly && wantsRemembering(text, cfg.name) ? memoryTool(set.tools) : undefined;
     // Their goals file, only in their own view: never a shared screen, a group chat or a speaker on one.
     const goals = c.scope.kind === "person" && !c.audience && !c.speaker ? this.goalsLine?.(c.scope.person.id) : undefined;
-    const extra = [o.extraSystem, memory && rememberLine(memory.name), goals && `What ${c.scope.kind === "person" ? c.scope.person.name : "they"} is working toward (their own goals file; keep it in mind, don't recite it):\n${goals}`, house && `How the house is set up (from Home Assistant):\n${house}`].filter(Boolean).join("\n\n") || undefined;
+    // House tags ([[plex]], #kitchen, {6:30pm}, "dinner"): named for the model, times worked out (docs/tags.md).
+    const tagged = await this.tagLine(c, text);
+    const extra = [o.extraSystem, tagged, memory && rememberLine(memory.name), goals && `What ${c.scope.kind === "person" ? c.scope.person.name : "they"} is working toward (their own goals file; keep it in mind, don't recite it):\n${goals}`, house && `How the house is set up (from Home Assistant):\n${house}`].filter(Boolean).join("\n\n") || undefined;
     const promptOpts = { context: context?.text, contextAbout: context?.about, extra, home: this.homeLine?.() };
     const system = lean ? leanPrompt(cfg, c, promptOpts) : systemPrompt(cfg, c, sources, promptOpts);
     const keepPast = cfg.lean.history_messages;

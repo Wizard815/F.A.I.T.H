@@ -358,3 +358,10 @@ checker:
 goals:
   enabled: true
   prompt_chars: 600
+
+# House tags (docs/tags.md): [[plex]] an app, #kitchen a place, {6:30pm} an exact time.
+# Places come from Home Assistant's areas; add more names here.
+# tags:
+#   apps: ["Sonarr|tv", "Radarr"]
+#   places: "Back Porch, Shed"
+#   ha_areas: true
