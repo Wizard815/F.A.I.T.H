@@ -2,7 +2,7 @@
 
 FAITH reads the house tags in what people say. The rules for every app are on
 the wiki's [House tags](https://github.com/Wizard815/C.E.N.T.E.R/blob/main/docs/tags.md)
-page. In short: `[[plex]]` an app, `#kitchen` a place or topic, `{6:30pm}` an
+page. In short: `[plex]` an app, `#kitchen` a place or topic, `{6:30pm}` an
 exact time, `"dinner"` next to a time an event.
 
 ## What FAITH does with them

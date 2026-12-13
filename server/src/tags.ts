@@ -2,7 +2,8 @@
  * House tags (docs/tags.md). The same rules as Radio Tower's internal/tags
  * (Go); the cases in test/tags-cases.json are shared with it, so change both.
  *
- *   [[plex]] [[PLEX]]   an app or service (any case); an unknown name is a link
+ *   [plex] [PLEX]       an app or service (any case), or a place; only names the lists know
+ *   [[Some Note]]       the same, and an unknown name is a link (wiki style)
  *   #kitchen            a place when the place list has it, else a topic
  *   {6:30pm}            an exact time; FAITH works out the date and zone
  *   at 6:30pm, 7pm, tomorrow 6pm   plain-word times, found too
@@ -106,6 +107,8 @@ function lookup(list: Entry[], s: string): Entry | undefined {
 const codeRe = /`[^`\n]*`/g;
 const urlRe = /\b(?:https?|ftp):\/\/\S+|\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gi;
 const wikiRe = /\[\[([^\[\]\n|]{1,80})(?:\|[^\[\]\n]{0,80})?\]\]/dg;
+/** [plex]: not [[, not a markdown link [text](url) or [text][ref]. */
+const squareRe = /(?:^|[^\[\]])\[([A-Za-z][^\[\]\n]{0,59})\](?:$|[^\[\]\(])/dg;
 const braceRe = /\{([^{}\n]{1,40})\}/dg;
 const braceOK = /^[\w\s:.,/-]+$/;
 const hashRe = /(?:^|[^\w&#/])(#([A-Za-z][\w-]{0,40}))/dg;
@@ -274,6 +277,13 @@ export function findTags(text: string, vocab: Vocab, now: Date = new Date(), tz:
     const app = lookup(vocab.apps, name), place = app ? undefined : lookup(vocab.places, name);
     const t: Omit<Tag, "text"> = app ? { kind: "app", value: app.id, name: app.name, start, end } : place ? { kind: "place", value: place.id, name: place.name, start, end } : { kind: "link", value: tagId(name), start, end };
     if (t.value) add(t);
+  }
+  // [plex]: single brackets are common in plain writing ([sic], [INFO], [x]), so only names the lists know are tags.
+  for (const x of [...matches(squareRe, work)]) {
+    const name = text.slice(...x.indices[1]).trim(), start = x.indices[1][0] - 1, end = x.indices[1][1] + 1;
+    const app = lookup(vocab.apps, name), place = app ? undefined : lookup(vocab.places, name);
+    if (app) add({ kind: "app", value: app.id, name: app.name, start, end });
+    else if (place) add({ kind: "place", value: place.id, name: place.name, start, end });
   }
   for (const x of [...matches(braceRe, work)]) {
     const inner = text.slice(...x.indices[1]);

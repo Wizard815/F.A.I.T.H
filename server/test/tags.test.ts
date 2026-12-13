@@ -52,7 +52,7 @@ test("tags: FAITH's model gets the tags of the message, with the time worked out
   const A = await buildApp({ config: () => cfg, dataFile: ":memory:", env: {} });
   try {
     const caller = { scope: { kind: "person", person: cfg.people[0] }, channel: "personal", label: "wizard" } as any;
-    await A.agent.turn({ caller, text: `put "dinner" at the #back_porch {6:30pm} on the list, and is [[TV]] ok?` });
+    await A.agent.turn({ caller, text: `put "dinner" at the #back_porch {6:30pm} on the list, and is [TV] ok?` });
     const sys = String(model.calls.at(-1).messages[0].content);
     assert.match(sys, /event "dinner"; place back-porch \(Back Porch\); time \{6:30pm\} = \d{4}-\d{2}-\d{2}T18:30:00/);
     assert.match(sys, /app sonarr \(Sonarr\)/);
