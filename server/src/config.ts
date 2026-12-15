@@ -57,6 +57,7 @@ export type Person = {
   mattermost_username?: string; // their Mattermost account: their DMs with FAITH act as them
   ha_notify?: string[];         // HA notify services for their phone, e.g. notify.mobile_app_wizard_phone
   cards?: string[];             // their dashboard cards, in order (ids from dashboard.cards); default: all
+  authentik?: string;           // their Authentik username, for sign-in through the gated proxy (default: id)
 };
 
 export type McpConnector = {
@@ -414,7 +415,8 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
     return { id, name: str(p.name, id), role, color: p.color ? str(p.color) : undefined, allglance_owner_id: p.allglance_owner_id ? str(p.allglance_owner_id) : undefined,
       ha_user_id: p.ha_user_id ? str(p.ha_user_id) : undefined, face_names: list(p.face_names), omi_uid: p.omi_uid ? str(p.omi_uid) : undefined, immich_user: p.immich_user ? str(p.immich_user).trim() : undefined, hermes_profile: p.hermes_profile ? str(p.hermes_profile) : undefined, firefly_account: p.firefly_account != null ? str(p.firefly_account) : undefined, ha_person: p.ha_person != null ? str(p.ha_person) : undefined,
       mattermost_username: p.mattermost_username ? str(p.mattermost_username).replace(/^@/, "").toLowerCase() : undefined,
-      ha_notify: list(p.ha_notify).map((n) => (n.includes(".") ? n : `notify.${n}`)), cards: p.cards ? list(p.cards) : undefined };
+      ha_notify: list(p.ha_notify).map((n) => (n.includes(".") ? n : `notify.${n}`)), cards: p.cards ? list(p.cards) : undefined,
+      authentik: p.authentik ? str(p.authentik).trim().toLowerCase() : undefined };
   });
   const dup = people.map((p) => p.id).find((id, i, a) => a.indexOf(id) !== i);
   if (dup) throw new ConfigError(`Two people have the id "${dup}".`);

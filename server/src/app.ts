@@ -1,5 +1,6 @@
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import cookie from "@fastify/cookie";
+import { authentikPerson } from "./auth/authentik.js";
 import fstatic from "@fastify/static";
 import { existsSync } from "node:fs";
 import type { Config } from "./config.js";
@@ -107,6 +108,20 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
   // ---------- who is asking ----------
   const bearer = (req: FastifyRequest) => { const h = String(req.headers.authorization || ""); return /^Bearer\s+/i.test(h) ? h.replace(/^Bearer\s+/i, "").trim() : undefined; };
   const caller = (req: FastifyRequest) => auth.resolve({ sessionToken: req.cookies[SESSION], deviceToken: req.cookies[DEVICE], bearer: bearer(req) });
+  // Signed in to Authentik in front of FAITH (the gated proxy): start this
+  // person's own session, as a password would. See auth/authentik.ts.
+  app.addHook("onRequest", async (req, reply) => {
+    const secret = env.FAITH_AUTHENTIK_GATE_SECRET;
+    if (!secret || req.cookies[DEVICE] || bearer(req)) return;
+    const c = caller(req);
+    if (c && c.scope.kind === "person") return;
+    const p = authentikPerson(cfg(), secret, req.headers);
+    if (!p) return;
+    const token = auth.startSession(p);
+    setCookie(reply, SESSION, token, cfg().personal.max_days);
+    req.cookies[SESSION] = token; // this request already counts as signed in
+    app.log.info({ person: p.id }, "signed in through Authentik");
+  });
   const need = (req: FastifyRequest) => {
     const c = caller(req);
     if (!c) throw new AuthError(401, "Sign in first, or pair this screen.");

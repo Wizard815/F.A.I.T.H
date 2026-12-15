@@ -271,6 +271,26 @@ Every app the family uses goes under `apps:` in `faith.yaml`. They become the la
 - `who: person` hides an app until someone signs in.
 - `roles` / `people` limit it further (Orb for Wizard only, Coinpile for `[admin, parent]`).
 
+## Authentik (one family login)
+
+Behind the reverse proxy's Authentik gate, a person's Authentik login opens
+FAITH as them, with no FAITH password. The proxy sends `X-authentik-*` headers
+and a shared secret, `X-Authentik-Gate`; FAITH ignores the headers unless the
+secret matches.
+
+```
+FAITH_AUTHENTIK_GATE_SECRET=<the secret the proxy sends>   # unset = off
+```
+
+- People match by `authentik:` (their Authentik username), else by `id`. Nobody
+  is added this way: they must be in `people:`.
+- FAITH's role stays. The person's Authentik group must be at least that role
+  (`admin` > `parent` > `kid-pro` > `kid-lite`), or nothing opens.
+- It starts a normal personal session, as a password would. Paired family screens
+  are left alone: they keep PIN and face sign-in.
+- That session picks the person's own tokens (`WIKI_TOKEN_<ID>`, ALLGlance and so
+  on), so the Authentik login is also their wiki identity.
+
 ## Tokens for other apps
 
 `faith token add household <name>` / `person <id> <name>` makes a token for FAITH's OpenAI-compatible endpoint (`/v1/chat/completions`, model `faith`). Omi, Open WebUI or a script can then talk to FAITH with that view's access and rules.
