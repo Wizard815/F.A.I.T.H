@@ -286,6 +286,12 @@ FAITH_AUTHENTIK_GATE_SECRET=<the secret the proxy sends>   # unset = off
   is added this way: they must be in `people:`.
 - FAITH's role stays. The person's Authentik group must be at least that role
   (`admin` > `parent` > `kid-pro` > `kid-lite`), or nothing opens.
+- The house tiers work as groups too: `admin` opens up to admin, `household` and
+  `family` up to parent (a kid in `family` still gets their kid role from
+  `people:`), and `friends` and `guests` never open FAITH.
+- The session cookie is marked secure only when the browser is on https (the
+  request came over https, or it is for `public_url`). On the plain http LAN
+  address (`:8097`) the cookie isn't secure, so the sign-in doesn't loop.
 - It starts a normal personal session, as a password would. Paired family screens
   are left alone: they keep PIN and face sign-in.
 - That session picks the person's own tokens (`WIKI_TOKEN_<ID>`, ALLGlance and so
