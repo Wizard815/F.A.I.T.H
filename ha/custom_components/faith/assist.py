@@ -26,7 +26,11 @@ from typing import Any
 
 from aiohttp import web
 import voluptuous as vol
-import voluptuous_openapi
+try:  # HA 2026.12+ describes tool parameters with probatio
+    import probatio as _probatio
+except ImportError:  # older HA
+    _probatio = None
+    import voluptuous_openapi
 import yaml
 
 from hassil.recognize import RecognizeResult
@@ -74,7 +78,7 @@ def _redact_live(text: str) -> str:
 
 def _targets(hass: HomeAssistant, tool: llm.Tool, args: dict[str, Any], device_id: str | None) -> list[str]:
     """The entities a call would touch, without touching them."""
-    if isinstance(tool, llm.ScriptTool) or tool.__class__.__name__ == "ScriptTool":
+    if tool.__class__.__name__ == "ScriptTool":  # llm.ScriptTool is gone in HA 2026.12 (2026-12-19)
         return [f"script.{tool.name.lstrip('_')}"]
     if not isinstance(tool, llm.IntentTool):
         return []
@@ -119,7 +123,11 @@ async def _recognize(hass: HomeAssistant, user_input: conversation.ConversationI
     agent = conversation.get_agent_manager(hass).default_agent
     if agent is None or not user_input.text.strip():
         return None
-    result = await agent.async_recognize_intent(user_input, strict_intents_only=True)
+    if hasattr(agent, "async_recognize_intents"):  # HA 2026.12+: a list, best first
+        results = await agent.async_recognize_intents(user_input, strict_intents_only=True)
+        result = results[0] if results else None
+    else:
+        result = await agent.async_recognize_intent(user_input, strict_intents_only=True)
     return _match(hass, result, device_id) if isinstance(result, RecognizeResult) else None
 
 
@@ -143,6 +151,13 @@ async def _handle(hass: HomeAssistant, user_input: conversation.ConversationInpu
     return {"handled": True, "speech": speech}
 
 
+def _schema(schema: Any, serializer: Any) -> Any:
+    """A tool's parameters as OpenAPI, on old and new HA."""
+    if _probatio is not None:
+        return _probatio.to_openapi(schema, custom_serializer=serializer, openapi_version="3.1.0")
+    return voluptuous_openapi.convert(schema, custom_serializer=serializer)
+
+
 class FaithAssistView(HomeAssistantView):
     """FAITH's door to the Assist API."""
 
@@ -164,7 +179,7 @@ class FaithAssistView(HomeAssistantView):
                 tools = [{
                     "name": t.name,
                     "description": t.description or t.name,
-                    "parameters": voluptuous_openapi.convert(t.parameters, custom_serializer=api.custom_serializer),
+                    "parameters": _schema(t.parameters, api.custom_serializer),
                 } for t in api.tools]
                 return self.json({"prompt": api.api_prompt, "tools": tools})
             if action == "recognize":
