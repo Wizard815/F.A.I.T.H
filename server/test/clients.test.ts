@@ -80,6 +80,16 @@ test("a message to someone with an app signed in counts as reaching them; withou
   const no = await A.app.inject({ method: "POST", url: "/api/ha/send", headers: as(haTok), payload: { to: "robin", message: "Bath time." } });
   assert.equal(no.statusCode, 400);
   assert.match(no.json().error, /Couldn't reach Robin|Couldn't reach robin/);
+  // By name, to the parents' chat (no chat set up: Sam's app still counts), and after the app is removed.
+  assert.equal((await A.app.inject({ method: "POST", url: "/api/ha/send", headers: as(haTok), payload: { to: "Sam", message: "By name." } })).statusCode, 200);
+  assert.deepEqual(await A.notifier.send("parents", "The washing is done."), ["app:sam"]);
+  const extra = A.auth.addToken("client", "sam-old-tablet", "sam");
+  A.auth.revokeToken("sam-old-tablet");
+  assert.ok(extra);
+  const names = A.auth.tokens().filter((t: any) => t.kind === "client" && t.person_id === "sam").map((t: any) => t.name);
+  for (const n of names) A.auth.revokeToken(n);
+  assert.deepEqual(await A.notifier.send("sam", "Nobody to read this."), [], "no app left: not reached");
+  app = A.auth.addToken("client", "sam-pixel-again", "sam"); // later tests sign in as Sam's app
 });
 
 test("a voice layout asks for a spoken answer: a few plain sentences", async () => {
