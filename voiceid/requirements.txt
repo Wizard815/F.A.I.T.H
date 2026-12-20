@@ -40,3 +40,5 @@ sympy==1.14.0
 threadpoolctl==3.7.0
 typing_extensions==4.16.0
 urllib3==2.8.0
+# Faces (/face): OpenCV runs YuNet and SFace (ONNX). Released 2026-07-29.
+opencv-python-headless==4.14.0.94

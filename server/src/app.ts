@@ -9,6 +9,7 @@ import { loadModelCalls, needModelCalls } from "./modelcalls.js";
 import { Auth, AuthError } from "./auth/sessions.js";
 import { Passkeys } from "./auth/passkeys.js";
 import { Presence } from "./auth/presence.js";
+import { Faces, hasFace, oneAt, peopleAt } from "./faces.js";
 import { Registry } from "./connectors/registry.js";
 import { ToolError } from "./connectors/types.js";
 import { Agent, type AgentEvent } from "./harness/agent.js";
@@ -63,6 +64,13 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
   faithTools.goals = goals; faithTools.notes = notes;
   registry.add(faithTools);
   const voices = new Voices(db, cfg, env);
+  const faces = new Faces(db, cfg, env);
+  // A screen's face_camera (camera.*): FAITH takes HA snapshots and matches them itself.
+  presence.scan = async (deviceId, camera) => {
+    if (!registry.ha || !faces.enabled()) return null;
+    const pic = await registry.ha.picture(camera);
+    return oneAt(await faces.identify(pic.bytes, pic.mime, peopleAt(cfg().hub.devices.find((d) => d.id === deviceId))))?.id ?? null;
+  };
   const app = Fastify({ logger: opts.logger ?? false, trustProxy: true, bodyLimit: 12_000_000 }); // photos for the vision model
   await app.register(cookie);
   const notifier = new Notifier(cfg, registry.ha, app.log, env);
@@ -86,7 +94,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
   const projects = new Projects(db, cfg, agent, notifier, app.log);
   registry.add(new ProjectTools(projects));
   // Audio for speech-to-text arrives as raw bytes.
-  app.addContentTypeParser(/^audio\/|^application\/octet-stream/, { parseAs: "buffer", bodyLimit: 15_000_000 }, (_req, body, done) => done(null, body));
+  app.addContentTypeParser(/^audio\/|^image\/(jpeg|png|webp)|^application\/octet-stream/, { parseAs: "buffer", bodyLimit: 15_000_000 }, (_req, body, done) => done(null, body));
 
   const secure = () => cfg().public_url.startsWith("https://");
   // Inside Home Assistant's sidebar FAITH is a frame; on another site that needs SameSite=None (https only).
@@ -462,7 +470,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
     const fromVoice = !b?.user_id && !!(b?.satellite_id || b?.device_id);
     // A screen's camera next to the satellite (hub.devices[].satellites) checks the voice against the face it sees.
     const near = fromVoice ? cfg().hub.devices.find((d) => d.satellites.some((x) => x === b?.device_id || x === b?.satellite_id)) : undefined;
-    const heard = c.scope.kind === "household" && fromVoice ? voices.recall(String(b?.text || ""), near?.face_entity ? presence.face(near.id) : undefined) : {};
+    const heard = c.scope.kind === "household" && fromVoice ? voices.recall(String(b?.text || ""), near && hasFace(near) ? presence.face(near.id) : undefined, peopleAt(near)) : {};
     const m = heard.match;
     const speaker = m?.person;
     if (m?.how === "both" && near?.voice_and_face) c = { ...c, scope: { kind: "person", person: m.person }, byVoiceAndFace: true, label: `${m.person.id} (voice and face) via HA` };
@@ -492,7 +500,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
     return { ...s, hubs, pending_approvals: approvals.pendingCount(), integrations: { checked: checked.length, down: health.down().map((x) => x.label) } };
   });
 
-  const ctx = { notes, cfg, db, env, auth, agent, approvals, registry, rewards, voices, presence, notifier, routines, skills, passkeys, apiCaller, needAdmin, needAdminReader, person, health };
+  const ctx = { notes, cfg, db, env, auth, agent, approvals, registry, rewards, voices, faces, presence, notifier, routines, skills, passkeys, apiCaller, needAdmin, needAdminReader, person, health };
   registerHaRoutes(app, ctx);
   registerAdminRoutes(app, ctx);
   registerMcpRoutes(app, { agent, registry, apiCaller, name: () => cfg().name });
@@ -515,5 +523,5 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
   sweeper.unref();
   app.addHook("onClose", async () => { clearInterval(sweeper); presence.stop(); routines.stop(); board.stop(); });
 
-  return { app, auth, passkeys, presence, registry, agent, approvals, db, rewards, routines, skills, voices, notifier, faithTools, health, omi, board, projects, goals, notes };
+  return { app, auth, passkeys, presence, registry, agent, approvals, db, rewards, routines, skills, voices, faces, notifier, faithTools, health, omi, board, projects, goals, notes };
 }

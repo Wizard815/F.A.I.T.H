@@ -90,6 +90,7 @@ An approved household request runs with the household's tokens, not the approver
 | `routines` | scheduled skills: when, as whom, to where, how the last run went |
 | `reward_*`, `points_ledger`, `payouts` | jobs, rewards, points, and money rewards (owed, paid, or recorded in Firefly) |
 | `voiceprints` | one averaged voiceprint per person (never audio) |
+| `faceprints` | up to `face_id.keep` face prints per person, 128 numbers each (never photos) |
 | `person_prefs` | each person's arrangement of their day card |
 | `board_projects`, `board_log`, `board_briefs` | each person's projects, work log and morning briefs (the board, from Pondering Orb: they had no other home) |
 | `projects`, `project_threads` | family projects (one per person, Family, Parents) and their background threads ([projects.md](projects.md)) |

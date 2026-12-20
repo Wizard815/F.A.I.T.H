@@ -67,6 +67,9 @@ export type McpConnector = {
   household_token_env?: string;  // the blanket family token: shared things only
   person_token_env?: string;     // per-person token, e.g. WIKI_TOKEN_{ID}: that person's private things too
   parents_token_env?: string;    // optional: what the parents-only chat may see (defaults to the household token)
+  /** optional: a shared token per group (groups:), e.g. WIKI_TOKEN_GROUP_{ID}: what a screen bound to
+   *  that group shows when nobody's signed in (the wiki's shared agent that reads groups/<id>/). */
+  group_token_env?: string;
   tools?: string[];              // globs of the server's tool names to offer the model (default: all)
   roles?: PolicyName[];          // who gets this connector at all (default: everyone)
   prefix?: string;               // tool name prefix (default "<id>_", skipped when the name already has it)
@@ -192,13 +195,23 @@ export type HubDevice = {
   id: string; name: string;
   presence_entity?: string;  // e.g. binary_sensor.kitchen_person_occupancy (camera or mmWave)
   face_entity?: string;      // e.g. sensor.kitchen_last_face (Frigate face recognition / Double Take)
+  /** FAITH's own face ID (face_id:): "card" = the FAITH card on this tablet sends front-camera frames;
+   *  a camera.* entity = FAITH takes HA snapshots of it (Fully Kiosk's camera, an IP camera, a phone). */
+  face_camera?: string;
   face_unlock: boolean;      // a recognized face signs in without PIN (off: it only suggests the tile)
+  /** The people this screen knows (face, voice, its tiles). Empty: everyone, or the group's members. */
+  people: string[];
+  /** A group (groups:) this screen belongs to: its shared view uses the group's tokens (group_token_env). */
+  group?: string;
   /** Voice satellites next to this screen (HA device ids or assist_satellite.* entities): its camera's face checks their voices too. */
   satellites: string[];
   /** When the voice and the face agree, answer that one question as that person, without signing in.
    *  Off by default; needs face_unlock. Changes that need a Yes still need a sign-in. */
   voice_and_face: boolean;
 };
+
+/** Some of the family who share things: a couple, the kids. Like the wiki's groups (same ids). */
+export type Group = { id: string; name: string; members: string[] };
 
 export type Card = { id: string; title: string; tool?: string; args?: Record<string, unknown>; who: "anyone" | "person" | "household"; people?: string[]; roles?: PolicyName[]; builtin?: "today" | "chores" | "meals" | "shopping" | "home" | "approvals" };
 
@@ -221,6 +234,7 @@ export type Config = {
     /** Model calls at once. A local GPU usually serves one; quick questions go ahead of big jobs in the queue. */
     parallel: number };
   people: Person[];
+  groups: Group[];
   roles: Record<PolicyName, RolePolicy>;
   connectors: Connector[];
   hub: { idle_seconds: number; away_seconds: number; max_idle_seconds: number; max_hours: number; show_people_to_unpaired: boolean; pin_on_personal_devices: boolean; devices: HubDevice[] };
@@ -237,6 +251,8 @@ export type Config = {
   voice_id?: { url: string; token_env?: string; threshold: number; trust_for_changes: boolean;
     /** How far under the threshold a voice may be when the camera there sees that same person's face. */
     face_helps: number };
+  /** FAITH's own face matching, through the voice ID service's /face (voice_id.url). */
+  face_id?: { threshold: number; margin: number; keep: number; every_s: number };
   /** FAITH as a Wyoming speech-to-text service for HA's voice pipeline (and voice ID on satellites). */
   wyoming?: { port: number; host: string; languages: string[]; allow_from: string[] };
   /** A person's chat, once put away ("new topic" or quiet), is filed in their own wiki folder for Ingest (the wiki's conversation_log). */
@@ -452,7 +468,7 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
     if (!/^https?:\/\//.test(url)) throw new ConfigError(`connectors.${id}.url must start with http:// or https://.`);
     const roles = c.roles ? policyList(c.roles, `connectors.${id}.roles`) : undefined;
     if (type === "mcp" && c.auth === "none" && !c.roles) throw new ConfigError(`connectors.${id}: with auth: none, say who may use it (roles: [admin] or [admin, parents]); a token-less source would otherwise reach the shared view too.`);
-    if (type === "mcp") return { id, type, url, url_env: c.url_env ? str(c.url_env) : undefined, auth: c.auth === "none" ? "none" : "token", household_token_env: c.household_token_env, person_token_env: c.person_token_env, parents_token_env: c.parents_token_env, tools: c.tools ? list(c.tools) : undefined, roles, prefix: c.prefix != null ? str(c.prefix) : undefined, description: c.description,
+    if (type === "mcp") return { id, type, url, url_env: c.url_env ? str(c.url_env) : undefined, auth: c.auth === "none" ? "none" : "token", household_token_env: c.household_token_env, person_token_env: c.person_token_env, parents_token_env: c.parents_token_env, ...(c.group_token_env ? { group_token_env: str(c.group_token_env) } : {}), tools: c.tools ? list(c.tools) : undefined, roles, prefix: c.prefix != null ? str(c.prefix) : undefined, description: c.description,
       teller_tools: c.teller_tools ? list(c.teller_tools) : undefined, always: c.always ? list(c.always) : undefined, heard: bool(c.heard, false), check_identity: c.check_identity === undefined ? undefined : bool(c.check_identity, true) } as McpConnector;
     if (type === "homeassistant") {
       const ex = c.expose || {};
@@ -506,13 +522,37 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
   if (dupC) throw new ConfigError(`Two connectors have the id "${dupC}".`);
   if (connectors.filter((c) => c.type === "homeassistant").length > 1) throw new ConfigError("Only one homeassistant connector is supported.");
 
+  const groups: Group[] = (raw.groups || []).map((g: any, i: number) => {
+    const id = str(g?.id).trim();
+    if (!ID.test(id)) throw new ConfigError(`groups[${i}].id "${id}" must be lowercase letters, digits, - or _ (the wiki's group id).`);
+    if (people.some((p) => p.id === id)) throw new ConfigError(`groups.${id}: a person has that id too. Give the group its own (the wiki refuses it as well).`);
+    const members = [...new Set(list(g.members))];
+    const stranger = members.find((x) => !people.some((p) => p.id === x));
+    if (stranger) throw new ConfigError(`groups.${id}.members: no one with the id "${stranger}". Use ids from people:.`);
+    if (!members.length) throw new ConfigError(`groups.${id} has no members.`);
+    return { id, name: str(g.name, id), members };
+  });
+  const dupG = groups.map((g) => g.id).find((id, i, a) => a.indexOf(id) !== i);
+  if (dupG) throw new ConfigError(`Two groups have the id "${dupG}".`);
+
   const h = raw.hub || {};
   const devices: HubDevice[] = (h.devices || []).map((d: any, i: number) => {
     const id = str(d?.id).trim();
     if (!ID.test(id)) throw new ConfigError(`hub.devices[${i}].id "${id}" must be lowercase letters, digits, - or _.`);
-    const dev: HubDevice = { id, name: str(d.name, id), presence_entity: d.presence_entity ? str(d.presence_entity) : undefined, face_entity: d.face_entity ? str(d.face_entity) : undefined, face_unlock: bool(d.face_unlock, false),
+    const cam = d.face_camera ? str(d.face_camera).trim() : undefined;
+    if (cam && cam !== "card" && !/^camera\.[a-z0-9_]+$/.test(cam)) throw new ConfigError(`hub.devices.${id}.face_camera "${cam}" must be card (the FAITH card's own camera) or a camera entity (camera.kiosk_1).`);
+    if (cam && !raw.face_id) throw new ConfigError(`hub.devices.${id}.face_camera needs face_id: in faith.yaml (and voice_id.url, the service that reads faces).`);
+    const group = d.group ? str(d.group).trim() : undefined;
+    const g = group ? groups.find((x) => x.id === group) : undefined;
+    if (group && !g) throw new ConfigError(`hub.devices.${id}.group: no group "${group}". Use an id from groups:.`);
+    const own = list(d.people);
+    const stranger = own.find((x) => !people.some((p) => p.id === x));
+    if (stranger) throw new ConfigError(`hub.devices.${id}.people: no one with the id "${stranger}". Use ids from people:.`);
+    const dev: HubDevice = { id, name: str(d.name, id), presence_entity: d.presence_entity ? str(d.presence_entity) : undefined, face_entity: d.face_entity ? str(d.face_entity) : undefined,
+      ...(cam ? { face_camera: cam } : {}), face_unlock: bool(d.face_unlock, false),
+      people: own.length ? own : g ? [...g.members] : [], ...(group ? { group } : {}),
       satellites: list(d.satellites), voice_and_face: bool(d.voice_and_face, false) };
-    if (dev.voice_and_face && !(dev.face_entity && dev.face_unlock)) throw new ConfigError(`hub.devices.${id}: voice_and_face needs face_entity and face_unlock: true on that screen. If a face alone shouldn't sign in there, voice and face shouldn't either.`);
+    if (dev.voice_and_face && !((dev.face_entity || dev.face_camera) && dev.face_unlock)) throw new ConfigError(`hub.devices.${id}: voice_and_face needs a face (face_entity or face_camera) and face_unlock: true on that screen. If a face alone shouldn't sign in there, voice and face shouldn't either.`);
     return dev;
   });
 
@@ -582,7 +622,7 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
       history_messages: num(m.history_messages, 16), context_chars: num(m.context_chars, 4000), timeout_s: num(m.timeout_s, 180),
       answer_within_s: Math.max(0, num(m.answer_within_s, 30)), parallel: Math.max(1, Math.floor(num(m.parallel, 1))),
     },
-    people, roles, connectors,
+    people, groups, roles, connectors,
     hub: { idle_seconds: num(h.idle_seconds, 120), away_seconds: num(h.away_seconds, 45), max_idle_seconds: num(h.max_idle_seconds, 900), max_hours: num(h.max_hours, 8),
       show_people_to_unpaired: bool(h.show_people_to_unpaired, false), pin_on_personal_devices: bool(h.pin_on_personal_devices, false), devices },
     personal: { idle_days: num(raw.personal?.idle_days, 14), max_days: num(raw.personal?.max_days, 30) },
@@ -596,6 +636,12 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
       packs: (raw.skills?.packs || []).map((p: any) => (typeof p === "string" ? { dir: p } : { dir: str(p.dir), who: p.who ? policyList(p.who, `skills.packs ${p.dir}: who`) : undefined })) },
     voice_id: raw.voice_id?.url ? { url: str(raw.voice_id.url).replace(/\/+$/, ""), token_env: raw.voice_id.token_env ? str(raw.voice_id.token_env) : undefined,
       threshold: num(raw.voice_id.threshold, 0.78), trust_for_changes: bool(raw.voice_id.trust_for_changes, true), face_helps: Math.min(0.2, Math.max(0, num(raw.voice_id.face_helps, 0.08))) } : undefined,
+    face_id: raw.face_id ? (() => {
+      if (!raw.voice_id?.url) throw new ConfigError("face_id needs voice_id.url: the same service (voiceid) reads faces.");
+      const f = raw.face_id === true ? {} : raw.face_id;
+      // SFace calls 0.363 the same person; a family's look-alikes need more.
+      return { threshold: Math.min(0.9, Math.max(0.3, num(f.threshold, 0.5))), margin: Math.min(0.3, Math.max(0, num(f.margin, 0.06))), keep: Math.min(50, Math.max(1, num(f.keep, 12))), every_s: Math.max(2, num(f.every_s, 5)) };
+    })() : undefined,
     wyoming: raw.wyoming ? { port: num(raw.wyoming.port, 10300), host: str(raw.wyoming.host, "0.0.0.0"), languages: list(raw.wyoming.languages).length ? list(raw.wyoming.languages) : ["en"], allow_from: list(raw.wyoming.allow_from) } : undefined,
     rewards: (() => {
       const r = raw.rewards || {}, payout = str(r.payout, "manual");

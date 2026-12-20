@@ -86,7 +86,14 @@ export class McpConnector implements Connector {
     if (this.cfg.auth === "none") return NO_TOKEN;
     if (caller.scope.kind === "person") return envValue(personEnv(this.cfg.person_token_env, caller.scope.person.id), this.env);
     if (caller.audience === "parents") return envValue(this.cfg.parents_token_env, this.env) ?? envValue(this.cfg.household_token_env, this.env);
+    if (caller.group && this.cfg.group_token_env) return envValue(personEnv(this.cfg.group_token_env, caller.group), this.env) ?? envValue(this.cfg.household_token_env, this.env);
     return envValue(this.cfg.household_token_env, this.env);
+  }
+  /** The env var whose token a shared view uses here (for messages). */
+  private sharedEnv(caller: Caller) {
+    if (caller.audience === "parents" && this.cfg.parents_token_env) return this.cfg.parents_token_env;
+    const g = caller.group && this.cfg.group_token_env ? personEnv(this.cfg.group_token_env, caller.group) : undefined;
+    return g && envValue(g, this.env) ? g : this.cfg.household_token_env;
   }
   private client(token: string) {
     const url = this.url(), k = sha256(`${url}\n${token}`);
@@ -134,7 +141,7 @@ export class McpConnector implements Connector {
     if (this.cfg.auth === "none") return null;
     const who = await this.identity(c, k, tools);
     if (!who) return null;
-    const env = caller.scope.kind === "person" ? personEnv(this.cfg.person_token_env, caller.scope.person.id) : caller.audience === "parents" && this.cfg.parents_token_env ? this.cfg.parents_token_env : this.cfg.household_token_env;
+    const env = caller.scope.kind === "person" ? personEnv(this.cfg.person_token_env, caller.scope.person.id) : this.sharedEnv(caller);
     if (who.kind === "master") return `${env} is ${this.id}'s master key, which reads everyone's notes. FAITH never uses it: give this view its own token.`;
     if (caller.scope.kind === "person") {
       const p = caller.scope.person;

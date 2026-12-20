@@ -45,7 +45,7 @@ export class Agent {
     this.router = new ToolRouter(cfg, env, (m) => console.warn(m));
   }
 
-  ownerKey(c: Caller) { return `${scopeKey(c.scope)}${c.audience ? ":" + c.audience : ""}|${c.channel}|${c.deviceId || ""}`; }
+  ownerKey(c: Caller) { return `${scopeKey(c.scope)}${c.audience ? ":" + c.audience : ""}${c.group ? ":group-" + c.group : ""}|${c.channel}|${c.deviceId || ""}`; }
 
   /** Put a chat's conversation away, so the next message starts fresh ("new topic"). */
   newTopic(c: Caller, extId: string) {

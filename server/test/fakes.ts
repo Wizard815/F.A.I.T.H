@@ -204,17 +204,27 @@ export async function fakeMattermost(usernames: string[]) {
 /** A stand-in for the voiceid service: the "audio" is text like "voice:wizard",
  *  and each name always gives the same voiceprint. */
 export async function fakeVoiceId() {
+  const faces = { on: true, calls: 0 };
+  // 128 seeded random numbers per name: different people come out far apart, like real face prints.
+  const faceVec = (name: string) => { let x = [...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7); return Array.from({ length: 128 }, () => { x = (x * 1103515245 + 12345) >>> 0; return x / 2 ** 32 - 0.5; }); };
   const vec = (name: string) => Array.from({ length: 16 }, (_, i) => Math.sin((name.charCodeAt(i % name.length) + 1) * (i + 1)));
   const s = createServer((req, res) => {
     const parts: Buffer[] = []; req.on("data", (c) => parts.push(c)); req.on("end", () => {
       const text = Buffer.concat(parts).toString(), m = text.match(/voice:(\w+)/);
       res.setHeader("content-type", "application/json");
+      // Faces: the "picture" is text like "face:sam@200 face:robin@80" (a name, and the face's size in pixels).
+      if (req.url === "/face") {
+        if (!faces.on) { res.statusCode = 503; return res.end(JSON.stringify({ error: "faces are off" })); }
+        faces.calls++;
+        const found = [...text.matchAll(/face:(\w+)(?:@(\d+))?/g)].map((f) => ({ embedding: faceVec(f[1]), box: [0, 0, Number(f[2] || 200), Number(f[2] || 200)], score: 0.95 }));
+        return res.end(JSON.stringify({ faces: found.sort((x, y) => y.box[2] - x.box[2]), width: 640, height: 480 }));
+      }
       if (!m) { res.statusCode = 400; return res.end(JSON.stringify({ error: "no speech" })); }
       res.end(JSON.stringify({ embedding: vec(m[1]), seconds: 3, speech_seconds: 2.5 }));
     });
   });
   const url = await listen(s);
-  return { url, close: () => s.close() };
+  return { url, faces, close: () => s.close() };
 }
 
 /** Enough of Firefly III's API for the kid's card: asset accounts, searching

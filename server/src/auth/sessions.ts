@@ -156,7 +156,10 @@ export class Auth {
         }
       }
     }
-    if (device) return { scope: { kind: "household" }, channel: "hub", deviceId: device.id, device, label: `household on ${device.id}` };
+    if (device) {
+      const group = cfg.hub.devices.find((d) => d.id === device.id)?.group;
+      return { scope: { kind: "household" }, channel: "hub", deviceId: device.id, device, ...(group ? { group } : {}), label: `household on ${device.id}${group ? ` (${group})` : ""}` };
+    }
     return null;
   }
 

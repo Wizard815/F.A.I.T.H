@@ -9,6 +9,7 @@ import type { Rewards } from "../rewards.js";
 import type { Routines } from "../routines.js";
 import type { Skills } from "../skills.js";
 import type { Voices } from "../voice.js";
+import type { Faces } from "../faces.js";
 import type { Notifier } from "../notifier.js";
 import type { Caller } from "../scope.js";
 
@@ -17,14 +18,14 @@ import { modelCallsOn, setModelCalls } from "../modelcalls.js";
 
 export type AdminCtx = {
   cfg: () => Config; db: Db; env: NodeJS.ProcessEnv; auth: Auth; approvals: Approvals; registry: Registry; rewards: Rewards; routines: Routines;
-  skills: Skills; voices: Voices; notifier: Notifier; health: Health; needAdmin: (req: FastifyRequest) => Caller & { scope: { kind: "person"; person: Person } };
+  skills: Skills; voices: Voices; faces: Faces; notifier: Notifier; health: Health; needAdmin: (req: FastifyRequest) => Caller & { scope: { kind: "person"; person: Person } };
   needAdminReader: (req: FastifyRequest) => Caller; person: (id: unknown) => Person;
 };
 
 /** FAITH's own page is the admin console: the family uses Home Assistant
  *  (and Mattermost). Everything here needs an admin signed in. */
 export function registerAdminRoutes(app: FastifyInstance, x: AdminCtx) {
-  const { cfg, auth, rewards, routines, skills, voices, needAdmin } = x;
+  const { cfg, auth, rewards, routines, skills, voices, faces, needAdmin } = x;
 
   // ---- the "Model calls" switch: off stops every model call, not the container ----
   app.get("/api/admin/model-calls", async (req) => { needAdmin(req); return { on: modelCallsOn() }; });
@@ -69,7 +70,8 @@ export function registerAdminRoutes(app: FastifyInstance, x: AdminCtx) {
   app.get("/api/admin/people", async (req) => {
     needAdmin(req);
     const vs = voices.status();
-    return cfg().people.map((p) => ({ ...p, methods: auth.methods(p.id), voice_samples: vs.find((v) => v.person === p.id)?.samples ?? 0, points: rewards.balance(p.id) }));
+    return cfg().people.map((p) => ({ ...p, methods: auth.methods(p.id), voice_samples: vs.find((v) => v.person === p.id)?.samples ?? 0, face_samples: faces.count(p.id), faces_on: faces.enabled(),
+      groups: cfg().groups.filter((g) => g.members.includes(p.id)).map((g) => g.id), points: rewards.balance(p.id) }));
   });
   app.put("/api/admin/people/:id/pin", async (req) => { needAdmin(req); auth.setPin(x.person((req.params as any).id).id, String((req.body as any)?.pin ?? "")); return { ok: true }; });
   app.put("/api/admin/people/:id/password", async (req) => { needAdmin(req); auth.setPassword(x.person((req.params as any).id).id, String((req.body as any)?.password ?? "")); return { ok: true }; });
@@ -89,6 +91,20 @@ export function registerAdminRoutes(app: FastifyInstance, x: AdminCtx) {
     return m ? { person: m.person.id, name: m.person.name, score: Math.round(m.score * 100) / 100 } : { person: null };
   });
   app.delete("/api/admin/voice/:id", async (req) => { needAdmin(req); voices.forget(x.person((req.params as any).id).id); return { ok: true }; });
+
+  // ---- face ID: a few photos per person (one face in each) ----
+  const image = (req: FastifyRequest) => {
+    const buf = req.body as Buffer, mime = String(req.headers["content-type"] || "").split(";")[0];
+    if (!Buffer.isBuffer(buf) || !buf.length || !mime.startsWith("image/")) throw new AuthError(400, "Send a photo (image/jpeg, image/png or image/webp).");
+    return { buf, mime };
+  };
+  app.post("/api/admin/face/:id", async (req) => { needAdmin(req); const p = x.person((req.params as any).id), { buf, mime } = image(req); return faces.enroll(p, buf, mime); });
+  app.post("/api/admin/face-test", async (req) => {
+    needAdmin(req);
+    const { buf, mime } = image(req), seen = await faces.identify(buf, mime);
+    return { faces: seen.map((f) => (f.person ? { person: f.person.id, name: f.person.name, score: Math.round(f.score! * 100) / 100 } : { person: null })) };
+  });
+  app.delete("/api/admin/face/:id", async (req) => { needAdmin(req); faces.forget(x.person((req.params as any).id).id); return { ok: true }; });
 
   // ---- skills ----
   app.get("/api/admin/skills", async (req) => { needAdmin(req); const a = skills.all(); return { skills: a.list.map(({ file, ...s }) => s), problems: a.problems }; });

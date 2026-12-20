@@ -47,7 +47,7 @@ def call(port, method, path, body=None, headers=None):
 def test_Api_Health(open_srv):
     status, body = call(open_srv, "GET", "/health")
     assert status == 200
-    assert body == {"ok": True, "model": server.MODEL_NAME, "dim": 256}
+    assert {k: body[k] for k in ("ok", "model", "dim")} == {"ok": True, "model": server.MODEL_NAME, "dim": 256}
 
 
 def test_Api_Embed(open_srv, speak):

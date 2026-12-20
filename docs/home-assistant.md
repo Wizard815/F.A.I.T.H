@@ -59,9 +59,58 @@ Point each screen's `presence_entity` at a sensor that says someone is in front 
 - It highlights that person's tile.
 - With `face_unlock: true` it signs them in on its own. Leave that off for screens children use: a face match is a weaker check than a PIN.
 
+### FAITH's own face ID (tablets, phones, cameras)
+
+FAITH can tell family faces apart itself, with no Frigate or Double Take. The `voiceid` service also reads faces (`POST /face`: YuNet finds them, SFace turns each into 128 numbers). Both models are small, run on the CPU, and ship inside the image. FAITH keeps a few of those numbers per person, never the photos.
+
+Turn it on with `face_id:` in `faith.yaml` (it needs `voice_id.url`), then give a screen a `face_camera`:
+
+- **`face_camera: card`**: the FAITH hub card on that tablet uses its front camera. While nobody's signed in, it sends a small frame (640 px) every 4 seconds, only while the page is showing. FAITH matches it and drops it. This is the simple way for the Samsung tablets, and it works the same on a phone running the HA app (a Z Fold's front camera just gives sharper frames).
+  - Fully Kiosk: turn on *Web content settings > Enable webcam access*, and open HA over https. Without that the card says it can't use the camera.
+- **`face_camera: camera.kiosk_1`**: FAITH takes HA snapshots of that camera itself, every `face_id.every_s` (5 s), only while the screen's `presence_entity` says someone's there. Use it for Fully Kiosk's camera entity (Fully's motion detection on), an IP camera, or an old phone running an IP camera app.
+
+Teach each person's face:
+- On the tablet: sign in with your PIN, tap **Teach FAITH me**, then **Teach my face**. It takes three photos. Light and angle match that screen, so this works best. **Teach my voice** records a voice sample the same way.
+- Or in FAITH's admin page (People): **Add a face photo**, one face per photo. **Test a face** says who FAITH thinks it is.
+- Three to five photos per person, a few days apart (glasses, hair), work well. FAITH keeps the newest 12.
+
+What it does with a match is the same as the face sensor above: it lights up that person's tile ("I see you"), signs them in when the screen has `face_unlock: true`, and checks voices at that screen (below).
+
+**What goes wrong:**
+- No face found: too dark, too far, or turned away. Faces smaller than 60 px in the frame are skipped on purpose.
+- Two people about the same size in view: nobody counts, so a passer-by can't stand in for the person at the screen. The one clearly closest counts.
+- Look-alike siblings: raise `face_id.threshold` (0.5 by default; 0.55 or 0.6 is stricter). Too many "don't know"s: lower it a little.
+- A printed photo or a phone showing someone's face can fool it. Treat a match as "probably Sam", like a voice. Leave `face_unlock` off on screens children use.
+- The voiceid image was built before faces existed: FAITH says "The voiceid service has no face models". Rebuild the image.
+
+### Screens for some of the family (people and groups)
+
+A screen can belong to some of the family, like the wiki's groups. Kiosk 1 is the couple's; Kiosk 2 is everyone's.
+
+```yaml
+groups:
+  - id: household          # the same id as the wiki's group (groups/household/)
+    name: Household
+    members: [wizard, partner]
+hub:
+  devices:
+    - id: kiosk1
+      group: household     # or people: [wizard, partner]
+      face_camera: card
+    - id: kiosk2           # no people or group: everyone
+      face_camera: card
+```
+
+- **Only its people:** a screen with `people:` (or a `group:`, whose members it takes) shows only their faces, matches only their faces and voices, and lets only them sign in. Anyone else gets the shared view there.
+- **The group's own notes:** with `group_token_env` on a connector (`WIKI_TOKEN_GROUP_{ID}`), the screen's shared view uses that group's token, so Kiosk 1 can show the Household's notes from `groups/household/`. Without it, the screen uses the household token as before.
+  - In the wiki, make a shared agent and let it read the group: `family-setup.mjs add-shared faith-household "FAITH household"`, `family-setup.mjs update-group household --reader faith-household`, then `family-setup.mjs token faith-household`.
+  - FAITH checks that token with `whoami`. A person's own token here would show their private notes on a shared screen, so FAITH refuses it and the wiki isn't offered there.
+  - Anyone standing at the screen sees what that token reads. Bind a group's token only to a screen in that group's own room.
+  - A change from that screen that waits for approval runs with the household's tokens, as always.
+
 ### Voice and face together
 
-With voice ID on (below), a screen's face sensor also checks who's talking at that screen. List the voice satellites next to it in `satellites` (their HA device id or `assist_satellite.*` entity), and its camera checks their voices too.
+With voice ID on (below), a screen's face sensor (or FAITH's own face ID) also checks who's talking at that screen. List the voice satellites next to it in `satellites` (their HA device id or `assist_satellite.*` entity), and its camera checks their voices too.
 
 - **They disagree** (the camera sees Robin, the voice sounds like Sam): nobody's voice counts. FAITH answers in the family's view. On a screen where Sam is signed in, that question gets the family's view too.
 - **A close call:** a voice a little under `voice_id.threshold` counts when the camera sees that same person (`voice_id.face_helps`, default 0.08). That only makes them the speaker in the family's view.

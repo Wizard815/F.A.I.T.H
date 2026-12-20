@@ -149,6 +149,6 @@ test("satellites next to a screen: its camera checks the voice too", async () =>
 
 test("voice_and_face needs face_unlock on that screen", () => {
   const bad = cfgRaw(); bad.hub.devices[0].face_unlock = false;
-  assert.throws(() => parseConfig(bad, {}), (e: any) => e instanceof ConfigError && /voice_and_face needs face_entity and face_unlock/.test(e.message));
+  assert.throws(() => parseConfig(bad, {}), (e: any) => e instanceof ConfigError && /voice_and_face needs a face \(face_entity or face_camera\) and face_unlock/.test(e.message));
   assert.equal(parseConfig(cfgRaw(), {}).voice_id?.face_helps, 0.08);
 });
