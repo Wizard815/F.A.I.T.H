@@ -50,6 +50,10 @@ The installers aren't signed:
 - **macOS** says it can't check the app: right-click it in Applications → Open → Open. Once.
 - To sign them, add your own certificates to the workflow ([electron-builder: code signing](https://www.electron.build/code-signing)).
 
+**Releases:** every change to `desktop/` on `main` makes a release `desktop-v0.1.<run>`
+with `FAITH-windows-x64.exe`, `FAITH-macos-arm64.dmg`, `FAITH-linux-x86_64.AppImage` and
+`FAITH-linux-amd64.deb` (newest 5 kept). The house app store copies them in.
+
 **Or build it yourself** (Node 22):
 
 ```bash

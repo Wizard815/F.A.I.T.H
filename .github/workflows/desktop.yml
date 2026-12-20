@@ -1,10 +1,17 @@
-# The desktop app's installers for Windows, macOS and Linux. Run it from the Actions tab
-# (Run workflow), or push a tag like desktop-v0.1.0. The files are on the run's page.
+# The desktop app's installers for Windows, macOS and Linux.
+#   main (desktop/ changed), a desktop-v* tag, or Run workflow: build all three, then a
+#   release "desktop-v<version>" with short names (FAITH-windows-x64.exe, FAITH-macos-arm64.dmg,
+#   FAITH-linux-x86_64.AppImage, FAITH-linux-amd64.deb). The house app store copies these in;
+#   the newest 5 are kept. Version: the tag's, else 0.1.<run>. Unsigned: see docs/desktop.md.
 name: desktop
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     tags: ["desktop-v*"]
+    paths: ["desktop/**", ".github/workflows/desktop.yml"]
+permissions:
+  contents: read
 jobs:
   build:
     strategy:
@@ -18,6 +25,12 @@ jobs:
         with: { node-version: 22, cache: npm, cache-dependency-path: desktop/package-lock.json }
       - run: npm ci
         working-directory: desktop
+      - name: Version (from the tag, else 0.1.<run>)
+        shell: bash
+        working-directory: desktop
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/desktop-v* ]]; then v="${GITHUB_REF_NAME#desktop-v}"; else v="0.1.$GITHUB_RUN_NUMBER"; fi
+          npm version --no-git-tag-version --allow-same-version "$v"
       - run: npm run build
         working-directory: desktop
       - run: npx electron-builder --publish never
@@ -33,3 +46,46 @@ jobs:
             desktop/release/*.AppImage
             desktop/release/*.deb
           if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/desktop-v')
+    runs-on: ubuntu-latest
+    # one release at a time, in order: two quick merges must not race on the tags
+    concurrency: { group: desktop-release, cancel-in-progress: false }
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/desktop-v* ]]; then V="${GITHUB_REF_NAME#desktop-v}"; else V="0.1.$GITHUB_RUN_NUMBER"; fi
+          ls -la out
+          mkdir num
+          for f in out/*; do
+            case "$f" in
+              *.exe) cp "$f" num/FAITH-windows-x64.exe ;;
+              *arm64*.dmg) cp "$f" num/FAITH-macos-arm64.dmg ;;
+              *.dmg) cp "$f" num/FAITH-macos-x64.dmg ;;
+              *.AppImage) cp "$f" num/FAITH-linux-x86_64.AppImage ;;
+              *.deb) cp "$f" num/FAITH-linux-amd64.deb ;;
+            esac
+          done
+          ls -la num
+          notes="Windows: FAITH-windows-x64.exe. Mac: the .dmg (unsigned: right-click, Open). Linux: the .AppImage (chmod +x, run) or the .deb. Built from ${GITHUB_SHA::7}. See docs/desktop.md."
+          # a re-run keeps its version: replace the files instead of failing
+          if gh release view "desktop-v$V" >/dev/null 2>&1; then
+            gh release upload "desktop-v$V" num/* --clobber
+          else
+            gh release create "desktop-v$V" num/* --target "$GITHUB_SHA" --latest=false \
+              --title "FAITH desktop $V" --notes "$notes"
+          fi
+          # keep the newest 5 desktop releases
+          gh release list --limit 100 --json tagName --jq '.[].tagName' | grep '^desktop-v' | sort -t. -k3 -n -r | tail -n +6 |
+            while read -r t; do gh release delete "$t" --yes --cleanup-tag; done
