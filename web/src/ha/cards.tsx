@@ -280,20 +280,22 @@ function useFaceScan(api: Api, on: boolean, onSeen: (id: string | null) => void)
 }
 
 /** Signed in: "Teach FAITH my face" (three photos with the front camera) and "my voice" (a few seconds). */
-function Teach({ api, teach, name }: { api: Api; teach: { face: boolean; voice: boolean }; name: string }) {
-  const [open, setOpen] = useState(false), [msg, setMsg] = useState(""), [rec, setRec] = useState<MediaRecorder | null>(null);
-  const cam = useCamera(open && teach.face);
+function Teach({ api, teach, name, onClose }: { api: Api; teach: { face: boolean; voice: boolean }; name: string; onClose: () => void }) {
+  const [msg, setMsg] = useState(""), [rec, setRec] = useState<MediaRecorder | null>(null), [busy, setBusy] = useState(false);
+  const cam = useCamera(teach.face);
   const face = async () => {
-    setMsg("Look at the screen…");
+    setMsg("Look at the screen…"); setBusy(true);
     let saved = 0;
-    for (let i = 0; i < 3; i++) {
-      await new Promise((r) => setTimeout(r, 900));
-      const image = cam.grab();
-      if (!image) { setMsg("The camera isn't ready yet. Try again in a moment."); return; }
-      try { const r: any = await api.call("/api/ha/hub/teach", { kind: "face", image }); saved = r.samples; setMsg(`Got it (${i + 1} of 3). Turn your head a little.`); }
-      catch (e: any) { setMsg(e.message); return; }
-    }
-    setMsg(`Thanks, ${name}. FAITH has ${saved} pictures of your face (only numbers, never the photo).`);
+    try {
+      for (let i = 0; i < 3; i++) {
+        await new Promise((r) => setTimeout(r, 900));
+        const image = cam.grab();
+        if (!image) { setMsg("The camera isn't ready yet. Try again in a moment."); return; }
+        try { const r: any = await api.call("/api/ha/hub/teach", { kind: "face", image }); saved = r.samples; setMsg(`Got it (${i + 1} of 3). Turn your head a little.`); }
+        catch (e: any) { setMsg(e.message); return; }
+      }
+      setMsg(`Thanks, ${name}. FAITH has ${saved} pictures of your face (only numbers, never the photo).`);
+    } finally { setBusy(false); }
   };
   const voice = async () => {
     if (rec) { rec.stop(); setRec(null); return; }
@@ -309,15 +311,13 @@ function Teach({ api, teach, name }: { api: Api; teach: { face: boolean; voice: 
       r.start(); setRec(r); setMsg("Say a sentence or two in your normal voice, then tap Stop.");
     } catch { setMsg("The microphone isn't available (Home Assistant needs https for it)."); }
   };
-  if (!teach.face && !teach.voice) return null;
-  if (!open) return <button onClick={() => setOpen(true)}>Teach FAITH me</button>;
   return (
     <div className="overlay"><div className="pin" role="dialog" aria-label="Teach FAITH your face and voice">
-      <div className="head" style={{ margin: 0 }}><h2>Teach FAITH {name}</h2><button className="ghost" style={{ marginLeft: "auto" }} onClick={() => { rec?.stop(); setRec(null); setOpen(false); setMsg(""); }}>Done</button></div>
+      <div className="head" style={{ margin: 0 }}><h2>Teach FAITH {name}</h2><button className="ghost" style={{ marginLeft: "auto" }} onClick={() => { rec?.stop(); setRec(null); onClose(); }}>Done</button></div>
       <div className="meta" style={{ textAlign: "center" }}>So this screen knows you. FAITH keeps numbers that describe your face and voice, never the picture or the recording. A photo of you can fool a camera, so a face only ever signs you in on screens set to allow it.</div>
-      {teach.face && <button className="primary" onClick={face} disabled={!!rec}>Teach my face</button>}
+      {teach.face && <button className="primary" onClick={face} disabled={!!rec || busy}>{busy ? "Taking photos…" : "Teach my face"}</button>}
       {teach.face && cam.err && <div className="err" role="alert">{cam.err}</div>}
-      {teach.voice && <button onClick={voice}>{rec ? "Stop and save" : "Teach my voice"}</button>}
+      {teach.voice && <button onClick={voice} disabled={busy}>{rec ? "Stop and save" : "Teach my voice"}</button>}
       <div className="meta" role="status" aria-live="polite">{msg}</div>
     </div></div>
   );
@@ -551,8 +551,9 @@ function HubCard({ api, config }: { api: Api; config: CardConfig }) {
   const { data, err, load } = useView<View>(api, "/api/ha/view", { cards: (config.cards as string[] | undefined) ?? ["today"] }, 30_000);
   const c = useChat(api, config.speak !== false);
   const [now, setNow] = useState(new Date());
-  const [people, setPeople] = useState<People | null>(null), [pick, setPick] = useState<Person | null>(null);
+  const [people, setPeople] = useState<People | null>(null), [pick, setPick] = useState<Person | null>(null), [teaching, setTeaching] = useState(false);
   useEffect(() => { const i = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(i); }, []);
+  useEffect(() => { if (!data?.hub) setTeaching(false); }, [data?.hub?.person.id]);
   useHubKeepAlive(api, data);
   const leaving = useSignOutIn(api, data, load);
   const shared = !!api.screen && !!data && !data.person;
@@ -579,7 +580,7 @@ function HubCard({ api, config }: { api: Api; config: CardConfig }) {
           {!!data?.pending_approvals && <span className="pill">{data.pending_approvals} waiting for approval</span>}
           {data?.hub && leaving.soon && <span className="pill" role="status">Signing out {data.hub.person.name} in {leaving.left}s</span>}
           {data?.hub && leaving.soon && <button className="primary" onClick={leaving.stay}>Stay</button>}
-          {data?.hub?.teach && <Teach api={api} teach={data.hub.teach} name={data.hub.person.name} />}
+          {data?.hub?.teach && (data.hub.teach.face || data.hub.teach.voice) && <button onClick={() => setTeaching(true)}>Teach FAITH me</button>}
           {data?.hub && <button onClick={() => signOut(api).then(load)}>Sign out {data.hub.person.name}</button>}
         </div>
       </div>
@@ -603,6 +604,7 @@ function HubCard({ api, config }: { api: Api; config: CardConfig }) {
           {camErr && <div className="meta" role="status">{camErr}</div>}
         </div>
       )}
+      {teaching && data?.hub?.teach && <Teach api={api} teach={data.hub.teach} name={data.hub.person.name} onClose={() => setTeaching(false)} />}
       {pick && <div className="overlay"><PinPad api={api} people={people} pick={pick} onBack={() => setPick(null)} onDone={() => { setPick(null); load(); }} /></div>}
     </ha-card>
   );

@@ -109,6 +109,8 @@ hub:
   - Anyone standing at the screen sees what that token reads. Bind a group to a screen only in that group's own room.
   - A change from that screen that waits for approval runs with the household's tokens, as always.
 
+**Try it before the tablets:** `server/scripts/demo-faces.ts` runs the real voiceid service against a folder of your photos (one subfolder per person, `guest*` folders for strangers) with a fake Home Assistant. It teaches each person a few photos, matches the rest, and walks the kitchen screen: sign in by face, a stranger, two people, voice and face together. How to run it is at the top of the file.
+
 ### Voice and face together
 
 With voice ID on (below), a screen's face sensor (or FAITH's own face ID) also checks who's talking at that screen. List the voice satellites next to it in `satellites` (their HA device id or `assist_satellite.*` entity), and its camera checks their voices too.
