@@ -80,6 +80,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
     db.prepare("INSERT INTO inbox (person_id, at, kind, title, text, ref) VALUES (?, ?, ?, ?, ?, ?)").run(personId, Date.now(), i.kind, i.title.slice(0, 200), i.text.slice(0, 4000), i.ref ?? null);
     db.prepare("DELETE FROM inbox WHERE person_id = ? AND at < ?").run(personId, Date.now() - 30 * 86400_000);
   };
+  notifier.hasApp = (personId) => auth.tokens().some((t) => t.kind === "client" && t.person_id === personId);
   const health = new Health(cfg, registry, notifier, env);
   notifier.presence = presence;
   agent.homeLine = () => presence.homeLine();
