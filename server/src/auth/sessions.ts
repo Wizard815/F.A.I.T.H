@@ -1,7 +1,7 @@
 import { isKid, type Config, type Person } from "../config.js";
 import type { Db } from "../db.js";
 import { hashSecret, newPairCode, newToken, sha256, validPassword, validPin, verifySecret } from "../secrets.js";
-import { personById, type Caller } from "../scope.js";
+import { groupOf, personById, type Caller } from "../scope.js";
 import type { Presence } from "./presence.js";
 
 export class AuthError extends Error { constructor(public status: number, message: string) { super(message); } }
@@ -158,7 +158,7 @@ export class Auth {
     }
     if (device) {
       const group = cfg.hub.devices.find((d) => d.id === device.id)?.group;
-      return { scope: { kind: "household" }, channel: "hub", deviceId: device.id, device, ...(group ? { group } : {}), label: `household on ${device.id}${group ? ` (${group})` : ""}` };
+      return { scope: { kind: "household" }, channel: "hub", deviceId: device.id, device, ...groupOf(cfg, group), label: `household on ${device.id}${group ? ` (${group})` : ""}` };
     }
     return null;
   }

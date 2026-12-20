@@ -83,6 +83,7 @@ export async function dashboard(cfg: Config, registry: Registry, caller: Caller,
         case "meals": if (haOk && cfg.connectors.some((c) => c.type === "homeassistant" && c.meal_calendars.length)) out = (await ha!.mealsFor("", 2, caller)).map((m) => ({ title: m.what, label: m.meal, time: m.date })); break;
         case "shopping": if (haOk && cfg.connectors.some((c) => c.type === "homeassistant" && c.shopping_lists.length)) out = (await ha!.shoppingItems(caller)).map((title: string) => ({ title })); break;
         case "approvals": {
+          if (caller.guest) return null; // a guest screen never sees the household's requests
           const waiting = extra.approvals?.list().filter((r) => r.status === "pending") ?? [];
           if (!waiting.length) return null; // the card only shows when something's waiting
           return { ...base, kind: "approvals", approvals: waiting.map((r) => ({ id: r.id, summary: r.summary, requested_by: r.requested_by })) };

@@ -85,6 +85,8 @@ export class McpConnector implements Connector {
   tokenFor(caller: Caller) {
     if (this.cfg.auth === "none") return NO_TOKEN;
     if (caller.scope.kind === "person") return envValue(personEnv(this.cfg.person_token_env, caller.scope.person.id), this.env);
+    // A guest screen gets the group's own token or nothing: never the household's.
+    if (caller.guest) return caller.group && this.cfg.group_token_env ? envValue(personEnv(this.cfg.group_token_env, caller.group), this.env) : undefined;
     if (caller.audience === "parents") return envValue(this.cfg.parents_token_env, this.env) ?? envValue(this.cfg.household_token_env, this.env);
     if (caller.group && this.cfg.group_token_env) return envValue(personEnv(this.cfg.group_token_env, caller.group), this.env) ?? envValue(this.cfg.household_token_env, this.env);
     return envValue(this.cfg.household_token_env, this.env);
@@ -151,6 +153,9 @@ export class McpConnector implements Connector {
       if (isKid(p.role) && who.kind !== "child") return `${p.name} is a kid in FAITH (${p.role}) but not a child in ${this.id}, so they could read the grown-ups' notes. Make them a child there (role: child).`;
       return null;
     }
+    // The wiki's group login (family-setup.mjs token <group>): reads only groups/<id>/, so it fits that group's screen.
+    if (who.kind === "group") return caller.group && who.id === caller.group && !caller.audience ? null : `${env} is the ${who.id} group's login, so it fits only a screen bound to ${who.id}, not this view.`;
+    if (caller.guest) return `${env} is ${who.kind === "member" || who.kind === "child" ? `${who.id}'s own` : `a ${who.kind}`} token. A guest screen takes only its group's own login (family-setup.mjs token ${caller.group}).`;
     if (who.kind !== "shared" && who.kind !== "shared-parents") return `${env} is ${who.kind === "member" || who.kind === "child" ? `${who.id}'s own` : `a ${who.kind}`} token, so the shared view would see private notes. Use a shared agent's token (family-setup.mjs add-shared).`;
     if (who.kind === "shared-parents" && caller.audience !== "parents") return `${env} is the grown-ups' token, so the whole family (children too) would see the parents' notes. Use the family's shared agent here.`;
     return null;

@@ -12,9 +12,9 @@ import { parse } from "yaml";
  *  signed in (the shared hub view). */
 export type Role = "admin" | "parent" | "kid-pro" | "kid-lite";
 /** "parents" is the policy of the parents-only group chat (only admins and parents read it). */
-export type PolicyName = Role | "household" | "parents";
+export type PolicyName = Role | "household" | "parents" | "guest";
 export const ROLES: Role[] = ["admin", "parent", "kid-pro", "kid-lite"];
-export const POLICIES: PolicyName[] = [...ROLES, "household", "parents"];
+export const POLICIES: PolicyName[] = [...ROLES, "household", "parents", "guest"];
 export const KID_ROLES: Role[] = ["kid-pro", "kid-lite"];
 /** Both kid tiers. Every children-only rule checks this, never one tier's name. */
 export const isKid = (r: string | undefined | null): boolean => r === "kid-pro" || r === "kid-lite";
@@ -215,7 +215,10 @@ export type HubDevice = {
 };
 
 /** Some of the family who share things: a couple, the kids. Like the wiki's groups (same ids). */
-export type Group = { id: string; name: string; members: string[] };
+/** guest: a group for people who aren't in people: (relatives on the Family tablet). Its screens use the
+ *  guest policy: only the sources listed in roles.guest.connectors, only with the group's own token
+ *  (group_token_env; never the household's), and no changes. */
+export type Group = { id: string; name: string; members: string[]; guest?: boolean };
 
 export type Card = { id: string; title: string; tool?: string; args?: Record<string, unknown>; who: "anyone" | "person" | "household"; people?: string[]; roles?: PolicyName[]; builtin?: "today" | "chores" | "meals" | "shopping" | "home" | "approvals" };
 
@@ -387,6 +390,13 @@ export const DEFAULT_ROLES: Record<PolicyName, RolePolicy> = {
   household: { writes: "approve", allow_writes: [], approve_writes: [], approve_skip: [] },
   // The parents-only chat: only grown-ups read it, so changes go straight through.
   parents: { writes: "allow", allow_writes: [], approve_writes: [], approve_skip: [] },
+  // A guest group's screen (the Family tablet): relatives FAITH doesn't know. Nothing until roles.guest.connectors
+  // names a source, which then answers with the group's own token only; never a change.
+  guest: {
+    connectors: [], writes: "deny", allow_writes: [], approve_writes: [], approve_skip: [],
+    deny_tools: [...KID_NEVER_TOOLS, "hermes_*", "studio_*", "photos_*", "Hass*", "home_*", "camera*", "inventory_*"],
+    prompt: "You are talking with a relative on the family's shared screen. Use only what your tools show (the family's shared notes and calendar). Never talk about the house, its devices, money, or anyone's private things. If they ask for something you can't do, say so kindly and suggest they ask the household.",
+  },
 };
 /** Old names under roles: in faith.yaml. */
 const POLICY_ALIASES: Record<string, PolicyName> = { adult: "parent", child: "kid-lite" };
@@ -535,8 +545,10 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
     const members = [...new Set(list(g.members))];
     const stranger = members.find((x) => !people.some((p) => p.id === x));
     if (stranger) throw new ConfigError(`groups.${id}.members: no one with the id "${stranger}". Use ids from people:.`);
-    if (!members.length) throw new ConfigError(`groups.${id} has no members.`);
-    return { id, name: str(g.name, id), members };
+    const guest = bool(g.guest, false);
+    if (!members.length && !guest) throw new ConfigError(`groups.${id} has no members. A group for people who aren't in people: (like the Family tablet) needs guest: true.`);
+    if (members.length && guest) throw new ConfigError(`groups.${id}: a guest group has no members (its screens are shared by people FAITH doesn't know). Remove members: or guest: true.`);
+    return { id, name: str(g.name, id), members, ...(guest ? { guest } : {}) };
   });
   const dupG = groups.map((g) => g.id).find((id, i, a) => a.indexOf(id) !== i);
   if (dupG) throw new ConfigError(`Two groups have the id "${dupG}".`);

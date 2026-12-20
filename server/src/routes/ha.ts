@@ -16,7 +16,7 @@ import { wallView } from "../wall.js";
 import { ModelError } from "../harness/llm.js";
 import { speakable, synthesize, transcribe } from "../speech.js";
 import { MediaError, photo, video } from "../media.js";
-import type { Caller } from "../scope.js";
+import { groupOf, policyOf, type Caller } from "../scope.js";
 import { NoteError, type Notes } from "../notes.js";
 import { outside } from "../fence.js";
 
@@ -57,7 +57,7 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
     if (mapped) return { caller: { scope: { kind: "person", person: mapped }, channel: "ha", deviceId: "ha", label: `${mapped.id} in HA` }, user, screen, asked, shared: false };
     // A paired screen bound to a group (a couple's kitchen) shows that group's shared things.
     const group = screen ? cfg().hub.devices.find((d) => d.id === screen)?.group : undefined;
-    return { caller: { scope: { kind: "household" }, channel: "ha", deviceId: `ha:${screen || "default"}`, ...(group ? { group } : {}), label: `household on ${screen || "HA"}${group ? ` (${group})` : ""}` }, user, screen, asked, shared: true };
+    return { caller: { scope: { kind: "household" }, channel: "ha", deviceId: `ha:${screen || "default"}`, ...groupOf(cfg(), group), label: `household on ${screen || "HA"}${group ? ` (${group})` : ""}` }, user, screen, asked, shared: true };
   };
   // Who may sign in on a screen: hub.devices[].people, else everyone.
   const allowedOn = (screen?: string) => {
@@ -85,8 +85,8 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
     const order = fixed ?? (mine ? [...mine.order, ...cards.map((k) => k.id).filter((id) => !mine.order.includes(id))] : p?.cards);
     if (order) cards = order.map((id) => cards.find((k) => k.id === id)).filter(Boolean) as typeof cards;
     if (mine) cards = cards.filter((k) => !mine.hidden.includes(k.id));
-    const role = p?.role ?? "household";
-    const apps = cfg().apps.filter((a) => (a.who === "anyone" || p) && (!a.roles || a.roles.includes(role)) && (!a.people || (p && a.people.includes(p.id)))).map(({ id, name, url, icon }) => ({ id, name, url, icon }));
+    const role = p?.role ?? policyOf(c);
+    const apps = cfg().apps.filter((a) => (a.who === "anyone" || p) && (a.roles ? a.roles.includes(role) : role !== "guest") && (!a.people || (p && a.people.includes(p.id)))).map(({ id, name, url, icon }) => ({ id, name, url, icon }));
     return {
       name: cfg().name, person: p ? pub(p) : null, household: !p, screen: w.screen ?? null,
       hub: w.hub ? { person: pub(w.hub.person), remaining_seconds: w.hub.remaining,
@@ -194,7 +194,7 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
         // An AI-sounding voice there counts the same: it could be a clone of the person signed in.
         else if (w.hub && (d.conflict || d.fake !== undefined || (m && m.person.id !== w.hub.person.id))) {
           speaker = d.conflict || d.fake !== undefined ? undefined : m!.person;
-          caller = { scope: { kind: "household" }, channel: "ha", deviceId: caller.deviceId, ...(dev?.group ? { group: dev.group } : {}), ...(speaker ? { speaker } : {}), audience: "family",
+          caller = { scope: { kind: "household" }, channel: "ha", deviceId: caller.deviceId, ...groupOf(cfg(), dev?.group), ...(speaker ? { speaker } : {}), audience: "family",
             label: d.fake !== undefined ? `an AI-sounding voice on ${w.screen} while ${w.hub.person.id} is signed in`
               : d.conflict ? `someone on ${w.screen} (voice and face disagree) while ${w.hub.person.id} is signed in` : `${speaker!.id} (voice) on ${w.screen} while ${w.hub.person.id} is signed in` };
         }

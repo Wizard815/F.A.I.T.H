@@ -109,6 +109,26 @@ hub:
   - Anyone standing at the screen sees what that token reads. Bind a group to a screen only in that group's own room.
   - A change from that screen that waits for approval runs with the household's tokens, as always.
 
+**A screen for relatives (guest groups):** the Family tablet is used by relatives FAITH doesn't know. Make a group with `guest: true` (no members) and bind the screen to it:
+
+```yaml
+groups:
+  - { id: family, name: Family, guest: true }
+hub:
+  devices:
+    - { id: kiosk2, name: Family tablet, group: family }
+roles:
+  guest:
+    connectors: [wiki]     # nothing at all until you name sources here
+connectors:
+  - { id: wiki, type: mcp, url: ..., household_token_env: WIKI_TOKEN_HOUSEHOLD, group_token_env: WIKI_TOKEN_GROUP_{ID} }
+```
+
+- The screen gets only the sources in `roles.guest.connectors`, and only MCP sources with `group_token_env` set. It uses the group's own token (`WIKI_TOKEN_GROUP_FAMILY`), never the household's. A source with no token for the group offers nothing there.
+- In the wiki, the token is the group's own login: `family-setup.mjs token family`. It reads only `groups/family/`. FAITH refuses a shared agent's or a person's token on this screen.
+- Never on a guest screen, whatever `roles:` says: changes, Home Assistant, photos, money, Hermes, Studio, inventory, FAITH's own household tools, the approvals card. Apps show only when their `roles:` lists `guest`.
+- Nobody signs in there. FAITH isn't told the family roster on that screen.
+
 **Try it before the tablets:** `server/scripts/demo-faces.ts` runs the real voiceid service against a folder of your photos (one subfolder per person, `guest*` folders for strangers) with a fake Home Assistant. It teaches each person a few photos, matches the rest, and walks the kitchen screen: sign in by face, a stranger, two people, voice and face together. How to run it is at the top of the file.
 
 ### Voice and face together
