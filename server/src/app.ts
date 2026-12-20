@@ -481,6 +481,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
     const heard = c.scope.kind === "household" && fromVoice ? voices.recall(String(b?.text || ""), near && hasFace(near) ? presence.face(near.id) : undefined, peopleAt(near)) : {};
     const m = heard.match;
     const speaker = m?.person;
+    if (heard.fake !== undefined) c = { ...c, label: "an AI-sounding voice via HA" };
     if (m?.how === "both" && near?.voice_and_face) c = { ...c, scope: { kind: "person", person: m.person }, byVoiceAndFace: true, label: `${m.person.id} (voice and face) via HA` };
     else if (speaker && cfg().voice_id?.trust_for_changes !== false) c = { ...c, speaker, audience: "family", label: `${speaker.id} (voice${m!.how === "voice" ? "" : " and face"}) via HA` };
     // Which room the satellite (or device) is in: "the lights" means that room.

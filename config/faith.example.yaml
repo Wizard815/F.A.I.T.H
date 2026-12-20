@@ -316,6 +316,7 @@ voice:
 #   threshold: 0.78              # how sure before naming someone
 #   trust_for_changes: true      # a recognised parent's changes skip approval (false: only logged)
 #   face_helps: 0.08             # a voice this far under the threshold counts when the camera there sees that person
+#   fake_above: 0.2              # voiceid's fake-voice check: this sure it's an AI voice (a clone) and it counts as nobody; 1 = off
 
 # FAITH's own face ID (the same voiceid service reads faces). Teach faces in the admin page, or
 # sign in on a tablet and tap "Teach FAITH me". Only numbers are kept, never the photos.

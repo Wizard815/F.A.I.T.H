@@ -1,5 +1,6 @@
 """voiceid: turn a short audio clip into a speaker embedding, and a photo
-into face embeddings.
+into face embeddings. With the fake-voice model installed, /embed also says
+how likely the clip is an AI-made voice (a clone or text-to-speech).
 
 FAITH sends audio (or a camera frame), gets L2-normalised vectors back, and
 does the matching itself. This service keeps nothing: audio lives in memory
@@ -37,6 +38,7 @@ FFMPEG_FORMATS = "wav,mp3,ogg,matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,flac,aac,aif
 ACCEPTED_TYPES = ("audio/", "video/webm", "video/ogg", "video/mp4", "application/octet-stream")
 
 log = logging.getLogger("voiceid")
+SOXR = os.environ.get("VOICEID_RESAMPLER", "soxr").strip().lower() == "soxr"
 
 
 class AudioError(ValueError):
@@ -56,19 +58,29 @@ def decode_audio(data: bytes, max_seconds: float = 120.0, timeout: float = 30.0)
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
-        cmd = [
-            "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
-            "-protocol_whitelist", "file,pipe",
-            "-format_whitelist", FFMPEG_FORMATS,
-            "-i", path,
-            "-vn", "-ac", "1", "-ar", str(SAMPLE_RATE),
-            "-t", str(max_seconds),
-            "-f", "f32le", "pipe:1",
-        ]
-        try:
-            proc = subprocess.run(cmd, capture_output=True, timeout=timeout, check=False)
-        except subprocess.TimeoutExpired as e:
-            raise AudioError("decoding took too long") from e
+        def run(soxr: bool):
+            # soxr resamples cleanly. The fake-voice check looks at fine detail in
+            # the high notes, and ffmpeg's default resampler blurs it (in our tests
+            # it caught 64% of AI voices instead of 88%).
+            cmd = [
+                "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
+                "-protocol_whitelist", "file,pipe",
+                "-format_whitelist", FFMPEG_FORMATS,
+                "-i", path,
+                "-vn", "-ac", "1",
+                *(["-af", "aresample=resampler=soxr:precision=28"] if soxr else []),
+                "-ar", str(SAMPLE_RATE),
+                "-t", str(max_seconds),
+                "-f", "f32le", "pipe:1",
+            ]
+            try:
+                return subprocess.run(cmd, capture_output=True, timeout=timeout, check=False)
+            except subprocess.TimeoutExpired as e:
+                raise AudioError("decoding took too long") from e
+
+        proc = run(SOXR)
+        if proc.returncode != 0 and b"soxr" in proc.stderr.lower():
+            proc = run(False)  # an ffmpeg built without libsoxr
     finally:
         try:
             os.unlink(path)
@@ -129,8 +141,12 @@ class Embedder:
             "speech_seconds": round(speech_seconds, 3),
         }
 
-    def embed_bytes(self, data: bytes) -> dict:
-        return self.embed_wav(decode_audio(data, max_seconds=self.max_seconds))
+    def embed_bytes(self, data: bytes, fake: "FakeVoice | None" = None) -> dict:
+        wav = decode_audio(data, max_seconds=self.max_seconds)
+        out = self.embed_wav(wav)
+        if fake is not None:
+            out["ai"] = fake.score(wav)
+        return out
 
 
 class FaceEmbedder:
@@ -211,6 +227,63 @@ class FaceEmbedder:
         return self.embed_image(self.decode(data))
 
 
+class FakeVoice:
+    """How likely a clip is an AI voice: tropa-voice-mini (Apache-2.0), 8-bit ONNX.
+
+    Built into the image by convert_fakevoice.py. It reads the raw clip in
+    4-second windows (up to three) and averages them. It was trained on
+    text-to-speech and voice clones; a real recording of a real person played
+    back through a speaker is NOT what it catches.
+    """
+
+    MAX_WINDOWS = 3
+
+    def __init__(self, model: str, concurrency: int = 2):
+        import onnxruntime as ort  # imported here: the image can run without the model
+
+        meta_path = os.path.splitext(model)[0] + ".json"
+        if not os.path.isfile(model) or not os.path.isfile(meta_path):
+            raise FileNotFoundError(model)
+        with open(meta_path) as f:
+            meta = json.load(f)
+        self.name = str(meta["name"])
+        self.window, self.a, self.b = int(meta["window"]), float(meta["a"]), float(meta["b"])
+        opts = ort.SessionOptions()
+        threads = int(os.environ.get("VOICEID_TORCH_THREADS", "0") or 0)
+        if threads > 0:
+            opts.intra_op_num_threads = threads
+        self.session = ort.InferenceSession(model, opts, providers=["CPUExecutionProvider"])
+        self._slots = threading.BoundedSemaphore(max(1, concurrency))
+
+    def windows(self, wav: np.ndarray) -> np.ndarray:
+        n, x = self.window, np.asarray(wav, dtype=np.float32).reshape(-1)
+        if x.size == 0:
+            raise AudioError("empty audio")
+        if x.size < n:  # short clips are repeated to fill the window, as the model was scored
+            return np.tile(x, n // x.size + 1)[:n][None]
+        starts = range(0, x.size - n + 1, n // 2)
+        return np.stack([x[s:s + n] for s in list(starts)[: self.MAX_WINDOWS]])
+
+    def score(self, wav: np.ndarray) -> float:
+        """Chance (0 to 1) that this is an AI voice."""
+        with self._slots:
+            logits = self.session.run(None, {"wav": self.windows(wav)})[0].reshape(-1)
+        logit = float(np.mean(logits))
+        return round(1.0 / (1.0 + math.exp(-(self.a * logit + self.b))), 4)
+
+
+def load_fakevoice() -> "FakeVoice | None":
+    """The fake-voice model, if the image has it (VOICEID_FAKEVOICE_MODEL); None turns the check off."""
+    model = os.environ.get("VOICEID_FAKEVOICE_MODEL", "/app/models/fakevoice.onnx").strip()
+    if not model or os.environ.get("VOICEID_FAKEVOICE", "on").strip().lower() == "off":
+        return None
+    try:
+        return FakeVoice(model, concurrency=int(os.environ.get("VOICEID_CONCURRENCY", "2") or 2))
+    except (FileNotFoundError, ImportError, KeyError, ValueError) as e:
+        log.warning("fake-voice check off: %s", e)
+        return None
+
+
 def load_faces() -> "FaceEmbedder | None":
     """The face models, if the image has them (VOICEID_FACE_MODELS); None turns /face off."""
     model_dir = os.environ.get("VOICEID_FACE_MODELS", "/app/models").strip()
@@ -226,7 +299,8 @@ def load_faces() -> "FaceEmbedder | None":
         return None
 
 
-def make_handler(embedder: Embedder, token: str | None, faces: "FaceEmbedder | None" = None):
+def make_handler(embedder: Embedder, token: str | None, faces: "FaceEmbedder | None" = None,
+                 fake: "FakeVoice | None" = None):
     token_bytes = token.encode() if token else None
 
     class Handler(BaseHTTPRequestHandler):
@@ -261,7 +335,8 @@ def make_handler(embedder: Embedder, token: str | None, faces: "FaceEmbedder | N
         def do_GET(self):
             if self.path.split("?", 1)[0] == "/health":
                 self._send(200, {"ok": True, "model": MODEL_NAME, "dim": EMBEDDING_DIM,
-                                 "faces": {"model": FACE_MODEL_NAME, "dim": FACE_DIM} if faces else None})
+                                 "faces": {"model": FACE_MODEL_NAME, "dim": FACE_DIM} if faces else None,
+                                 "fakevoice": {"model": fake.name} if fake else None})
             else:
                 self._send(404, {"error": "not found"})
 
@@ -302,7 +377,7 @@ def make_handler(embedder: Embedder, token: str | None, faces: "FaceEmbedder | N
                 self._send(400, {"error": "body shorter than Content-Length"}, close=True)
                 return
             try:
-                result = faces.embed_bytes(data) if path == "/face" else embedder.embed_bytes(data)
+                result = faces.embed_bytes(data) if path == "/face" else embedder.embed_bytes(data, fake)
             except AudioError as e:
                 self._send(400, {"error": str(e)})
                 return
@@ -318,7 +393,8 @@ def make_handler(embedder: Embedder, token: str | None, faces: "FaceEmbedder | N
 
 
 def make_server(host: str = "0.0.0.0", port: int = 8099, token: str | None = None,
-                embedder: Embedder | None = None, faces: "FaceEmbedder | None | bool" = True) -> ThreadingHTTPServer:
+                embedder: Embedder | None = None, faces: "FaceEmbedder | None | bool" = True,
+                fake: "FakeVoice | None | bool" = True) -> ThreadingHTTPServer:
     if embedder is None:
         embedder = Embedder(
             min_speech_seconds=_env_float("VOICEID_MIN_SPEECH_SECONDS", 1.0),
@@ -327,9 +403,12 @@ def make_server(host: str = "0.0.0.0", port: int = 8099, token: str | None = Non
         )
     if faces is True:
         faces = load_faces()
-    httpd = ThreadingHTTPServer((host, port), make_handler(embedder, token or None, faces or None))
+    if fake is True:
+        fake = load_fakevoice()
+    httpd = ThreadingHTTPServer((host, port), make_handler(embedder, token or None, faces or None, fake or None))
     httpd.daemon_threads = True
     httpd.faces = faces or None
+    httpd.fake = fake or None
     return httpd
 
 

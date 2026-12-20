@@ -220,7 +220,9 @@ export async function fakeVoiceId() {
         return res.end(JSON.stringify({ faces: found.sort((x, y) => y.box[2] - x.box[2]), width: 640, height: 480 }));
       }
       if (!m) { res.statusCode = 400; return res.end(JSON.stringify({ error: "no speech" })); }
-      res.end(JSON.stringify({ embedding: vec(m[1]), seconds: 3, speech_seconds: 2.5 }));
+      // "ai:0.93" in the clip: the fake-voice check's answer (no "ai:" = a voiceid without that model).
+      const ai = text.match(/ai:([\d.]+)/);
+      res.end(JSON.stringify({ embedding: vec(m[1]), seconds: 3, speech_seconds: 2.5, ...(ai ? { ai: Number(ai[1]) } : {}) }));
     });
   });
   const url = await listen(s);

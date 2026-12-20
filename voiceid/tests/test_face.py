@@ -24,7 +24,7 @@ SAMPLES = os.environ.get("VOICEID_FACE_SAMPLES", "")
 class NoVoice:
     """The voice side isn't under test here (it would load torch)."""
 
-    def embed_bytes(self, data):
+    def embed_bytes(self, data, fake=None):
         raise server.AudioError("not in this test")
 
 
@@ -37,7 +37,7 @@ def faces():
 
 
 def _start(**kw):
-    httpd = server.make_server("127.0.0.1", 0, embedder=NoVoice(), **kw)
+    httpd = server.make_server("127.0.0.1", 0, embedder=NoVoice(), fake=None, **kw)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd
 

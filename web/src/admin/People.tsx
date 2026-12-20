@@ -12,7 +12,7 @@ export function People({ me, passkeys }: { me: string; passkeys: boolean }) {
   useEffect(() => { load(); }, []);
   const go = (p: Promise<unknown>, ok: string) => p.then(() => { setMsg(ok); load(); }).catch((e) => setMsg(e.message));
   const voice = async (id: string, test = false) => {
-    if (rec) { const blob = await rec.stop(); setRec(null); if (test) { const r = await api("/api/admin/voice-test", { raw: blob }).catch((e) => ({ error: e.message })); setMsg(r.error ? r.error : r.person ? `That sounds like ${r.name} (${r.score}).` : "I don't recognise that voice."); } else go(api(`/api/admin/voice/${id}`, { raw: blob }), "Voice sample saved."); return; }
+    if (rec) { const blob = await rec.stop(); setRec(null); if (test) { const r = await api("/api/admin/voice-test", { raw: blob }).catch((e) => ({ error: e.message })); const ai = r.ai === undefined ? "" : r.fake ? ` It sounds like an AI voice (${Math.round(r.ai * 100)}% sure), so FAITH won't trust it.` : ` It sounds like a real voice (AI ${Math.round(r.ai * 100)}%).`; setMsg(r.error ? r.error : (r.person ? `That sounds like ${r.name} (${r.score}).` : r.fake ? "FAITH won't name an AI-sounding voice." : "I don't recognise that voice.") + ai); } else go(api(`/api/admin/voice/${id}`, { raw: blob }), "Voice sample saved."); return; }
     try { const r = await record(); setRec({ who: test ? "test" : id, ...r }); setMsg(test ? "Speak for a few seconds, then press stop." : "Read a sentence or two in a normal voice, then press stop."); } catch { setMsg("No microphone (it needs https)."); }
   };
   // Face ID photos: one face in each. On a phone, "capture" opens the front camera.

@@ -1,6 +1,19 @@
-# voiceid: local speaker- and face-embedding service for FAITH.
+# voiceid: local speaker- and face-embedding service for FAITH, with a
+# fake-voice check.
 # Build: docker build -t faith-voiceid voiceid/
 ARG BASE=python:3.12.16-slim-trixie
+
+# Stage 1 (thrown away): build the fake-voice detector. Downloads
+# tropa-voice-mini (Apache-2.0), checks it by sha256, converts it to ONNX and
+# shrinks it to 8-bit. Only the result (about 355 MB) reaches the image.
+FROM ${BASE} AS fakevoice
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+WORKDIR /build
+COPY requirements.txt requirements-convert.txt ./
+RUN pip install --no-deps -r requirements.txt -r requirements-convert.txt
+COPY fakevoice_net.py convert_fakevoice.py ./
+RUN python convert_fakevoice.py /out
+
 FROM ${BASE}
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -27,6 +40,7 @@ RUN pip install --no-deps -r requirements.txt \
 # checked by hash, so the running service never downloads anything.
 COPY fetch_face_models.py .
 RUN python fetch_face_models.py /app/models && rm fetch_face_models.py
+COPY --from=fakevoice /out/fakevoice.onnx /out/fakevoice.json /app/models/
 
 COPY server.py .
 

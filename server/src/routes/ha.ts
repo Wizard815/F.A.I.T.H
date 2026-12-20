@@ -187,13 +187,16 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
           if (m?.how === "both" && dev?.voice_and_face) {
             speaker = m.person;
             caller = { scope: { kind: "person", person: m.person }, channel: "ha", deviceId: `ha:${w.screen}`, byVoiceAndFace: true, label: `${m.person.id} (voice and face) on ${w.screen}` };
-          } else if (m) { speaker = m.person; if (cfg().voice_id?.trust_for_changes !== false) caller = { ...caller, speaker: m.person, audience: "family", label: `${m.person.id} (voice${m.how === "voice" ? "" : " and face"}) on ${w.screen || "HA"}` }; }
+          } else if (d.fake !== undefined) { caller = { ...caller, label: `an AI-sounding voice on ${w.screen || "HA"}` }; }
+          else if (m) { speaker = m.person; if (cfg().voice_id?.trust_for_changes !== false) caller = { ...caller, speaker: m.person, audience: "family", label: `${m.person.id} (voice${m.how === "voice" ? "" : " and face"}) on ${w.screen || "HA"}` }; }
         }
         // Signed in as Sam, but that's Robin talking (or the camera and the voice disagree): the family's view, never Sam's things.
-        else if (w.hub && (d.conflict || (m && m.person.id !== w.hub.person.id))) {
-          speaker = d.conflict ? undefined : m!.person;
+        // An AI-sounding voice there counts the same: it could be a clone of the person signed in.
+        else if (w.hub && (d.conflict || d.fake !== undefined || (m && m.person.id !== w.hub.person.id))) {
+          speaker = d.conflict || d.fake !== undefined ? undefined : m!.person;
           caller = { scope: { kind: "household" }, channel: "ha", deviceId: caller.deviceId, ...(dev?.group ? { group: dev.group } : {}), ...(speaker ? { speaker } : {}), audience: "family",
-            label: d.conflict ? `someone on ${w.screen} (voice and face disagree) while ${w.hub.person.id} is signed in` : `${speaker!.id} (voice) on ${w.screen} while ${w.hub.person.id} is signed in` };
+            label: d.fake !== undefined ? `an AI-sounding voice on ${w.screen} while ${w.hub.person.id} is signed in`
+              : d.conflict ? `someone on ${w.screen} (voice and face disagree) while ${w.hub.person.id} is signed in` : `${speaker!.id} (voice) on ${w.screen} while ${w.hub.person.id} is signed in` };
         }
       }
     }

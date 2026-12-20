@@ -13,7 +13,7 @@ from conftest import SENTENCES, silence_wav
 
 
 def _start(embedder, token=None):
-    httpd = server.make_server("127.0.0.1", 0, token=token, embedder=embedder)
+    httpd = server.make_server("127.0.0.1", 0, token=token, embedder=embedder, fake=None)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd
 

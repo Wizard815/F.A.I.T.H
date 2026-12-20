@@ -253,6 +253,8 @@ export type Config = {
   mattermost?: MattermostConfig;
   skills: { dir: string; packs: { dir: string; who?: PolicyName[] }[] }; // your own skills (Markdown); packs: SKILL.md folders (e.g. homeassistant-ai/skills)
   voice_id?: { url: string; token_env?: string; threshold: number; trust_for_changes: boolean;
+    /** voiceid's fake-voice check: this sure or more that it's an AI voice (a clone, text-to-speech) and the voice counts as nobody. 1 turns it off. */
+    fake_above: number;
     /** How far under the threshold a voice may be when the camera there sees that same person's face. */
     face_helps: number };
   /** FAITH's own face matching, through the voice ID service's /face (voice_id.url). */
@@ -639,7 +641,7 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
     skills: { dir: str(env.FAITH_SKILLS || raw.skills?.dir, "/config/skills"),
       packs: (raw.skills?.packs || []).map((p: any) => (typeof p === "string" ? { dir: p } : { dir: str(p.dir), who: p.who ? policyList(p.who, `skills.packs ${p.dir}: who`) : undefined })) },
     voice_id: raw.voice_id?.url ? { url: str(raw.voice_id.url).replace(/\/+$/, ""), token_env: raw.voice_id.token_env ? str(raw.voice_id.token_env) : undefined,
-      threshold: num(raw.voice_id.threshold, 0.78), trust_for_changes: bool(raw.voice_id.trust_for_changes, true), face_helps: Math.min(0.2, Math.max(0, num(raw.voice_id.face_helps, 0.08))) } : undefined,
+      threshold: num(raw.voice_id.threshold, 0.78), fake_above: Math.min(1, Math.max(0.05, num(raw.voice_id.fake_above, 0.2))), trust_for_changes: bool(raw.voice_id.trust_for_changes, true), face_helps: Math.min(0.2, Math.max(0, num(raw.voice_id.face_helps, 0.08))) } : undefined,
     face_id: raw.face_id ? (() => {
       if (!raw.voice_id?.url) throw new ConfigError("face_id needs voice_id.url: the same service (voiceid) reads faces.");
       const f = raw.face_id === true ? {} : raw.face_id;

@@ -87,8 +87,9 @@ export function registerAdminRoutes(app: FastifyInstance, x: AdminCtx) {
   app.post("/api/admin/voice-test", async (req) => {
     needAdmin(req);
     const buf = req.body as Buffer;
-    const m = await voices.identify(buf, String(req.headers["content-type"] || "audio/webm").split(";")[0]);
-    return m ? { person: m.person.id, name: m.person.name, score: Math.round(m.score * 100) / 100 } : { person: null };
+    const t = await voices.test(buf, String(req.headers["content-type"] || "audio/webm").split(";")[0]), m = t.fake ? undefined : t.match;
+    const ai = t.ai !== undefined ? { ai: Math.round(t.ai * 100) / 100, fake: t.fake } : {};
+    return m ? { person: m.person.id, name: m.person.name, score: Math.round(m.score * 100) / 100, ...ai } : { person: null, ...ai };
   });
   app.delete("/api/admin/voice/:id", async (req) => { needAdmin(req); voices.forget(x.person((req.params as any).id).id); return { ok: true }; });
 

@@ -135,6 +135,8 @@ hub:
 **What goes wrong:**
 - Someone walks past the camera while another person talks: they disagree, and FAITH answers in the family's view. Ask again once they're out of view (a face counts for 30 seconds).
 - A photo held up to the camera and a recording of someone's voice could fool it. That's why it's off by default and never says Yes to locks.
+- An AI clone of someone's voice is mostly caught (see "Fake voices" below), but a real recording played back isn't.
+- Face anti-spoofing isn't built. We tested small CPU models (MiniFASNet V2 and V1SE, a 600 KB MiniFAS port) and blink watching on 70 webcam videos in 2026-12. Screens held up were caught fairly often (AUC 0.87 to 0.92). Printed photos, cut-out prints and masks were close to a coin flip, and paper photos "blinked" as often as people. None of them was good enough to rely on, so a face is still only a hint.
 
 ## Voice: a JARVIS for the house
 
@@ -187,6 +189,14 @@ What a recognised voice does:
 - **It never unlocks private things.** The answer is still the household view, because everyone in the room hears it.
 - **Locks, alarm and garage** still need a Yes on a screen. Unlocking, disarming or opening can't be asked for by voice from the shared view at all. Locking can, and waits for a parent's approval.
 - Set `voice_id.trust_for_changes: false` to log who spoke without letting it skip approvals.
+
+**Fake voices.** voiceid also says how likely each clip is an AI-made voice (a voice clone or text-to-speech; the model is tropa-voice-mini, see [voiceid/README.md](../voiceid/README.md)). At `voice_id.fake_above` (default 0.2) or more:
+- the voice counts as nobody, even if it sounds like Wizard and the camera sees Wizard. A change then waits for approval, like an unknown voice's;
+- on a screen where someone is signed in, the question gets the family's view, never theirs;
+- FAITH won't learn it ("Teach FAITH me" and the admin page refuse it), so a clone can't be taught as someone;
+- the log says "an AI-sounding voice". The admin page's "Test a voice" shows the number.
+
+What goes wrong: a real recording of a real person, played back, isn't caught. In our tests (simulated room and speaker) it caught 86% of AI voices played through a speaker and kept 93% of real people. If your own voice gets flagged in a noisy room, raise `fake_above` (0.3 kept 95% and caught 78%). `fake_above: 1` turns it off; a voiceid without the model never flags anything.
 
 How FAITH ties the two together:
 - It remembers who said what for one minute and matches it to HA's conversation by the exact words.

@@ -42,3 +42,10 @@ typing_extensions==4.16.0
 urllib3==2.8.0
 # Faces (/face): OpenCV runs YuNet and SFace (ONNX). Released 2026-07-29.
 opencv-python-headless==4.14.0.94
+# Fake-voice check (/embed "ai"): ONNX Runtime runs the 8-bit tropa-voice-mini
+# model that convert_fakevoice.py builds. Released 2025-10 or earlier.
+onnxruntime==1.23.2
+coloredlogs==15.0.1
+humanfriendly==10.0
+flatbuffers==25.12.19
+protobuf==7.36.2
