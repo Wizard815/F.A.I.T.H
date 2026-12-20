@@ -218,7 +218,9 @@ export type HubDevice = {
 /** guest: a group for people who aren't in people: (relatives on the Family tablet). Its screens use the
  *  guest policy: only the sources listed in roles.guest.connectors, only with the group's own token
  *  (group_token_env; never the household's), and no changes. */
-export type Group = { id: string; name: string; members: string[]; guest?: boolean };
+/** shopping_list: this group's own list (a todo.* in the homeassistant connector's shopping_lists). On a
+ *  screen bound to the group, "the grocery list" means it (Kiosk 1 = Household groceries, not Mealie's). */
+export type Group = { id: string; name: string; members: string[]; guest?: boolean; shopping_list?: string };
 
 export type Card = { id: string; title: string; tool?: string; args?: Record<string, unknown>; who: "anyone" | "person" | "household"; people?: string[]; roles?: PolicyName[]; builtin?: "today" | "chores" | "meals" | "shopping" | "home" | "approvals" };
 
@@ -557,7 +559,12 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
     const guest = bool(g.guest, false);
     if (!members.length && !guest) throw new ConfigError(`groups.${id} has no members. A group for people who aren't in people: (like the Family tablet) needs guest: true.`);
     if (members.length && guest) throw new ConfigError(`groups.${id}: a guest group has no members (its screens are shared by people FAITH doesn't know). Remove members: or guest: true.`);
-    return { id, name: str(g.name, id), members, ...(guest ? { guest } : {}) };
+    const shop = g.shopping_list != null ? str(g.shopping_list).trim() : undefined;
+    if (shop !== undefined) {
+      const lists = (connectors.find((c) => c.type === "homeassistant") as any)?.shopping_lists ?? [];
+      if (!lists.includes(shop)) throw new ConfigError(`groups.${id}.shopping_list: "${shop}" isn't in the homeassistant connector's shopping_lists (${lists.join(", ") || "none"}). Add it there too.`);
+    }
+    return { id, name: str(g.name, id), members, ...(guest ? { guest } : {}), ...(shop ? { shopping_list: shop } : {}) };
   });
   const dupG = groups.map((g) => g.id).find((id, i, a) => a.indexOf(id) !== i);
   if (dupG) throw new ConfigError(`Two groups have the id "${dupG}".`);

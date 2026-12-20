@@ -128,3 +128,26 @@ test("Assist on a wall tablet's own kiosk account is that screen, with its group
     assert.doesNotMatch(seen.at(-1).messages[0].content, /This screen belongs to/);
   } finally { await B.app.close(); m2.close(); }
 });
+
+test("a screen's group has its own grocery list: Kiosk 1 reads Household's, not Mealie's", async () => {
+  const h = await fakeHa({}, { shopping: ["1 Milk"] });
+  const cfg = parseConfig({ model: { base_url: model.url }, people: [{ id: "wizard", name: "Wizard", role: "admin" }],
+    groups: [{ id: "household", name: "Household", members: ["wizard"], shopping_list: "todo.household_groceries" }],
+    connectors: [{ id: "homeassistant", type: "homeassistant", url: h.url, token_env: "HA", shopping_lists: ["todo.shopping", "todo.household_groceries"] }] }, {});
+  const B = await buildApp({ config: () => cfg, dataFile: ":memory:", env: { HA: "ha" } });
+  try {
+    const k1 = { ...kiosk, deviceId: "ha:kiosk1", group: "household" };
+    const asked: string[] = [];
+    const orig = (B.registry.ha as any).api.bind(B.registry.ha);
+    (B.registry.ha as any).api = (m: string, path: string, body: any, c: any) => { if (body?.entity_id) asked.push(body.entity_id); return orig(m, path, body, c); };
+    await B.agent.runTool(k1, "shopping_list", {});
+    assert.equal(asked.at(-1), "todo.household_groceries");
+    await B.agent.runTool(kiosk, "shopping_list", {});
+    assert.equal(asked.at(-1), "todo.shopping", "no group: the first list, as before");
+    await (B.registry.ha as any).shoppingItems(k1);
+    assert.equal(asked.at(-1), "todo.household_groceries", "the screen's card too");
+  } finally { await B.app.close(); h.close(); }
+  assert.throws(() => parseConfig({ model: { base_url: model.url }, people: [{ id: "wizard", name: "Wizard", role: "admin" }],
+    groups: [{ id: "household", members: ["wizard"], shopping_list: "todo.nope" }],
+    connectors: [{ id: "homeassistant", type: "homeassistant", url: "http://x", token_env: "HA", shopping_lists: ["todo.shopping"] }] }, {}), /isn't in the homeassistant connector's shopping_lists/);
+});

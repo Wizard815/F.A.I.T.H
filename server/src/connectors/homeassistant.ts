@@ -258,9 +258,15 @@ export class HomeAssistant implements Connector {
     return out;
   }
 
+  /** The list "the grocery list" means for this caller: its screen's group's own, else the first. */
+  private defaultList(caller?: Caller) {
+    const own = caller?.group ? this.config().groups.find((g) => g.id === caller.group)?.shopping_list : undefined;
+    return own && this.cfg.shopping_lists.includes(own) ? own : this.cfg.shopping_lists[0];
+  }
+
   private async todo(list: string | undefined, caller: Caller) {
     const lists = this.cfg.shopping_lists;
-    if (!list) return lists[0];
+    if (!list) return this.defaultList(caller);
     const want = list.toLowerCase();
     const hit = lists.find((l) => l === list || l.toLowerCase().includes(want.replace(/\s+/g, "_")));
     if (hit) return hit;
@@ -360,7 +366,7 @@ export class HomeAssistant implements Connector {
     }
 
     if (this.cfg.shopping_lists.length) {
-      add({ name: "shopping_list", write: false, description: `Items on a shopping list (Mealie, through Home Assistant). Lists: ${this.cfg.shopping_lists.join(", ")}; the first is the default.`,
+      add({ name: "shopping_list", write: false, description: `Items on a shopping list (Mealie, through Home Assistant). Lists: ${this.cfg.shopping_lists.join(", ")}; the default here is ${this.defaultList(caller)}.`,
         parameters: { type: "object", properties: { list: { type: "string" }, include_done: { type: "boolean" } }, additionalProperties: false },
         run: async (a) => {
           const entity = await this.todo(a?.list, caller);
@@ -521,7 +527,7 @@ export class HomeAssistant implements Connector {
   }
 
   async shoppingItems(caller?: Caller) {
-    const entity = this.cfg.shopping_lists[0];
+    const entity = this.defaultList(caller);
     if (!entity) return [];
     const r = await this.api("POST", "/api/services/todo/get_items?return_response", { entity_id: entity, status: ["needs_action"] }, caller);
     return (r?.service_response?.[entity]?.items || []).map((i: any) => String(i.summary));
