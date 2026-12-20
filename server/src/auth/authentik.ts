@@ -7,12 +7,17 @@
 //   is created this way.
 // - FAITH's role stays. The Authentik group must be at least as high as the
 //   person's FAITH role (a kid's Authentik login never opens an admin), else no
-//   sign-in.
+//   sign-in. The house tiers count too: `admin` up to admin, `household` and
+//   `family` up to parent (a kid keeps their kid role from FAITH's people list).
+//   `friends` and `guests` never open FAITH.
 // - Never on a paired family screen (the hub keeps its PIN / face sign-in).
 import { timingSafeEqual } from "node:crypto";
 import type { Config, Person, Role } from "../config.js";
 
 const RANK: Record<Role, number> = { "kid-lite": 0, "kid-pro": 1, parent: 2, admin: 3 };
+// Authentik group -> the highest FAITH role it can open. The tier names are the
+// house's (shared with Cloudflare Access); the role names are FAITH's own.
+const CEILING: Record<string, number> = { ...RANK, household: RANK.parent, family: RANK.parent };
 
 export type AuthentikHeaders = Record<string, string | string[] | undefined>;
 
@@ -32,7 +37,7 @@ export function authentikPerson(cfg: Config, secret: string | undefined, h: Auth
   if (!user) return null;
   const p = cfg.people.find((x) => (x.authentik ?? x.id).toLowerCase() === user);
   if (!p) return null;
-  const groups = one(h["x-authentik-groups"]).split("|").map((g) => g.trim()) as Role[];
-  const best = Math.max(-1, ...groups.filter((g) => g in RANK).map((g) => RANK[g]));
+  const groups = one(h["x-authentik-groups"]).split("|").map((g) => g.trim().toLowerCase());
+  const best = Math.max(-1, ...groups.filter((g) => Object.hasOwn(CEILING, g)).map((g) => CEILING[g]));
   return best >= RANK[p.role] ? p : null;
 }

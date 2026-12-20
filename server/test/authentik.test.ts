@@ -47,3 +47,29 @@ test("unknown Authentik users and paired screens are left alone", async () => {
   const r = await me(gate("blake", "admin"), { faith_device: dev });
   assert.equal(r.statusCode, 401, "a family screen keeps its own PIN sign-in");
 });
+
+test("the house tiers work as groups: household and family up to parent, friends and guests never", async () => {
+  assert.equal((await me(gate("blake", "admin"))).json().id, "wizard");
+  assert.equal((await me(gate("blake", "household"))).statusCode, 401, "household never opens an admin");
+  assert.equal((await me(gate("madi", "household"))).json().id, "madi");
+  assert.equal((await me(gate("madi", "family"))).json().id, "madi");
+  assert.equal((await me(gate("kid", "family"))).json().id, "kid", "a kid keeps their kid role");
+  assert.equal((await me(gate("madi", "friends|guests"))).statusCode, 401);
+  assert.equal((await me(gate("kid", "guests"))).statusCode, 401);
+  assert.equal((await me(gate("madi", "constructor|toString"))).statusCode, 401, "odd group names count for nothing");
+});
+
+test("the session cookie is secure only on https, so the LAN http address doesn't loop", async () => {
+  const cfg = parseConfig({
+    name: "Faith", model: { base_url: "http://127.0.0.1:9", model: "test" }, public_url: "https://faith.example.test",
+    people: [{ id: "madi", name: "Madi", role: "parent" }],
+  }, {});
+  const B = await buildApp({ config: () => cfg, dataFile: ":memory:", env: { FAITH_AUTHENTIK_GATE_SECRET: GATE } });
+  try {
+    const cookie = async (headers: Record<string, string>) =>
+      ((await B.app.inject({ url: "/api/me", headers: { ...gate("madi", "family"), ...headers } })).cookies as any[]).find((x) => x.name === "faith_session");
+    assert.equal((await cookie({ host: "192.168.1.5:8097" })).secure, undefined, "plain http on the LAN: not secure");
+    assert.equal((await cookie({ host: "faith.example.test" })).secure, true, "the public https address: secure");
+    assert.equal((await cookie({ host: "192.168.1.5:8097", "x-forwarded-proto": "https" })).secure, true, "https through the proxy: secure");
+  } finally { await B.app.close(); }
+});
