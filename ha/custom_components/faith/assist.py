@@ -83,7 +83,8 @@ def _redact_live(text: str) -> str:
 
 
 def _inner(tool: llm.Tool) -> llm.Tool:
-    """The tool inside HA's namespace wrappers (HA 2026 names Assist tools `homeassistant__GetLiveContext`)."""
+    """The tool inside HA's namespace wrappers. HA 2026.12 also names some tools
+    `homeassistant__GetLiveContext` itself, so compare names on the part after `__`."""
     while getattr(tool, "tool", None) is not None and tool.__class__.__name__ == "NamespacedTool":
         tool = tool.tool
     return tool
@@ -211,7 +212,7 @@ class FaithAssistView(HomeAssistantView):
                 return self.json({"targets": _targets(hass, tool, args, llm_context.device_id)})
             if action == "call":
                 result = await api.async_call_tool(llm.ToolInput(tool_name=tool.name, tool_args=args))
-                if _inner(tool).name == "GetLiveContext" and isinstance(result, dict):
+                if _inner(tool).name.split("__")[-1] == "GetLiveContext" and isinstance(result, dict):
                     # HA 2026.12 answers {"data": {"result": ...}}; older HA {"result": ...}.
                     if isinstance(result.get("result"), str):
                         result = {**result, "result": _redact_live(result["result"])}
