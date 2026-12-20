@@ -181,7 +181,7 @@ function Hub({ f }: any) {
         {f.approvals.length > 0 && <button className="pill" onClick={() => f.go("admin")}>{f.approvals.length} waiting for approval</button>}
       </div>
       <div className="hub-mid">
-        <h1 className="hello">{greeting()}, <em>{f.me ? f.me.name : "everyone"}</em>.</h1>
+        <h1 className="hello">{greeting()}, <em>{f.me ? f.me.name : "Everyone"}</em>.</h1>
         <p className="muted">{[next ? `Next: ${clock(next.time)} ${next.title}` : "Nothing else today", "Home now: Wizard, Robin"].join(" · ")}</p>
         <button className="orb" onClick={mic} aria-label={listening ? "Stop listening and send" : "Talk to FAITH"}><Emblem size={Math.min(300, window.innerWidth - 80)} state={c.state} /></button>
         <div className="hint">{listening ? "Listening… tap FAITH to send" : c.state === "thinking" ? "Thinking…" : c.state === "speaking" ? "" : "Tap FAITH to talk"}</div>

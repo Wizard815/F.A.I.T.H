@@ -481,7 +481,7 @@ function HubCard({ api, config }: { api: Api; config: CardConfig }) {
       </div>
       {err && <div className="err" role="alert">{plain(err)}</div>}
       <div className="hub-mid">
-        <div className="hello">{greeting(now)}, <em>{me ? me.name : "everyone"}</em>.</div>
+        <div className="hello">{greeting(now)}, <em>{me ? me.name : "Everyone"}</em>.</div>
         {(next || !!data?.home?.length) && <div className="meta">{[next ? `Next: ${niceTime(next.time)} ${next.title}` : "", data?.home?.length ? `Home now: ${data.home.map((p) => p.name).join(", ")}` : ""].filter(Boolean).join(" · ")}</div>}
         <button className="orb" onClick={c.mic} disabled={c.busy} aria-label={c.rec ? "Stop and send" : "Talk to FAITH"}>
           <Emblem size={size} tone={api.dark ? "dark" : "light"} state={c.state} level={c.level} />

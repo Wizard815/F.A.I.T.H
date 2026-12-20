@@ -7110,7 +7110,7 @@ function Ep({ api: u, config: c }) {
       /* @__PURE__ */ o.jsxs("div", { className: "hello", children: [
         Np(S),
         ", ",
-        /* @__PURE__ */ o.jsx("em", { children: b ? b.name : "everyone" }),
+        /* @__PURE__ */ o.jsx("em", { children: b ? b.name : "Everyone" }),
         "."
       ] }),
       (ke || !!((ae = s == null ? void 0 : s.home) != null && ae.length)) && /* @__PURE__ */ o.jsx("div", { className: "meta", children: [ke ? `Next: ${Ur(ke.time)} ${ke.title}` : "", (Re = s == null ? void 0 : s.home) != null && Re.length ? `Home now: ${s.home.map((A) => A.name).join(", ")}` : ""].filter(Boolean).join(" · ") }),
