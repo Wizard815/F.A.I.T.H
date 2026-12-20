@@ -17,7 +17,7 @@ Open [`brand/emblem.html`](brand/emblem.html) in a browser to see it move. Rebui
 | thinking | a faster turn; the rings spin up and sparks race along every thread |
 | speaking | the core pulses |
 
-- It's `web/src/emblem/emblem.ts`: canvas 2D with no dependencies. `Emblem.tsx` wraps it for React.
+- It's `web/src/emblem/renderer.ts`: canvas 2D with no dependencies. `Emblem.tsx` wraps it for React.
 - It uses `tone: "dark"` on dark backgrounds and `"light"` on paper.
 - With reduced motion turned on, it draws a single still frame.
 
