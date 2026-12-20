@@ -223,12 +223,12 @@ function PairForm({ api }: { api: Api }) {
   const onChange = (v: string) => { const c = v.replace(/\D/g, "").slice(0, 6); setCode(c); if (c.length === 6) submit(c); };
   return (
     <form className="pair" onSubmit={(e) => { e.preventDefault(); submit(code); }}>
-      <div className="pair-icon" aria-hidden="true">⌁</div>
+      <div className="pair-icon" aria-hidden="true"><Emblem size={64} tone={api.dark ? "dark" : "light"} still /></div>
       <h2>Pair this screen</h2>
       <p className="pair-sub">Enter the 6-digit code for <b>{api.screen}</b>.</p>
       <label className="pair-boxes">
         {Array.from({ length: 6 }, (_, i) => <span key={i} className={i < code.length ? "on" : i === code.length ? "next" : ""}>{code[i] ?? ""}</span>)}
-        <input value={code} onChange={(e) => onChange(e.target.value)} inputMode="numeric" pattern="[0-9]*" autoComplete="one-time-code" aria-label="Pairing code" autoFocus disabled={busy} />
+        <input value={code} onChange={(e) => onChange(e.target.value)} inputMode="numeric" pattern="[0-9]*" autoComplete="one-time-code" aria-label="Pairing code" disabled={busy} />
       </label>
       <button className="primary pair-go" type="submit" disabled={code.length !== 6 || busy}>{busy ? "Pairing…" : "Pair"}</button>
       {msg ? <div className="pair-err" role="alert">{msg}</div> : <p className="pair-hint">Ask whoever runs the server for a code. It works once, for 10 minutes.</p>}
@@ -552,6 +552,25 @@ function RewardsCard({ api, config }: { api: Api; config: CardConfig }) {
   );
 }
 
+
+/** A small "talk to the house" button: FAITH's moving emblem and a short line under it.
+ *  Tapping opens Home Assistant's own voice assistant (config.pipeline_id picks which one). */
+const TALK_LINES = ["Ask me anything about home.", "What's for dinner? Just ask.", "Need something added to the list?", "Ask what's coming up this week.", "I can check if Plex is up.", "Tap and talk. I'm listening.", "Ask about the weather today."];
+function TalkCard({ api, config }: { api: Api; config: CardConfig }) {
+  const quote = (config as any).quote ?? TALK_LINES[Math.floor(Date.now() / 86_400_000) % TALK_LINES.length];
+  const ref = useRef<HTMLDivElement>(null);
+  const tap = () => ref.current?.dispatchEvent(new CustomEvent("hass-action", { bubbles: true, composed: true,
+    detail: { config: { tap_action: { action: "assist", pipeline_id: (config as any).pipeline_id, start_listening: true } }, action: "tap" } }));
+  return (
+    <ha-card>
+      <div ref={ref} className="talk" role="button" tabIndex={0} aria-label="Talk to the house" onClick={tap} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") tap(); }}>
+        <Emblem size={(config as any).size ?? 72} tone={api.dark ? "dark" : "light"} state="idle" />
+        <div className="talk-quote">{quote}</div>
+      </div>
+    </ha-card>
+  );
+}
+
 // ------------------------------------------------------------------ registering the elements
 function define(tag: string, name: string, description: string, Comp: (p: { api: Api; config: CardConfig }) => JSX.Element, size: number) {
   if (customElements.get(tag)) return;
@@ -590,6 +609,7 @@ function register() {
   define("faith-chat-card", "FAITH: chat", "Talk or type to FAITH.", ChatCard, 6);
   define("faith-hub-card", "FAITH: hub", "The wall screen: FAITH in the middle (tap to talk, answers out loud), the time, and who's here.", HubCard, 9);
   define("faith-wall-card", "FAITH: family calendar", "The family wall calendar: the week or month coloured by person, dinner, chores, points and countdowns. Add an event by typing or talking.", WallCard, 12);
+  define("faith-talk-card", "FAITH: talk", "FAITH's moving emblem and a short line; tap to talk to the house.", TalkCard, 2);
   define("faith-rewards-card", "FAITH: points & rewards", "Children's points, jobs to claim and rewards; parents give points.", RewardsCard, 4);
   for (const ms of [0, 500, 2000, 6000]) setTimeout(rebuildMissing, ms);
 }
