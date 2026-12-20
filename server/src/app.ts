@@ -21,7 +21,7 @@ import { outside } from "./fence.js";
 import { dashboard, haSummary } from "./dashboard.js";
 import { Approvals, ApprovalError } from "./approvals.js";
 import { envValue } from "./config.js";
-import { personById, type Caller } from "./scope.js";
+import { personById, policyOf, type Caller } from "./scope.js";
 import { Skills, SkillError } from "./skills.js";
 import { Rewards, RewardsError } from "./rewards.js";
 import { FaithTools } from "./connectors/faith.js";
@@ -334,9 +334,9 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
 
   // The family homepage: the apps this viewer may open.
   app.get("/api/apps", async (req) => {
-    const c = need(req), role = c.scope.kind === "person" ? c.scope.person.role : "household";
+    const c = need(req), role = c.scope.kind === "person" ? c.scope.person.role : policyOf(c);
     return cfg().apps.filter((a) => (a.who === "anyone" || c.scope.kind === "person")
-      && (!a.roles || a.roles.includes(role))
+      && (a.roles ? a.roles.includes(role) : role !== "guest")   // a guest screen shows only apps that name guest
       && (!a.people || (c.scope.kind === "person" && a.people.includes(c.scope.person.id))))
       .map(({ id, name, url, icon }) => ({ id, name, url, icon }));
   });

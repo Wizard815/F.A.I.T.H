@@ -27,6 +27,9 @@ export type Caller = {
   /** A screen bound to a group (hub.devices[].group), nobody signed in: the household view, but with
    *  that group's shared tokens where a source has them (group_token_env), else the household's. */
   group?: string;
+  /** That group is a guest group (groups[].guest: relatives FAITH doesn't know): the guest policy, the
+   *  group's own tokens only (never the household's), and no changes. See guestCaller. */
+  guest?: boolean;
   /** Group chats: who reads the answer. */
   audience?: "family" | "parents";
   /** A family project's background work (projects/): its coordinator's turn, or one of its threads.
@@ -36,7 +39,11 @@ export type Caller = {
 };
 
 /** The role policy that applies: the parents' chat has its own. */
-export const policyOf = (c: Caller): PolicyName => (c.audience === "parents" ? "parents" : policyName(c.scope));
+export const policyOf = (c: Caller): PolicyName => (c.guest && c.scope.kind === "household" ? "guest" : c.audience === "parents" ? "parents" : policyName(c.scope));
+
+/** The group fields for a shared screen's caller: its group, and guest when that group is a guest group. */
+export const groupOf = (cfg: Config, group: string | undefined): { group?: string; guest?: boolean } =>
+  group ? { group, ...(cfg.groups.find((g) => g.id === group)?.guest ? { guest: true } : {}) } : {};
 
 export const policyName = (s: Scope): PolicyName => (s.kind === "person" ? s.person.role : "household");
 export const scopeKey = (s: Scope) => (s.kind === "person" ? `person:${s.person.id}` : "household");

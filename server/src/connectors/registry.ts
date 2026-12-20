@@ -17,6 +17,9 @@ export type ToolSet = { tools: Tool[]; sources: string[]; problems: string[] };
  *   2. the source must have a token for the caller's scope (no token, no tool),
  *   3. the role's deny list and write rules filter what's left.
  *  What a token can *see* is enforced by the backend, not here. */
+/** Never on a guest screen, whatever roles.guest says (money, the house, photos, Hermes). */
+const GUEST_NEVER_TOOLS = [...KID_NEVER_TOOLS, "hermes_*", "studio_*", "photos_*", "Hass*", "home_*", "inventory_*"];
+
 export class Registry {
   connectors: Connector[] = [];
   ha?: HomeAssistant;
@@ -42,6 +45,9 @@ export class Registry {
   allowedConnector(caller: Caller, id: string) {
     const cfg = this.cfg(), role = policyOf(caller);
     const c = cfg.connectors.find((x) => x.id === id);
+    // A guest screen: only MCP sources named in roles.guest.connectors that have a token for that group.
+    // Never FAITH's own tools, Home Assistant, photos or any other household source.
+    if (caller.guest) return !!c && c.type === "mcp" && !!c.group_token_env && !!cfg.roles.guest.connectors?.includes(id);
     if (!c && id !== "faith" && id !== "board" && id !== "projects") return false; // FAITH's own tools, always there
     if (c?.roles && !c.roles.includes(role)) return false;
     const pol = cfg.roles[role];
@@ -79,6 +85,7 @@ export class Registry {
           // A throwaway thread only looks things up: a change (or a note to the wiki, or a
           // question to Hermes, which remembers) would outlive it.
           if (t.write && caller.work?.throwaway) continue;
+          if (caller.guest && (t.write || anyGlob(GUEST_NEVER_TOOLS, t.name))) continue;  // guests only look, whatever roles: says
           out.push(t.write && !t.selfApproves && this.needsApproval(caller, t.name) ? { ...t, approval: true } : t);
         }
       } catch (e: any) { problems.push(`${c.id}: ${e.message}`); }
