@@ -56,6 +56,11 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
     if (mapped) return { caller: { scope: { kind: "person", person: mapped }, channel: "ha", deviceId: "ha", label: `${mapped.id} in HA` }, user, screen, asked, shared: false };
     return { caller: { scope: { kind: "household" }, channel: "ha", deviceId: `ha:${screen || "default"}`, label: `household on ${screen || "HA"}` }, user, screen, asked, shared: true };
   };
+  // Who may sign in on a screen: hub.devices[].people, else everyone.
+  const allowedOn = (screen?: string) => {
+    const dev = cfg().hub.devices.find((d) => d.id === screen);
+    return dev?.people ? cfg().people.filter((p) => dev.people!.includes(p.id)) : cfg().people;
+  };
   const pub = (p: Person) => ({ id: p.id, name: p.name, role: p.role, color: p.color });
 
   // Each person's own arrangement of the day card (order and hidden sections), saved in FAITH.
@@ -82,7 +87,7 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
     return {
       name: cfg().name, person: p ? pub(p) : null, household: !p, screen: w.screen ?? null,
       hub: w.hub ? { person: pub(w.hub.person), remaining_seconds: w.hub.remaining } : null,
-      can_sign_in: !!w.screen && w.shared && !w.hub && cfg().people.length > 0,
+      can_sign_in: !!w.screen && w.shared && !w.hub && allowedOn(w.screen).length > 0,
       pair_needed: !!w.asked && !w.screen && w.shared,
       can_approve: approvals.canApprove(c), pending_approvals: approvals.pendingCount(),
       cards, apps, home: presence.whoIsHome().home.map(pub),
@@ -283,7 +288,7 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
   app.post("/api/ha/hub/people", async (req) => {
     const w = shared(req);
     const dev = cfg().hub.devices.find((d) => d.id === w.screen);
-    return { people: cfg().people.map((p) => ({ ...pub(p), pin: auth.methods(p.id).pin })), suggested: presence.face(w.screen!) ?? null, face_unlock: !!dev?.face_unlock };
+    return { people: allowedOn(w.screen).map((p) => ({ ...pub(p), pin: auth.methods(p.id).pin })), suggested: presence.face(w.screen!) ?? null, face_unlock: !!dev?.face_unlock };
   });
   // Pairing a tablet as a screen: the one-time code from `faith pair <screen>`. The card keeps the device token.
   const pairFails = new Map<string, number[]>();
@@ -302,7 +307,7 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
   });
   app.post("/api/ha/hub/signin", async (req) => {
     const w = shared(req), b: any = req.body || {};
-    const p = cfg().people.find((x) => x.id === String(b.person || ""));
+    const p = allowedOn(w.screen).find((x) => x.id === String(b.person || ""));
     if (!p) throw new AuthError(404, "No one by that name here.");
     if (b.face) {
       const dev = cfg().hub.devices.find((d) => d.id === w.screen);

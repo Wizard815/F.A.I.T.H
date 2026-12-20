@@ -193,6 +193,8 @@ export type HubDevice = {
   /** The HA account that is this tablet (a kiosk user). Signed in as it, the tablet counts as this
    *  screen without typing a pairing code. Only that one HA account counts, and only through HA's token. */
   ha_user_id?: string;
+  /** Who may sign in on this screen (person ids). Unset: everyone in people. []: nobody (a family-only tablet). */
+  people?: string[];
   presence_entity?: string;  // e.g. binary_sensor.kitchen_person_occupancy (camera or mmWave)
   face_entity?: string;      // e.g. sensor.kitchen_last_face (Frigate face recognition / Double Take)
   face_unlock: boolean;      // a recognized face signs in without PIN (off: it only suggests the tile)
@@ -513,7 +515,7 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
   const devices: HubDevice[] = (h.devices || []).map((d: any, i: number) => {
     const id = str(d?.id).trim();
     if (!ID.test(id)) throw new ConfigError(`hub.devices[${i}].id "${id}" must be lowercase letters, digits, - or _.`);
-    const dev: HubDevice = { id, name: str(d.name, id), ha_user_id: d.ha_user_id ? str(d.ha_user_id) : undefined, presence_entity: d.presence_entity ? str(d.presence_entity) : undefined, face_entity: d.face_entity ? str(d.face_entity) : undefined, face_unlock: bool(d.face_unlock, false),
+    const dev: HubDevice = { id, name: str(d.name, id), ha_user_id: d.ha_user_id ? str(d.ha_user_id) : undefined, people: Array.isArray(d.people) ? list(d.people) : undefined, presence_entity: d.presence_entity ? str(d.presence_entity) : undefined, face_entity: d.face_entity ? str(d.face_entity) : undefined, face_unlock: bool(d.face_unlock, false),
       satellites: list(d.satellites), voice_and_face: bool(d.voice_and_face, false) };
     if (dev.voice_and_face && !(dev.face_entity && dev.face_unlock)) throw new ConfigError(`hub.devices.${id}: voice_and_face needs face_entity and face_unlock: true on that screen. If a face alone shouldn't sign in there, voice and face shouldn't either.`);
     return dev;

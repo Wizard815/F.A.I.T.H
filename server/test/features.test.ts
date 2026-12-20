@@ -35,7 +35,7 @@ before(async () => {
     ],
     skills: { dir: skillsDir },
     voice_id: { url: vid.url, threshold: 0.9 },
-    hub: { devices: [{ id: "kitchen", name: "Kitchen" }, { id: "family", name: "Family tablet", ha_user_id: "ha-kiosk2" }] },
+    hub: { devices: [{ id: "kitchen", name: "Kitchen" }, { id: "family", name: "Family tablet", ha_user_id: "ha-kiosk2", people: [] }] },
   }, {});
   A = await buildApp({ config: () => cfg, dataFile: ":memory:", env });
   A.rewards.seed();
@@ -97,6 +97,15 @@ test("cards: a screen's own kiosk HA account counts as paired, and only that acc
   assert.equal(other.pair_needed, true, "another HA account claiming the Family screen still has to pair");
   const wrong = (await H("/api/ha/view", { user_id: "ha-kiosk2", screen: "kitchen" })).json();
   assert.equal(wrong.pair_needed, true, "the kiosk account only counts for its own screen");
+});
+
+test("cards: a screen's people list limits who can sign in there", async () => {
+  const fam = (await H("/api/ha/view", { user_id: "ha-kiosk2", screen: "family" })).json();
+  assert.equal(fam.can_sign_in, false, "people: [] means nobody signs in on the Family tablet");
+  const listed = (await H("/api/ha/hub/people", { user_id: "ha-kiosk2", screen: "family" })).json();
+  assert.equal(listed.people.length, 0);
+  const r = await H("/api/ha/hub/signin", { user_id: "ha-kiosk2", screen: "family", person: "wizard", pin: "2468" });
+  assert.equal(r.statusCode, 404, "and a direct sign-in there is refused");
 });
 
 test("cards: a shared tablet signs a person in with their PIN; a personal HA account can't", async () => {
