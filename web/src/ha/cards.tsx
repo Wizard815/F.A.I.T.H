@@ -208,16 +208,30 @@ function PinPad({ api, people, pick, onBack, onDone }: { api: Api; people: Peopl
   );
 }
 
-/** Pairing this tablet as a screen: the code from `faith pair <screen>` on the server. */
+/** Pairing this tablet as a screen: the six-digit code from `faith pair <screen>` on the server.
+ *  Kept calm and simple: one title, one line, six boxes; it pairs as soon as six digits are in. */
 function PairForm({ api }: { api: Api }) {
-  const [code, setCode] = useState(""), [msg, setMsg] = useState("");
+  const [code, setCode] = useState(""), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false);
+  const submit = (c: string) => {
+    if (c.length !== 6 || busy) return;
+    setBusy(true); setMsg("");
+    api.call("/api/ha/hub/pair", { code: c })
+      .then((r: any) => setDeviceToken(api.screen!, r.device_token))
+      .catch((err) => { setMsg(err.message); setCode(""); })
+      .finally(() => setBusy(false));
+  };
+  const onChange = (v: string) => { const c = v.replace(/\D/g, "").slice(0, 6); setCode(c); if (c.length === 6) submit(c); };
   return (
-    <form className="pin" onSubmit={(e) => { e.preventDefault(); api.call("/api/ha/hub/pair", { code }).then((r: any) => setDeviceToken(api.screen!, r.device_token)).catch((err) => setMsg(err.message)); }}>
+    <form className="pair" onSubmit={(e) => { e.preventDefault(); submit(code); }}>
+      <div className="pair-icon" aria-hidden="true">⌁</div>
       <h2>Pair this screen</h2>
-      <div className="meta" style={{ textAlign: "center" }}>Before people can sign in here, pair this tablet as <b>{api.screen}</b>. On the server run <code>faith pair {api.screen}</code>, then type the code.</div>
-      <input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" aria-label="Pairing code" placeholder="Pairing code" style={{ maxWidth: 220, textAlign: "center" }} />
-      <button className="primary" type="submit" disabled={!code.trim()}>Pair</button>
-      <div className="err" role="alert">{msg}</div>
+      <p className="pair-sub">Enter the 6-digit code for <b>{api.screen}</b>.</p>
+      <label className="pair-boxes">
+        {Array.from({ length: 6 }, (_, i) => <span key={i} className={i < code.length ? "on" : i === code.length ? "next" : ""}>{code[i] ?? ""}</span>)}
+        <input value={code} onChange={(e) => onChange(e.target.value)} inputMode="numeric" pattern="[0-9]*" autoComplete="one-time-code" aria-label="Pairing code" autoFocus disabled={busy} />
+      </label>
+      <button className="primary pair-go" type="submit" disabled={code.length !== 6 || busy}>{busy ? "Pairing…" : "Pair"}</button>
+      {msg ? <div className="pair-err" role="alert">{msg}</div> : <p className="pair-hint">Ask whoever runs the server for a code. It works once, for 10 minutes.</p>}
     </form>
   );
 }
