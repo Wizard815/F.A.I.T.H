@@ -44,7 +44,9 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
     const asked = b.screen && SCREEN.test(String(b.screen)) ? String(b.screen) : undefined;
     // A screen only counts once this tablet is paired (faith pair <screen>, typed into the card):
     // otherwise any HA account on any device could claim to be the kitchen tablet.
-    const screen = asked && auth.device(b.device_token ? String(b.device_token) : undefined)?.id === asked ? asked : undefined;
+    // A screen's own kiosk HA account (hub.devices[].ha_user_id) also counts: no code to type on that tablet.
+    const byAccount = asked && user ? cfg().hub.devices.find((d) => d.id === asked && d.ha_user_id === user) : undefined;
+    const screen = asked && (byAccount || auth.device(b.device_token ? String(b.device_token) : undefined)?.id === asked) ? asked : undefined;
     const ha = cfg().connectors.find((c) => c.type === "homeassistant") as any;
     const mapped = user && ha?.trust_ha_users !== false ? cfg().people.find((p) => p.ha_user_id === user) : undefined;
     if (screen && !mapped) {
