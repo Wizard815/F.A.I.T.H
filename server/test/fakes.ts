@@ -60,7 +60,7 @@ export async function fakeMcp(tools: FakeTool[]) {
 }
 
 /** Enough of Home Assistant's REST API for FAITH. */
-export async function fakeHa(states: Record<string, { state: string; attributes?: any }>, opts: { token?: string; shopping?: string[]; meals?: { cal: string; date: string; summary: string }[]; areas?: Record<string, string>; cameras?: Record<string, Buffer>; forecast?: any[]; events?: { cal: string; summary: string; start: { date?: string; dateTime?: string }; end?: { date?: string; dateTime?: string }; location?: string }[] } = {}) {
+export async function fakeHa(states: Record<string, { state: string; attributes?: any }>, opts: { token?: string; shopping?: string[]; meals?: { cal: string; date: string; summary: string }[]; areas?: Record<string, string>; cameras?: Record<string, Buffer>; forecast?: any[]; assistTools?: { name: string; read_only?: boolean }[]; events?: { cal: string; summary: string; start: { date?: string; dateTime?: string }; end?: { date?: string; dateTime?: string }; location?: string }[] } = {}) {
   const services: { domain: string; service: string; data: any; token: string }[] = [];
   const recognized: string[] = [];
   const shopping = [...(opts.shopping || [])];
@@ -78,7 +78,7 @@ export async function fakeHa(states: Record<string, { state: string; attributes?
       const name = (e: string) => states[e]?.attributes?.friendly_name || e;
       const match = (a: any) => Object.keys(states).filter((e) => (a?.name && name(e).toLowerCase() === String(a.name).toLowerCase()) || (a?.domain && [].concat(a.domain).includes(e.split(".")[0] as never) && !a?.name));
       if (b?.action === "describe") return json({ prompt: `Static Context: An overview of the areas and the devices in this smart home:\n${Object.keys(states).map((e) => `- names: ${name(e)}\n  domain: ${e.split(".")[0]}`).join("\n")}`,
-        tools: ["HassTurnOn", "HassTurnOff", "GetLiveContext"].map((t) => ({ name: t, description: `${t} tool`, parameters: { type: "object", properties: { name: { type: "string" }, domain: { type: "array", items: { type: "string" } } } } })) });
+        tools: [...["HassTurnOn", "HassTurnOff", "GetLiveContext"].map((name) => ({ name })), ...(opts.assistTools ?? [])].map((t) => ({ ...t, description: `${t.name} tool`, parameters: { type: "object", properties: { name: { type: "string" }, domain: { type: "array", items: { type: "string" } } } } })) });
       // HA's own sentence matcher (the fast path): a few English sentences, like HA's built-in agent.
       const understand = (text: string) => {
         const t = String(text || "").toLowerCase().replace(/[.!?]/g, "").trim();
@@ -104,6 +104,7 @@ export async function fakeHa(states: Record<string, { state: string; attributes?
       }
       if (b?.action === "targets") return json({ targets: b.tool === "GetLiveContext" ? [] : match(b.args) });
       if (b?.action === "call") {
+        if (/get_items$/.test(b.tool)) return json({ result: { success: true, result: [{ summary: "Milk", status: "needs_action" }] } });
         if (b.tool === "GetLiveContext") return json({ result: { success: true, result: Object.entries(states).map(([e, v]) => `${name(e)}: ${v.state}`).join("\n") } });
         for (const e of match(b.args)) {
           const d = e.split(".")[0], svc = d === "lock" ? (b.tool === "HassTurnOn" ? "lock" : "unlock") : b.tool === "HassTurnOn" ? "turn_on" : "turn_off";

@@ -15,8 +15,17 @@ const ENTRY_TYPES = ["breakfast", "lunch", "dinner", "side", "dessert", "snack",
  *  shopping lists and meal plan. FAITH only sees entities in `expose`, a
  *  role can be narrowed to some domains, and `confirm_domains` (locks,
  *  alarm, garage) always wait for an on-screen Yes. */
-/** Assist tools that only read (or set a timer on the satellite itself). */
-const ASSIST_READS = /^(GetLiveContext|GetDateTime|todo_get_items|calendar_get_events|HassGet\w*|HassTimerStatus|Hass(Start|Cancel|Increase|Decrease|Pause|Unpause)Timer|HassCancelAllTimers)$/;
+/** Assist tools that only read (or set a timer on the satellite itself). HA 2026 names the
+ *  list and calendar reads `todo__get_items` and `calendar__get_events` (once `todo_get_items`),
+ *  and puts `<api>__` in front of a tool when several APIs are merged: all of these are reads.
+ *  Missing one here means a plain "what's on the grocery list?" waits for a parent's approval. */
+const ASSIST_READS = /^(?:[a-z0-9_]+__)?(GetLiveContext|GetDateTime|todo_{1,2}get_items|calendar_{1,2}get_events|HassGet\w*|HassClimateGetTemperature|HassShoppingListLastItems|HassTimerStatus|Hass(Start|Cancel|Increase|Decrease|Pause|Unpause)Timer|HassCancelAllTimers)$/;
+/** Changes, whatever HA says about them: a tool named like one of these is never taken as a read. */
+const ASSIST_CHANGES = /(Turn|Set|Add|Remove|Complete|Lock|Unlock|Open|Close|Toggle|Press|Start|Stop|Run|Create|Update|Delete|Broadcast|Media|Vacuum|Nevermind|Respond)/i;
+/** Does this Assist tool only read? Our list, or HA's own read_only flag (HA 2026's ToolAnnotations)
+ *  on a tool whose name doesn't say it changes something. */
+export const assistRead = (name: string, readOnly?: boolean) =>
+  ASSIST_READS.test(name) || (readOnly === true && !ASSIST_CHANGES.test(name.replace(/^[a-z0-9_]+__/, "").replace(/^(Hass)?Get/, "")));
 
 /** Sensors that say where someone is: never shown to anyone through FAITH. */
 /** Intents the fast path may hand to HA: switching and setting devices, media, and plain questions. */
@@ -176,10 +185,10 @@ export class HomeAssistant implements Connector {
     const safer = (tool: string, e: string) => ["lock", "close", "arm"].includes(verb(tool, e));
     // The call names a kind that needs a Yes, but HA couldn't say which ones it would touch: ask anyway.
     const unknownRisk = (a: any) => ([] as string[]).concat(a?.domain ?? []).some((d) => confirmDomains.includes(String(d)));
-    return d.tools.map((t: { name: string; description: string; parameters: any }): Tool => {
-      const write = !ASSIST_READS.test(t.name);
+    return d.tools.map((t: { name: string; description: string; parameters: any; read_only?: boolean }): Tool => {
+      const write = !assistRead(t.name, t.read_only);
       return {
-        name: t.name.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64), connector: this.id, write, always: t.name === "GetLiveContext",
+        name: t.name.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64), connector: this.id, write, always: /^(?:[a-z0-9_]+__)?GetLiveContext$/.test(t.name),
         description: `${t.description} (Home Assistant)`.slice(0, 1024),
         parameters: t.parameters && typeof t.parameters === "object" ? t.parameters : { type: "object", properties: {} },
         explain: (a: any) => `${t.name.replace(/^Hass/, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()} ${[a?.name, a?.area && `in ${a.area}`, a?.domain && `(${[].concat(a.domain).join(", ")})`].filter(Boolean).join(" ")}`.trim(),

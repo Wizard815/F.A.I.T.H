@@ -259,6 +259,8 @@ FAITH's rules still apply on top:
   - A child stays within their kinds of device.
   - `expose.exclude` still applies.
 - `GetLiveContext` shows people and trackers only as home or away.
+- Reads never wait for approval, from any screen: list items (`todo__get_items`, once `todo_get_items`), calendar events (`calendar__get_events`), `GetLiveContext` and `HassGet…`. HA 2026 renamed these and marks its reads `read_only`; the integration passes that on. Before this, a Family tablet asking "anything in groceries?" got "a family member has to approve that". A tool whose name says it changes something (add, complete, turn, set, script…) still counts as a change, whatever HA says.
+- The same holds through HA's own MCP server (`homeassistant__GetLiveContext`). FAITH splits CamelCase names into words before guessing, and takes HA's fixed reads as reads even when HA sends "not read-only" for them. Words like play, turn, start, lock and add still make a tool a change.
 - Mealie's shopping list and meal plan stay FAITH's own tools.
 
 **Checked in a real Home Assistant 2026.2.3** (its demo house) with a real model:
