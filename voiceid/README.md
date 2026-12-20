@@ -111,7 +111,7 @@ docker run -d --name voiceid -p 127.0.0.1:8099:8099 --tmpfs /tmp \
   -e VOICEID_TOKEN=change-me faith-voiceid
 ```
 
-`--tmpfs /tmp` keeps the short-lived temp file in memory. The image runs as a non-root user and has a `HEALTHCHECK` on `/health`. It is large (about 2.4 GB unpacked), mostly CPU-only PyTorch, ffmpeg and the fake-voice model. Building it downloads the 1.3 GB original model once (in a stage that's thrown away) and needs about 6 GB of free memory for the conversion.
+`--tmpfs /tmp` keeps the short-lived temp file in memory. The image runs as a non-root user and has a `HEALTHCHECK` on `/health`. It is large (about 3.6 GB unpacked, 1 GB to download), mostly CPU-only PyTorch, ffmpeg and the fake-voice model. Building it downloads the 1.3 GB original model once (in a stage that's thrown away) and needs about 6 GB of free memory for the conversion.
 
 ## Develop
 

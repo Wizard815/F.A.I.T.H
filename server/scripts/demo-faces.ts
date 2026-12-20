@@ -116,6 +116,17 @@ if (process.env.VOICES) {
   const V1 = ["-v", "en-us+m3", "-p", "25", "-s", "150"], V2 = ["-v", "en-gb+f4", "-p", "85", "-s", "165"];
   const lines = ["The quick brown fox jumps over the lazy dog near the river bank this morning.", "Please remember to buy milk, bread and some fresh apples on the way home.", "We are going to visit grandma on Sunday afternoon if the weather is nice.", "Turn off the kitchen lights and lock the back door before you go to bed."];
   let n = 0;
+  // voiceid with its fake-voice model hears espeak-ng for what it is: a machine. Check that first,
+  // then let these robot voices stand in for people (fake_above: 1) for the rest.
+  const fakeCheck = !!(await (await fetch(`${VID}/health`)).json()).fakevoice;
+  if (fakeCheck) {
+    A.auth.setPin(p1, "2468");
+    const s = await H("/api/ha/hub/signin", { ...kitchen, person: p1, pin: "2468" });
+    const r = await H("/api/ha/hub/teach", { ...kitchen, hub_session: s.hub_session, kind: "voice", audio: say(V1, lines[0], n++).toString("base64"), mime: "audio/wav" });
+    await H("/api/ha/hub/signout", { hub_session: s.hub_session });
+    check(/AI voice/.test(String(r.error || r.message || "")), `teaching a synthetic voice is refused: "${r.error || r.message || JSON.stringify(r)}"`);
+    cfg.voice_id!.fake_above = 1;
+  } else console.log("  (voiceid has no fake-voice model: skipping the AI-voice checks)");
   for (const [id, v] of [[p1, V1], [p2, V2]] as const) {
     A.auth.setPin(id, "2468");
     const s = await H("/api/ha/hub/signin", { ...kitchen, person: id, pin: "2468" });
@@ -130,6 +141,11 @@ if (process.env.VOICES) {
   check(c.speaker?.id === p2 && c.own_view === true, `${p2}'s voice while the camera sees ${p2}: ${c.speaker?.id}, own view ${c.own_view} (voice_and_face)`);
   c = await talk(V1);
   check(c.speaker === null && c.own_view === false, `${p1}'s voice while the camera sees ${p2}: they disagree, nobody counts (${c.speaker?.id ?? "nobody"})`);
+  if (fakeCheck) {
+    cfg.voice_id!.fake_above = 0.2;
+    c = await talk(V2);
+    check(c.speaker === null && c.own_view === false, `fake-voice check back on: the same synthetic "${p2}" voice, with ${p2}'s face in view, counts as nobody (${c.speaker?.id ?? "nobody"})`);
+  }
 }
 
 console.log(fails ? `\n${fails} check(s) failed.` : "\nEvery check passed.");
