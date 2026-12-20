@@ -16,7 +16,9 @@ data class Shown(val source: String, val id: String, val kind: String, val taken
 }
 
 /** A message for people: shown as it is. */
-class FaithError(message: String) : Exception(message)
+open class FaithError(message: String) : Exception(message)
+/** FAITH refused this phone's key: it was removed (Tokens & screens, faith token revoke) or FAITH lost it. */
+class SignedOutError : FaithError("This phone isn't signed in to FAITH any more. Sign in again.")
 
 data class InboxItem(val id: Long, val at: Long, val kind: String, val title: String, val text: String, val ref: String?)
 
@@ -31,7 +33,7 @@ object Sse {
 
 /** FAITH's client contract (docs/clients.md): sign in, ask, speak, say Yes, the inbox.
  *  Plain HttpURLConnection: no extra libraries, nothing leaves the home network. */
-class FaithApi(baseUrl: String, private val token: String?) {
+class FaithApi(baseUrl: String, private val token: String?, private val onSignedOut: () -> Unit = {}) {
     val base = baseUrl.trim().trimEnd('/')
 
     private fun open(path: String, method: String, type: String? = null, readTimeoutMs: Int = 60_000): HttpURLConnection {
@@ -59,7 +61,7 @@ class FaithApi(baseUrl: String, private val token: String?) {
         if (c.responseCode >= 400) {
             val msg = try { JSONObject(c.errorStream.bufferedReader().readText()).optString("error") } catch (e: Exception) { "" }
             // A 401 here is always this app's key: say it in the phone's terms, whatever FAITH's page would say.
-            if (c.responseCode == 401 && token != null) throw FaithError("This phone isn't signed in to FAITH any more. Sign in again.")
+            if (c.responseCode == 401 && token != null) { onSignedOut(); throw SignedOutError() }
             throw FaithError(msg.ifBlank { "FAITH answered ${c.responseCode}." })
         }
     }
