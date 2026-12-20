@@ -21,7 +21,7 @@ import { outside } from "./fence.js";
 import { dashboard, haSummary } from "./dashboard.js";
 import { Approvals, ApprovalError } from "./approvals.js";
 import { envValue } from "./config.js";
-import { personById, policyOf, type Caller } from "./scope.js";
+import { groupOf, personById, policyOf, type Caller } from "./scope.js";
 import { Skills, SkillError } from "./skills.js";
 import { Rewards, RewardsError } from "./rewards.js";
 import { FaithTools } from "./connectors/faith.js";
@@ -468,7 +468,12 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
     if ((c as any).apiKind !== "ha") throw new AuthError(403, "Use a Home Assistant token (`faith token add ha <name>`).");
     const ha = cfg().connectors.find((x) => x.type === "homeassistant");
     const p = haUser && (ha as any)?.trust_ha_users !== false ? cfg().people.find((x) => x.ha_user_id === haUser) : undefined;
-    return p ? { ...c, scope: { kind: "person", person: p }, label: `${p.id} via HA` } : { ...c, label: "someone talking to Home Assistant" };
+    if (p) return { ...c, scope: { kind: "person", person: p }, label: `${p.id} via HA` };
+    // A wall tablet's own kiosk account (hub.devices[].ha_user_id): Assist on that tablet is that
+    // screen, with its group's things (Kiosk 1's Household lists, not the Family ones), like its card.
+    const dev = haUser ? cfg().hub.devices.find((d) => d.ha_user_id === haUser) : undefined;
+    if (dev) return { ...c, deviceId: `ha:${dev.id}`, ...groupOf(cfg(), dev.group), label: `household on ${dev.id}${dev.group ? ` (${dev.group})` : ""}` };
+    return { ...c, label: "someone talking to Home Assistant" };
   };
   app.post("/api/ha/conversation", async (req) => {
     const b = req.body as any;

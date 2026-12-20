@@ -258,7 +258,8 @@ FAITH's rules still apply on top:
   - Unlocking, disarming or opening can't be asked for from the shared view at all.
   - A child stays within their kinds of device.
   - `expose.exclude` still applies.
-- `GetLiveContext` shows people and trackers only as home or away.
+- `GetLiveContext` shows people and trackers only as home or away, and leaves out location, address and GPS sensors. FAITH does this itself too (`server/src/connectors/livecontext.ts`), on any result shape and over HA's MCP server, because HA 2026.12 moved the text to `data.result` and the integration's check missed it.
+- Assist from a wall tablet's own kiosk account (`hub.devices[].ha_user_id`) counts as that screen, with its group: on Kiosk 1, "the grocery list" means Household's.
 - Reads never wait for approval, from any screen: list items (`todo__get_items`, once `todo_get_items`), calendar events (`calendar__get_events`), `GetLiveContext` and `HassGet…`. HA 2026 renamed these and marks its reads `read_only`; the integration passes that on. Before this, a Family tablet asking "anything in groceries?" got "a family member has to approve that". A tool whose name says it changes something (add, complete, turn, set, script…) still counts as a change, whatever HA says.
 - The same holds through HA's own MCP server (`homeassistant__GetLiveContext`). FAITH splits CamelCase names into words before guessing, and takes HA's fixed reads as reads even when HA sends "not read-only" for them. Words like play, turn, start, lock and add still make a tool a change.
 - Mealie's shopping list and meal plan stay FAITH's own tools.

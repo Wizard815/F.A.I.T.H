@@ -4,6 +4,7 @@ import { parseConfig } from "../src/config.js";
 import { buildApp, type App } from "../src/app.js";
 import { assistRead } from "../src/connectors/homeassistant.js";
 import { isReadOnly } from "../src/connectors/mcp.js";
+import { redactLive } from "../src/connectors/livecontext.js";
 import { fakeHa, fakeMcp, fakeModel } from "./fakes.js";
 
 // "Anything in groceries?" from a wall tablet: HA 2026 names its list read todo__get_items.
@@ -53,7 +54,7 @@ test("changes still wait for approval, even if HA calls them read-only", async (
 test("which tool names count as reads", () => {
   assert.ok(assistRead("todo__get_items") && assistRead("calendar__get_events") && assistRead("HassGetState"));
   assert.ok(!assistRead("HassTurnOn") && !assistRead("HassListAddItem", true) && !assistRead("HassTurnOn", true));
-  for (const n of ["allglance_list_tasks", "allglance_get_day", "family_members", "calendar_events", "shopping_items", "list_groceries"]) assert.ok(isReadOnly({ name: n }), `${n} reads`);
+  for (const n of ["auto_fleet", "auto_machine", "auto_problems", "auto_history", "orb_studio_activity", "allglance_list_tasks", "allglance_get_day", "family_members", "calendar_events", "shopping_items", "list_groceries"]) assert.ok(isReadOnly({ name: n }), `${n} reads`);
   for (const n of ["allglance_create_task", "shopping_done", "groceries_add", "items_check_off", "tasks_clear", "send_list"]) assert.ok(!isReadOnly({ name: n }), `${n} changes`);
 });
 
@@ -86,3 +87,44 @@ test("HA's MCP server saying 'not read-only' for its own fixed reads doesn't mak
   } finally { await B.app.close(); mcp.close(); }
 });
 
+
+test("GetLiveContext: where someone is stays in HA, whatever shape HA answers in", async () => {
+  const live = "Live Context: An overview of the areas and the devices in this smart home:\n- names: Sam\n  domain: person\n  state: Work\n  attributes:\n    latitude: 42.1\n- names: Sam phone geocoded location\n  domain: sensor\n  state: 12 Main St\n- names: Kitchen light\n  domain: light\n  state: 'on'\n- names: Robin\n  domain: person\n  state: home\n";
+  for (const shape of [live, { result: live }, { data: { result: live }, error: false }, JSON.stringify({ data: { result: live } })]) {
+    const out = JSON.stringify(redactLive(shape));
+    assert.ok(!/Work|Main St|latitude/.test(out), `nothing about where: ${out.slice(0, 120)}`);
+    assert.match(out, /Kitchen light/);
+    assert.match(out, /away/);
+    assert.match(out, /Robin[^]*home/);
+  }
+  // End to end through HA's MCP server, HA 2026.12's {data: {result}} shape.
+  const mcp = await fakeMcp([{ name: "homeassistant__GetLiveContext", readOnly: true, run: async () => ({ data: { result: live }, error: false }) }]);
+  const cfg = parseConfig({ model: { base_url: model.url }, people: [{ id: "wizard", name: "Wizard", role: "admin" }],
+    connectors: [{ id: "homeassistant", type: "mcp", url: mcp.url, household_token_env: "HA_MCP" }] }, {});
+  const B = await buildApp({ config: () => cfg, dataFile: ":memory:", env: { HA_MCP: "t" } });
+  try {
+    const name = (await B.registry.toolsFor(kiosk)).tools.find((t) => t.name.endsWith("GetLiveContext"))!.name;
+    const r = await B.agent.runTool(kiosk, name, {});
+    assert.ok(!/Work|Main St/.test(JSON.stringify(r.out)));
+  } finally { await B.app.close(); mcp.close(); }
+});
+
+test("Assist on a wall tablet's own kiosk account is that screen, with its group", async () => {
+  const cfg = parseConfig({ model: { base_url: model.url }, people: [{ id: "wizard", name: "Wizard", role: "admin", ha_user_id: "ha-wiz" }, { id: "madi", name: "Madi", role: "parent" }],
+    groups: [{ id: "household", name: "Household", members: ["wizard", "madi"] }],
+    hub: { devices: [{ id: "kiosk1", name: "Kitchen", ha_user_id: "ha-kiosk1", group: "household" }] },
+    connectors: [] }, {});
+  const seen: any[] = [];
+  const m2 = await fakeModel((req) => { seen.push(req); return { content: "ok" }; });
+  cfg.model.base_url = m2.url;
+  const B = await buildApp({ config: () => cfg, dataFile: ":memory:", env: {} });
+  try {
+    const tok = B.auth.addToken("ha", "ha-test");
+    const r = await B.app.inject({ method: "POST", url: "/api/ha/conversation", headers: { authorization: `Bearer ${tok}` }, payload: { text: "anything in groceries?", user_id: "ha-kiosk1" } });
+    assert.equal(r.statusCode, 200);
+    assert.equal(r.json().person, null, "still the shared view, never a person");
+    assert.match(seen.at(-1).messages[0].content, /This screen belongs to Household/);
+    await B.app.inject({ method: "POST", url: "/api/ha/conversation", headers: { authorization: `Bearer ${tok}` }, payload: { text: "anything in groceries?", user_id: "someone-else" } });
+    assert.doesNotMatch(seen.at(-1).messages[0].content, /This screen belongs to/);
+  } finally { await B.app.close(); m2.close(); }
+});
