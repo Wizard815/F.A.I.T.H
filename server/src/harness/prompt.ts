@@ -11,10 +11,19 @@ const CHANNEL: Record<Caller["channel"], string> = {
   routine: "a scheduled routine: nobody is waiting for a reply. Do the job, then write the message that will be sent (short, friendly, Markdown is fine). Don't ask questions",
 };
 
-export function timeLine(now = new Date(), tz = process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone) {
-  const f = new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" });
+/** The day only, for the system prompt. It changes once a day, so the model server can keep
+ *  the prompt (and the tool list after it) in its cache between questions. The clock time
+ *  goes on the newest message instead (clockLine). */
+export function dayLine(now = new Date(), tz = process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone) {
+  const f = new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "long", year: "numeric", month: "long", day: "numeric" });
   const iso = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
   return `${f.format(now)} (${tz}); today is ${iso}`;
+}
+
+/** The time right now, put in front of the newest message (not saved in the history). */
+export function clockLine(now = new Date(), tz = process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone) {
+  const t = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit" }).format(now);
+  return `[It's ${t} on ${dayLine(now, tz).split(" (")[0]}.]`;
 }
 
 /** The family's "base command": who FAITH is, who it's talking to, and the rules
@@ -35,7 +44,7 @@ export function systemPrompt(cfg: Config, caller: Caller, sources: string, opts:
   const role = cfg.roles[policyOf(caller)];
   const lines = [
     `You are ${cfg.name}, ${cfg.family_name}'s home assistant (FAITH: Family Agent for Intelligent Tasks & Help).`,
-    `Now: ${timeLine(opts.now)}.`,
+    `Today: ${dayLine(opts.now)}. The time now is at the start of the newest message.`,
     `Where: ${CHANNEL[caller.channel]}.`,
     whoLine,
     ...(caller.guest ? [] : [`The family: ${family || "not set up yet"}.`]),   // a guest screen isn't told the roster

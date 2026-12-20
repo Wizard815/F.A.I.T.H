@@ -19,6 +19,7 @@ model:
   answer_within_s: 30            # longer is a bigger job: "I'll send you the answer when it's done" (0 = always wait)
   parallel: 1                    # model calls at once; quick questions go ahead of big jobs in the queue
   temperature: 0.4
+  # thinking: off                # answer without thinking first (Qwen3-style models): much faster (docs/speed.md)
   history_messages: 16           # past messages sent with each turn
   context_chars: 4000            # how much of the wiki's context_for to include
 

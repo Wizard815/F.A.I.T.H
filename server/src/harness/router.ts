@@ -25,8 +25,10 @@ export class ToolRouter {
     const rest = tools.filter((t) => !keep.includes(t));
     const room = Math.max(0, max - keep.length);
     const scores = (await this.byEmbedding(rest, question)) ?? rest.map((t) => words(question, t));
-    const ranked = rest.map((t, i) => ({ t, s: scores[i] })).sort((a, b) => b.s - a.s).slice(0, room).map((x) => x.t);
-    return [...keep, ...ranked];
+    const ranked = new Set(rest.map((t, i) => ({ t, s: scores[i] })).sort((a, b) => b.s - a.s).slice(0, room).map((x) => x.t));
+    // Offered in the toolbox's own order, not by score: two questions that need the same tools
+    // then send the same tool list, and the model server reuses its cached prompt.
+    return tools.filter((t) => keep.includes(t) || ranked.has(t));
   }
 
   private async byEmbedding(tools: Tool[], question: string): Promise<number[] | undefined> {

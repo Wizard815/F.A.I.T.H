@@ -1,7 +1,7 @@
 import { isKid, type Config } from "../config.js";
 import type { Tool } from "../connectors/types.js";
 import type { Caller } from "../scope.js";
-import { timeLine } from "./prompt.js";
+import { dayLine } from "./prompt.js";
 
 /** Lean mode: FAITH built for a small model (phone-class, like Gemma 4 E2B/E4B, or a 1-4B
  *  model on a mini PC). A model that size loses the thread under a 2,000-word prompt and
@@ -41,7 +41,7 @@ export function leanPrompt(cfg: Config, c: Caller, opts: { context?: string; con
   const kid = (s.kind === "person" && isKid(s.person.role)) || (sp && isKid(sp.role));
   const lines = [
     `You are ${cfg.name}, ${cfg.family_name}'s home assistant.`,
-    `Now: ${timeLine(opts.now)}. Where: ${WHERE[c.channel]}.`,
+    `Today: ${dayLine(opts.now)} (the time is on the newest message). Where: ${WHERE[c.channel]}.`,
     who,
     `Family: ${cfg.people.map((p) => `${p.name} (${p.id})`).join(", ") || "not set up yet"}.`,
     ...(opts.home ? [opts.home] : []),
