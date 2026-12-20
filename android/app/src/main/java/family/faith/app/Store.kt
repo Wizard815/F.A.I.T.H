@@ -46,7 +46,7 @@ class Store(context: Context) {
 
     fun signOut() { prefs.edit().remove("token").remove("conversation_id").remove("person_name").remove("client_name").apply() }
 
-    fun api() = FaithApi(baseUrl, token)
+    fun api() = FaithApi(baseUrl, token) { signedOutByFaith.value = true }
 
     // ---- the Keystore key that encrypts the token
     private fun key(): SecretKey {
@@ -68,5 +68,9 @@ class Store(context: Context) {
         String(c.doFinal(b, 12, b.size - 12))
     } catch (e: Exception) { null }   // the key is gone (a restore to another phone): sign in again
 
-    companion object { private const val ALIAS = "faith-client-token" }
+    companion object {
+        private const val ALIAS = "faith-client-token"
+        /** Set when FAITH refuses this phone's key, so the app goes back to Sign in (MainActivity's Root). */
+        val signedOutByFaith = kotlinx.coroutines.flow.MutableStateFlow(false)
+    }
 }

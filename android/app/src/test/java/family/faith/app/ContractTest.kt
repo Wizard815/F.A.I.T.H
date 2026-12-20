@@ -151,3 +151,34 @@ class EmblemTest {
         assertEquals(far * 0.7, near, 1e-9)
     }
 }
+
+/** A removed key (401 with a token) signs the phone out; a wrong password at sign-in (no token) doesn't. */
+class SignedOutTest {
+    @Test fun aRefusedKeySignsThePhoneOut() {
+        // A tiny HTTP server that answers 401 to everything (plain sockets: JVM tests have no HttpServer here).
+        val server = java.net.ServerSocket(0, 10, java.net.InetAddress.getByName("127.0.0.1"))
+        Thread {
+            while (!server.isClosed) try {
+                server.accept().use { sock ->
+                    val r = sock.getInputStream().bufferedReader()
+                    var len = 0
+                    while (true) { val l = r.readLine() ?: break; if (l.isEmpty()) break; if (l.lowercase().startsWith("content-length:")) len = l.substringAfter(":").trim().toInt() }
+                    repeat(len) { r.read() }
+                    val body = "{\"error\":\"Wrong password.\"}"
+                    sock.getOutputStream().write("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body".toByteArray())
+                }
+            } catch (_: Exception) { }
+        }.apply { isDaemon = true }.start()
+        try {
+            val url = "http://127.0.0.1:${server.localPort}/"   // a trailing slash is fine too
+            var out = 0
+            try { FaithApi(url, "fapp_gone") { out++ }.me(); org.junit.Assert.fail() } catch (e: SignedOutError) { }
+            assertEquals(1, out)
+            try { FaithApi(url, null) { out++ }.signIn("sam", "wrong", "Pixel"); org.junit.Assert.fail() } catch (e: FaithError) {
+                assertEquals("Wrong password.", e.message)
+                assertTrue(e !is SignedOutError)
+            }
+            assertEquals(1, out)
+        } finally { server.close() }
+    }
+}

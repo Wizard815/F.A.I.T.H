@@ -85,7 +85,9 @@ export class Notifier {
     const people = this.cfg().people;
     // The same message waits in each recipient's inbox, for their FAITH apps.
     for (const p of to === "family" ? people : to === "parents" ? people.filter((x) => !isKid(x.role)) : people.filter((x) => x.id === to)) {
-      this.inbox?.(p.id, { title, text, kind: "message" });   // counted as "reached" below only when they have an app signed in
+      this.inbox?.(p.id, { title, text, kind: "message" });
+      // A signed-in FAITH app (Android, desktop, D.A.S.H) fetches the inbox, so it counts as reaching them.
+      if (this.hasApp?.(p.id)) sent.push(`app:${p.id}`);
     }
     const say = opts.from && !["routine", "faith"].includes(opts.from) ? `${text}\n\n_from ${people.find((p) => p.id === opts.from)?.name ?? opts.from}_` : text;
     if (to === "family" || to === "parents") {
@@ -98,8 +100,6 @@ export class Notifier {
       if (n && to === "parents") for (const p of people.filter((x) => !isKid(x.role))) if (await this.ntfyPerson(p.id, title, text)) sent.push(`ntfy:${p.id}`);
       return sent;
     }
-    // A signed-in FAITH app (Android, desktop, D.A.S.H) fetches the inbox, so it counts as reaching them.
-    if (this.hasApp?.(to)) sent.push(`app:${to}`);
     const dm = this.bot?.dmOf(to);
     if (dm) { await this.bot!.post(dm, say); sent.push(`mattermost:${to}`); }
     if (await this.push(to, title, text)) sent.push(`push:${to}`);

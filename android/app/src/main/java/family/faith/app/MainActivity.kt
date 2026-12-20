@@ -84,6 +84,9 @@ val Serif = FontFamily.Serif
 @Composable
 fun Root(chat: ChatModel, board: BoardModel, projects: ProjectsModel, intent: Intent?, consumed: () -> Unit) {
     var signedIn by remember { mutableStateOf(chat.store.signedIn) }
+    // FAITH refused this phone's key (removed on FAITH's admin page, or FAITH lost it): back to Sign in.
+    val refused by Store.signedOutByFaith.collectAsState(false)
+    LaunchedEffect(refused) { if (refused && signedIn) { chat.store.signOut(); chat.lines.clear(); board.board.value = null; signedIn = false } }
     var tab by remember { mutableStateOf(0) }
     var layout by remember { mutableStateOf(chat.store.layout) }
     val changed = { layout = chat.store.layout }
@@ -91,7 +94,9 @@ fun Root(chat: ChatModel, board: BoardModel, projects: ProjectsModel, intent: In
     // Opened as the assistant or shared a photo: that's for Ask.
     LaunchedEffect(intent) { if (intent?.action == Intent.ACTION_ASSIST || intent?.action == Intent.ACTION_SEND || intent?.action == "android.intent.action.VOICE_COMMAND") tab = 0 }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        if (!signedIn) SignIn(chat.store) { signedIn = true; chat.startInbox(); chat.loadHistory() }
+        if (!signedIn) SignIn(chat.store, if (refused) "FAITH signed this phone out (its key was removed). Sign in again." else "") {
+            Store.signedOutByFaith.value = false; signedIn = true; chat.startInbox(); chat.loadHistory()
+        }
         else if (layout != Layouts.DASHBOARD) Box(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
             // The voice layouts (docs/android.md): Voice focus and Voice panel.
             val out = {
@@ -122,11 +127,11 @@ fun Root(chat: ChatModel, board: BoardModel, projects: ProjectsModel, intent: In
 
 // ---------------------------------------------------------------- signing in (once)
 @Composable
-fun SignIn(store: Store, done: () -> Unit) {
+fun SignIn(store: Store, note: String = "", done: () -> Unit) {
     var url by remember { mutableStateOf(store.baseUrl.ifBlank { "http://" }) }
     var person by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf(note) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize().padding(24.dp).systemBarsPadding(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
