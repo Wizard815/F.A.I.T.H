@@ -59,9 +59,61 @@ Point each screen's `presence_entity` at a sensor that says someone is in front 
 - It highlights that person's tile.
 - With `face_unlock: true` it signs them in on its own. Leave that off for screens children use: a face match is a weaker check than a PIN.
 
+### FAITH's own face ID (tablets, phones, cameras)
+
+FAITH can tell family faces apart itself, with no Frigate or Double Take. The `voiceid` service also reads faces (`POST /face`: YuNet finds them, SFace turns each into 128 numbers). Both models are small, run on the CPU, and ship inside the image. FAITH keeps a few of those numbers per person, never the photos.
+
+Turn it on with `face_id:` in `faith.yaml` (it needs `voice_id.url`), then give a screen a `face_camera`:
+
+- **`face_camera: card`**: the FAITH hub card on that tablet uses its front camera. While nobody's signed in, it sends a small frame (640 px) every 4 seconds, only while the page is showing. FAITH matches it and drops it. This is the simple way for the Samsung tablets, and it works the same on a phone running the HA app (a Z Fold's front camera just gives sharper frames).
+  - Fully Kiosk: turn on *Web content settings > Enable webcam access*, and open HA over https. Without that the card says it can't use the camera.
+- **`face_camera: camera.kiosk_1`**: FAITH takes HA snapshots of that camera itself, every `face_id.every_s` (5 s), only while the screen's `presence_entity` says someone's there. Use it for Fully Kiosk's camera entity (Fully's motion detection on), an IP camera, or an old phone running an IP camera app.
+
+Teach each person's face:
+- On the tablet: sign in with your PIN, tap **Teach FAITH me**, then **Teach my face**. It takes three photos. Light and angle match that screen, so this works best. **Teach my voice** records a voice sample the same way.
+- Or in FAITH's admin page (People): **Add a face photo**, one face per photo. **Test a face** says who FAITH thinks it is.
+- Three to five photos per person, a few days apart (glasses, hair), work well. FAITH keeps the newest 12.
+
+What it does with a match is the same as the face sensor above: it lights up that person's tile ("I see you"), signs them in when the screen has `face_unlock: true`, and checks voices at that screen (below).
+
+**What goes wrong:**
+- No face found: too dark, too far, or turned away. Faces smaller than 60 px in the frame are skipped on purpose.
+- Two people about the same size in view: nobody counts, so a passer-by can't stand in for the person at the screen. The one clearly closest counts.
+- Look-alike siblings: raise `face_id.threshold` (0.5 by default; 0.55 or 0.6 is stricter). Too many "don't know"s: lower it a little.
+- A printed photo or a phone showing someone's face can fool it. Treat a match as "probably Sam", like a voice. Leave `face_unlock` off on screens children use.
+- The voiceid image was built before faces existed: FAITH says "The voiceid service has no face models". Rebuild the image.
+
+### Screens for some of the family (people and groups)
+
+A screen can belong to some of the family, like the wiki's groups. The kitchen tablet is the couple's; the family tablet is everyone's.
+
+```yaml
+groups:
+  - id: household          # the same id as the wiki's group (groups/household/)
+    name: Household
+    members: [wizard, partner]
+hub:
+  devices:
+    - id: kitchen
+      group: household     # its people are the group's members (or set people: yourself)
+      face_camera: card
+    - id: family
+      people: []           # nobody signs in here: a family-only tablet
+```
+
+- **Only its people:** a screen with `people:` (or a `group:`, whose members it takes when `people:` is unset) shows only their faces, matches only their faces and voices, and lets only them sign in. Anyone else gets the shared view there.
+- **`people: []`:** nobody signs in, so the card doesn't look for faces there. A voice can still say who's asking (for approvals), matched against everyone.
+- **The group's own notes:** with `group_token_env` on a connector (`WIKI_TOKEN_GROUP_{ID}`), the screen's shared view uses that group's token, so the kitchen tablet can show the Household's notes from `groups/household/`. Without it, the screen uses the household token as before.
+  - In the wiki, make a shared agent and let it read the group: `family-setup.mjs add-shared faith-household "FAITH household"`, `family-setup.mjs update-group household --reader faith-household`, then `family-setup.mjs token faith-household`.
+  - FAITH checks that token with `whoami`. A person's own token here would show their private notes on a shared screen, so FAITH refuses it and the wiki isn't offered there.
+  - Anyone standing at the screen sees what that token reads. Bind a group to a screen only in that group's own room.
+  - A change from that screen that waits for approval runs with the household's tokens, as always.
+
+**Try it before the tablets:** `server/scripts/demo-faces.ts` runs the real voiceid service against a folder of your photos (one subfolder per person, `guest*` folders for strangers) with a fake Home Assistant. It teaches each person a few photos, matches the rest, and walks the kitchen screen: sign in by face, a stranger, two people, voice and face together. How to run it is at the top of the file.
+
 ### Voice and face together
 
-With voice ID on (below), a screen's face sensor also checks who's talking at that screen. List the voice satellites next to it in `satellites` (their HA device id or `assist_satellite.*` entity), and its camera checks their voices too.
+With voice ID on (below), a screen's face sensor (or FAITH's own face ID) also checks who's talking at that screen. List the voice satellites next to it in `satellites` (their HA device id or `assist_satellite.*` entity), and its camera checks their voices too.
 
 - **They disagree** (the camera sees Robin, the voice sounds like Sam): nobody's voice counts. FAITH answers in the family's view. On a screen where Sam is signed in, that question gets the family's view too.
 - **A close call:** a voice a little under `voice_id.threshold` counts when the camera sees that same person (`voice_id.face_helps`, default 0.08). That only makes them the speaker in the family's view.
@@ -83,6 +135,8 @@ hub:
 **What goes wrong:**
 - Someone walks past the camera while another person talks: they disagree, and FAITH answers in the family's view. Ask again once they're out of view (a face counts for 30 seconds).
 - A photo held up to the camera and a recording of someone's voice could fool it. That's why it's off by default and never says Yes to locks.
+- An AI clone of someone's voice is mostly caught (see "Fake voices" below), but a real recording played back isn't.
+- Face anti-spoofing isn't built. We tested small CPU models (MiniFASNet V2 and V1SE, a 600 KB MiniFAS port) and blink watching on 70 webcam videos in 2026-12. Screens held up were caught fairly often (AUC 0.87 to 0.92). Printed photos, cut-out prints and masks were close to a coin flip, and paper photos "blinked" as often as people. None of them was good enough to rely on, so a face is still only a hint.
 
 ## Voice: a JARVIS for the house
 
@@ -135,6 +189,14 @@ What a recognised voice does:
 - **It never unlocks private things.** The answer is still the household view, because everyone in the room hears it.
 - **Locks, alarm and garage** still need a Yes on a screen. Unlocking, disarming or opening can't be asked for by voice from the shared view at all. Locking can, and waits for a parent's approval.
 - Set `voice_id.trust_for_changes: false` to log who spoke without letting it skip approvals.
+
+**Fake voices.** voiceid also says how likely each clip is an AI-made voice (a voice clone or text-to-speech; the model is tropa-voice-mini, see [voiceid/README.md](../voiceid/README.md)). At `voice_id.fake_above` (default 0.2) or more:
+- the voice counts as nobody, even if it sounds like Wizard and the camera sees Wizard. A change then waits for approval, like an unknown voice's;
+- on a screen where someone is signed in, the question gets the family's view, never theirs;
+- FAITH won't learn it ("Teach FAITH me" and the admin page refuse it), so a clone can't be taught as someone;
+- the log says "an AI-sounding voice". The admin page's "Test a voice" shows the number.
+
+What goes wrong: a real recording of a real person, played back, isn't caught. In our tests (simulated room and speaker) it caught 86% of AI voices played through a speaker and kept 93% of real people. If your own voice gets flagged in a noisy room, raise `fake_above` (0.3 kept 95% and caught 78%). `fake_above: 1` turns it off; a voiceid without the model never flags anything.
 
 How FAITH ties the two together:
 - It remembers who said what for one minute and matches it to HA's conversation by the exact words.

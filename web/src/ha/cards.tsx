@@ -22,7 +22,7 @@ type Item = { title: string; time?: string; meta?: string; label?: string; done?
 type CardData = { id: string; title: string; kind: string; items?: Item[]; approvals?: { id: string; summary: string; requested_by: string }[]; entities?: { entity_id: string; name: string; state: string }[]; text?: string; error?: string; empty?: string };
 export type Person = { id: string; name: string; role: string; color?: string };
 type Layout = { can_arrange: boolean; available: { id: string; title: string }[]; order: string[]; hidden: string[]; saved: boolean };
-type View = { layout?: Layout; home?: Person[]; name: string; person: Person | null; household: boolean; hub: { person: Person; remaining_seconds: number } | null; can_sign_in: boolean; pair_needed?: boolean; can_approve: boolean; pending_approvals: number; cards: CardData[]; apps: { id: string; name: string; url: string; icon?: string }[] };
+type View = { layout?: Layout; home?: Person[]; name: string; person: Person | null; household: boolean; hub: { person: Person; remaining_seconds: number; teach?: { face: boolean; voice: boolean } } | null; can_sign_in: boolean; pair_needed?: boolean; can_approve: boolean; pending_approvals: number; cards: CardData[]; apps: { id: string; name: string; url: string; icon?: string }[] };
 
 const ICON: Record<string, string> = { today: "mdi:calendar-today", meals: "mdi:silverware-fork-knife", shopping: "mdi:cart-outline", chores: "mdi:broom", home: "mdi:home-outline", approvals: "mdi:shield-check-outline" };
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
@@ -169,7 +169,7 @@ function FaithCard({ api, config }: { api: Api; config: CardConfig }) {
 }
 
 // ------------------------------------------------------------------ signing in on a shared tablet
-type People = { people: (Person & { pin: boolean })[]; suggested: string | null; face_unlock: boolean };
+type People = { people: (Person & { pin: boolean })[]; suggested: string | null; face_unlock: boolean; face_scan?: boolean };
 const loadPeople = (api: Api) => api.call<People>("/api/ha/hub/people");
 
 /** The PIN pad (or "It's me" when the camera sees them) for one person. */
@@ -233,6 +233,93 @@ function PairForm({ api }: { api: Api }) {
       <button className="primary pair-go" type="submit" disabled={code.length !== 6 || busy}>{busy ? "Pairing…" : "Pair"}</button>
       {msg ? <div className="pair-err" role="alert">{msg}</div> : <p className="pair-hint">Ask whoever runs the server for a code. It works once, for 10 minutes.</p>}
     </form>
+  );
+}
+
+// ------------------------------------------------------------------ face ID with the tablet's own camera
+/** The front camera, while the card is on screen. Frames are small and go only to FAITH, which matches
+ *  and drops them. Needs https and camera access for HA (Fully Kiosk: Web content, Enable webcam access). */
+function useCamera(on: boolean) {
+  const video = useRef<HTMLVideoElement | null>(null), [err, setErr] = useState("");
+  useEffect(() => {
+    if (!on) return;
+    let stream: MediaStream | null = null, stopped = false;
+    navigator.mediaDevices?.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
+      .then((s) => { if (stopped) { s.getTracks().forEach((t) => t.stop()); return; } stream = s; const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = s; v.play().catch(() => {}); video.current = v; setErr(""); })
+      .catch(() => setErr("FAITH can't use this tablet's camera. Allow camera access for Home Assistant (it needs https)."));
+    return () => { stopped = true; stream?.getTracks().forEach((t) => t.stop()); video.current = null; };
+  }, [on]);
+  /** One frame as a JPEG data URL, at most 640 px wide; null before the camera is ready. */
+  const grab = useCallback(() => {
+    const v = video.current;
+    if (!v || !v.videoWidth) return null;
+    const scale = Math.min(1, 640 / v.videoWidth), cv = document.createElement("canvas");
+    cv.width = Math.round(v.videoWidth * scale); cv.height = Math.round(v.videoHeight * scale);
+    cv.getContext("2d")!.drawImage(v, 0, 0, cv.width, cv.height);
+    return cv.toDataURL("image/jpeg", 0.8);
+  }, []);
+  return { grab, err };
+}
+
+/** While nobody's signed in, look every few seconds (only while the page is showing) and light up who it sees. */
+function useFaceScan(api: Api, on: boolean, onSeen: (id: string | null) => void) {
+  const cam = useCamera(on);
+  useEffect(() => {
+    if (!on) return;
+    let busy = false;
+    const look = async () => {
+      if (busy || document.hidden) return;
+      const image = cam.grab(); if (!image) return;
+      busy = true;
+      try { const r: any = await api.call("/api/ha/hub/face", { image }); onSeen(r.suggested ?? null); } catch { /* a missed frame is fine */ }
+      busy = false;
+    };
+    const i = setInterval(look, 4000); return () => clearInterval(i);
+  }, [on, cam.grab]);
+  return cam.err;
+}
+
+/** Signed in: "Teach FAITH my face" (three photos with the front camera) and "my voice" (a few seconds). */
+function Teach({ api, teach, name, onClose }: { api: Api; teach: { face: boolean; voice: boolean }; name: string; onClose: () => void }) {
+  const [msg, setMsg] = useState(""), [rec, setRec] = useState<MediaRecorder | null>(null), [busy, setBusy] = useState(false);
+  const cam = useCamera(teach.face);
+  const face = async () => {
+    setMsg("Look at the screen…"); setBusy(true);
+    let saved = 0;
+    try {
+      for (let i = 0; i < 3; i++) {
+        await new Promise((r) => setTimeout(r, 900));
+        const image = cam.grab();
+        if (!image) { setMsg("The camera isn't ready yet. Try again in a moment."); return; }
+        try { const r: any = await api.call("/api/ha/hub/teach", { kind: "face", image }); saved = r.samples; setMsg(`Got it (${i + 1} of 3). Turn your head a little.`); }
+        catch (e: any) { setMsg(e.message); return; }
+      }
+      setMsg(`Thanks, ${name}. FAITH has ${saved} pictures of your face (only numbers, never the photo).`);
+    } finally { setBusy(false); }
+  };
+  const voice = async () => {
+    if (rec) { rec.stop(); setRec(null); return; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true }), r = new MediaRecorder(stream), parts: Blob[] = [];
+      r.ondataavailable = (e) => e.data.size && parts.push(e.data);
+      r.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(parts, { type: r.mimeType || "audio/webm" });
+        try { const x: any = await api.call("/api/ha/hub/teach", { kind: "voice", audio: toBase64(new Uint8Array(await blob.arrayBuffer())), mime: blob.type.split(";")[0] }); setMsg(`Saved. FAITH has ${x.samples} recording${x.samples === 1 ? "" : "s"} of your voice. Three or more work best.`); }
+        catch (e: any) { setMsg(e.message); }
+      };
+      r.start(); setRec(r); setMsg("Say a sentence or two in your normal voice, then tap Stop.");
+    } catch { setMsg("The microphone isn't available (Home Assistant needs https for it)."); }
+  };
+  return (
+    <div className="overlay"><div className="pin" role="dialog" aria-label="Teach FAITH your face and voice">
+      <div className="head" style={{ margin: 0 }}><h2>Teach FAITH {name}</h2><button className="ghost" style={{ marginLeft: "auto" }} onClick={() => { rec?.stop(); setRec(null); onClose(); }}>Done</button></div>
+      <div className="meta" style={{ textAlign: "center" }}>So this screen knows you. FAITH keeps numbers that describe your face and voice, never the picture or the recording. A photo of you can fool a camera, so a face only ever signs you in on screens set to allow it.</div>
+      {teach.face && <button className="primary" onClick={face} disabled={!!rec || busy}>{busy ? "Taking photos…" : "Teach my face"}</button>}
+      {teach.face && cam.err && <div className="err" role="alert">{cam.err}</div>}
+      {teach.voice && <button onClick={voice} disabled={busy}>{rec ? "Stop and save" : "Teach my voice"}</button>}
+      <div className="meta" role="status" aria-live="polite">{msg}</div>
+    </div></div>
   );
 }
 
@@ -464,12 +551,15 @@ function HubCard({ api, config }: { api: Api; config: CardConfig }) {
   const { data, err, load } = useView<View>(api, "/api/ha/view", { cards: (config.cards as string[] | undefined) ?? ["today"] }, 30_000);
   const c = useChat(api, config.speak !== false);
   const [now, setNow] = useState(new Date());
-  const [people, setPeople] = useState<People | null>(null), [pick, setPick] = useState<Person | null>(null);
+  const [people, setPeople] = useState<People | null>(null), [pick, setPick] = useState<Person | null>(null), [teaching, setTeaching] = useState(false);
   useEffect(() => { const i = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(i); }, []);
+  useEffect(() => { if (!data?.hub) setTeaching(false); }, [data?.hub?.person.id]);
   useHubKeepAlive(api, data);
   const leaving = useSignOutIn(api, data, load);
   const shared = !!api.screen && !!data && !data.person;
   useEffect(() => { if (shared && data?.can_sign_in) loadPeople(api).then(setPeople).catch(() => {}); }, [shared, data?.can_sign_in, data?.hub?.person.id]);
+  // FAITH's own face ID with this tablet's camera (face_camera: card): light up whoever it sees.
+  const camErr = useFaceScan(api, !!(shared && people?.face_scan && !data?.hub && !pick), (id) => setPeople((p) => (p && p.suggested !== id ? { ...p, suggested: id } : p)));
 
   const me = data?.hub?.person ?? data?.person ?? null;
   const last = [...c.lines].reverse().find((l) => !l.me && !l.confirm && !l.waiting);
@@ -490,6 +580,7 @@ function HubCard({ api, config }: { api: Api; config: CardConfig }) {
           {!!data?.pending_approvals && <span className="pill">{data.pending_approvals} waiting for approval</span>}
           {data?.hub && leaving.soon && <span className="pill" role="status">Signing out {data.hub.person.name} in {leaving.left}s</span>}
           {data?.hub && leaving.soon && <button className="primary" onClick={leaving.stay}>Stay</button>}
+          {data?.hub?.teach && (data.hub.teach.face || data.hub.teach.voice) && <button onClick={() => setTeaching(true)}>Teach FAITH me</button>}
           {data?.hub && <button onClick={() => signOut(api).then(load)}>Sign out {data.hub.person.name}</button>}
         </div>
       </div>
@@ -509,9 +600,11 @@ function HubCard({ api, config }: { api: Api; config: CardConfig }) {
       {shared && data?.pair_needed && <div className="faces"><PairForm api={api} /></div>}
       {shared && people && !data?.hub && (
         <div className="faces">
-          {people.people.map((p) => <button key={p.id} className={`face ${people.suggested === p.id ? "on" : ""}`} onClick={() => setPick(p)}><Avatar p={p} size={56} ring={people.suggested === p.id} />{p.name}</button>)}
+          {people.people.map((p) => <button key={p.id} className={`face ${people.suggested === p.id ? "on" : ""}`} aria-current={people.suggested === p.id ? "true" : undefined} onClick={() => setPick(p)}><Avatar p={p} size={56} ring={people.suggested === p.id} />{p.name}{people.suggested === p.id && <span className="pill">I see you</span>}</button>)}
+          {camErr && <div className="meta" role="status">{camErr}</div>}
         </div>
       )}
+      {teaching && data?.hub?.teach && <Teach api={api} teach={data.hub.teach} name={data.hub.person.name} onClose={() => setTeaching(false)} />}
       {pick && <div className="overlay"><PinPad api={api} people={people} pick={pick} onBack={() => setPick(null)} onDone={() => { setPick(null); load(); }} /></div>}
     </ha-card>
   );

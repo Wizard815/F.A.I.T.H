@@ -227,6 +227,28 @@ test("voice ID: enrolled voices are recognised on a shared screen; a parent's ch
   assert.equal(ha.states["light.kitchen"].state, "off");
 });
 
+test("an AI-sounding voice (voiceid's fake-voice check) counts as nobody, and FAITH won't learn it", async () => {
+  const wiz = A.registry["cfg"]().people[0];
+  for (let i = 0; i < 3; i++) await A.voices.enroll(wiz, Buffer.from("voice:wizard"), "audio/webm");
+  assert.equal(A.registry["cfg"]().voice_id!.fake_above, 0.2, "the default line");
+  await assert.rejects(A.voices.enroll(wiz, Buffer.from("voice:wizard ai:0.95"), "audio/webm"), /sounds like an AI voice/);
+  await A.voices.enroll(wiz, Buffer.from("voice:wizard ai:0.05"), "audio/webm");
+  // Under the line it's just Wizard; over it, nobody, even when the camera sees Wizard's face.
+  const clone = await A.voices.voiceprint(Buffer.from("voice:wizard ai:0.9"), "audio/webm");
+  assert.equal(clone.ai, 0.9);
+  assert.deepEqual(A.voices.decide(clone.embedding, "wizard", [], clone.ai), { fake: 0.9 });
+  assert.equal(A.voices.decide(clone.embedding, "wizard", [], 0.1).match?.how, "both");
+
+  model.stt.text = "turn on the kitchen light";
+  let k = 0;
+  script = () => (k++ % 2 === 0 ? { tool_calls: [{ name: "home_control", args: { entity_id: "light.kitchen", service: "turn_on" } }] } : { content: "Done." });
+  ha.states["light.kitchen"].state = "off";
+  const r = (await H("/api/ha/chat", { user_id: "ha-family", screen: "kitchen", audio: Buffer.from("voice:wizard ai:0.9").toString("base64") })).json();
+  assert.equal(r.speaker, null, "a clone of Wizard's voice isn't Wizard");
+  assert.equal(r.approvals.length, 1, "so the change waits for approval");
+  assert.equal(ha.states["light.kitchen"].state, "off");
+});
+
 // ---------------- the next-meal sensor ----------------
 test("next meal skips meals that are over for today", async () => {
   const { nextMeal } = await import("../src/dashboard.js");
@@ -349,6 +371,14 @@ test("voice satellites: FAITH's speech-to-text knows who spoke, and HA's convers
     assert.equal(ha.states["light.kitchen"].state, "off");
     assert.ok(A.approvals.pendingCount() > before, "an unknown voice's change waits for approval");
     assert.equal(A.approvals.list()[0].requested_by, "someone talking to Home Assistant", "newest first: the unknown voice's request");
+
+    // Wizard's voice, but it sounds AI-made (a clone through the satellite): nobody, so it waits.
+    const waiting = A.approvals.pendingCount();
+    await satellite(port, "voice:wizard ai:0.97");
+    const f = (await H("/api/ha/conversation", { text: "Turn on the kitchen light.", conversation_id: "sat4", satellite_id: "assist_satellite.kitchen_sat" })).json();
+    assert.equal(f.speaker, null, "an AI-sounding voice gets no speaker");
+    assert.equal(ha.states["light.kitchen"].state, "off");
+    assert.ok(A.approvals.pendingCount() > waiting);
   } finally { await stt.close(); }
 });
 

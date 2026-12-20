@@ -8,7 +8,8 @@ import type { Agent, AgentEvent } from "../harness/agent.js";
 import type { Approvals } from "../approvals.js";
 import type { Registry } from "../connectors/registry.js";
 import type { Rewards } from "../rewards.js";
-import type { Decision, Voices } from "../voice.js";
+import { VoiceError, type Decision, type Voices } from "../voice.js";
+import { hasFace, oneAt, peopleAt, type Faces } from "../faces.js";
 import { envValue, isKid } from "../config.js";
 import { dashboard } from "../dashboard.js";
 import { wallView } from "../wall.js";
@@ -21,7 +22,7 @@ import { outside } from "../fence.js";
 
 export type HaCtx = {
   cfg: () => Config; db: Db; env: NodeJS.ProcessEnv; auth: Auth; agent: Agent; approvals: Approvals; registry: Registry; rewards: Rewards;
-  voices: Voices; presence: Presence; apiCaller: (req: FastifyRequest) => Caller & { apiKind?: string }; notes: Notes;
+  voices: Voices; faces: Faces; presence: Presence; apiCaller: (req: FastifyRequest) => Caller & { apiKind?: string }; notes: Notes;
 };
 
 const SCREEN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
@@ -33,7 +34,7 @@ const SCREEN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
  *  HA user, else the household. HA never sees a person's private data unless
  *  that person is the one looking. */
 export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
-  const { cfg, auth, agent, approvals, rewards, voices, presence } = x;
+  const { cfg, auth, agent, approvals, rewards, voices, faces, presence } = x;
 
   type Who = { caller: Caller; user?: string; screen?: string; asked?: string; hub?: { person: Person; remaining: number }; shared: boolean };
   const who = (req: FastifyRequest): Who => {
@@ -54,7 +55,9 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
       if (h) return { caller: { scope: { kind: "person", person: h.person }, channel: "ha", deviceId: `ha:${screen}`, sessionHash: h.hash, label: `${h.person.id} on ${screen}` }, user, screen, asked, hub: { person: h.person, remaining: auth.remaining(h.row) }, shared: true };
     }
     if (mapped) return { caller: { scope: { kind: "person", person: mapped }, channel: "ha", deviceId: "ha", label: `${mapped.id} in HA` }, user, screen, asked, shared: false };
-    return { caller: { scope: { kind: "household" }, channel: "ha", deviceId: `ha:${screen || "default"}`, label: `household on ${screen || "HA"}` }, user, screen, asked, shared: true };
+    // A paired screen bound to a group (a couple's kitchen) shows that group's shared things.
+    const group = screen ? cfg().hub.devices.find((d) => d.id === screen)?.group : undefined;
+    return { caller: { scope: { kind: "household" }, channel: "ha", deviceId: `ha:${screen || "default"}`, ...(group ? { group } : {}), label: `household on ${screen || "HA"}${group ? ` (${group})` : ""}` }, user, screen, asked, shared: true };
   };
   // Who may sign in on a screen: hub.devices[].people, else everyone.
   const allowedOn = (screen?: string) => {
@@ -86,7 +89,9 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
     const apps = cfg().apps.filter((a) => (a.who === "anyone" || p) && (!a.roles || a.roles.includes(role)) && (!a.people || (p && a.people.includes(p.id)))).map(({ id, name, url, icon }) => ({ id, name, url, icon }));
     return {
       name: cfg().name, person: p ? pub(p) : null, household: !p, screen: w.screen ?? null,
-      hub: w.hub ? { person: pub(w.hub.person), remaining_seconds: w.hub.remaining } : null,
+      hub: w.hub ? { person: pub(w.hub.person), remaining_seconds: w.hub.remaining,
+        // Signed in on this screen: they may teach FAITH their own face (its camera) and voice.
+        teach: { face: faces.enabled() && cfg().hub.devices.find((d) => d.id === w.screen)?.face_camera === "card", voice: voices.enabled() } } : null,
       can_sign_in: !!w.screen && w.shared && !w.hub && allowedOn(w.screen).length > 0,
       pair_needed: !!w.asked && !w.screen && w.shared,
       can_approve: approvals.canApprove(c), pending_approvals: approvals.pendingCount(),
@@ -175,20 +180,23 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
       // On a shared screen, a known voice says who's talking, checked against the face its camera sees.
       if ((caller.scope.kind === "household" || w.hub) && voices.enabled()) {
         const dev = w.screen ? cfg().hub.devices.find((d) => d.id === w.screen) : undefined;
-        const d = await voices.identifyAt(audio, mime, dev?.face_entity ? presence.face(dev.id) : undefined).catch(() => ({}) as Decision);
+        const d = await voices.identifyAt(audio, mime, hasFace(dev) ? presence.face(dev!.id) : undefined, peopleAt(dev)).catch(() => ({}) as Decision);
         const m = d.match;
         if (caller.scope.kind === "household") {
           // Voice and face agree on a screen that allows it: that person's own view, for this question only.
           if (m?.how === "both" && dev?.voice_and_face) {
             speaker = m.person;
             caller = { scope: { kind: "person", person: m.person }, channel: "ha", deviceId: `ha:${w.screen}`, byVoiceAndFace: true, label: `${m.person.id} (voice and face) on ${w.screen}` };
-          } else if (m) { speaker = m.person; if (cfg().voice_id?.trust_for_changes !== false) caller = { ...caller, speaker: m.person, audience: "family", label: `${m.person.id} (voice${m.how === "voice" ? "" : " and face"}) on ${w.screen || "HA"}` }; }
+          } else if (d.fake !== undefined) { caller = { ...caller, label: `an AI-sounding voice on ${w.screen || "HA"}` }; }
+          else if (m) { speaker = m.person; if (cfg().voice_id?.trust_for_changes !== false) caller = { ...caller, speaker: m.person, audience: "family", label: `${m.person.id} (voice${m.how === "voice" ? "" : " and face"}) on ${w.screen || "HA"}` }; }
         }
         // Signed in as Sam, but that's Robin talking (or the camera and the voice disagree): the family's view, never Sam's things.
-        else if (w.hub && (d.conflict || (m && m.person.id !== w.hub.person.id))) {
-          speaker = d.conflict ? undefined : m!.person;
-          caller = { scope: { kind: "household" }, channel: "ha", deviceId: caller.deviceId, ...(speaker ? { speaker } : {}), audience: "family",
-            label: d.conflict ? `someone on ${w.screen} (voice and face disagree) while ${w.hub.person.id} is signed in` : `${speaker!.id} (voice) on ${w.screen} while ${w.hub.person.id} is signed in` };
+        // An AI-sounding voice there counts the same: it could be a clone of the person signed in.
+        else if (w.hub && (d.conflict || d.fake !== undefined || (m && m.person.id !== w.hub.person.id))) {
+          speaker = d.conflict || d.fake !== undefined ? undefined : m!.person;
+          caller = { scope: { kind: "household" }, channel: "ha", deviceId: caller.deviceId, ...(dev?.group ? { group: dev.group } : {}), ...(speaker ? { speaker } : {}), audience: "family",
+            label: d.fake !== undefined ? `an AI-sounding voice on ${w.screen} while ${w.hub.person.id} is signed in`
+              : d.conflict ? `someone on ${w.screen} (voice and face disagree) while ${w.hub.person.id} is signed in` : `${speaker!.id} (voice) on ${w.screen} while ${w.hub.person.id} is signed in` };
         }
       }
     }
@@ -288,7 +296,56 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
   app.post("/api/ha/hub/people", async (req) => {
     const w = shared(req);
     const dev = cfg().hub.devices.find((d) => d.id === w.screen);
-    return { people: allowedOn(w.screen).map((p) => ({ ...pub(p), pin: auth.methods(p.id).pin })), suggested: presence.face(w.screen!) ?? null, face_unlock: !!dev?.face_unlock };
+    // A screen bound to some of the family (people:, or its group's members) shows only their faces.
+    return { people: allowedOn(w.screen).map((p) => ({ ...pub(p), pin: auth.methods(p.id).pin })), suggested: presence.face(w.screen!) ?? null, face_unlock: !!dev?.face_unlock,
+      face_scan: dev?.face_camera === "card" && faces.enabled(), teach: { face: faces.enabled() && dev?.face_camera === "card", voice: voices.enabled() } };
+  });
+  // FAITH's own face ID with the tablet's front camera: the card sends a small frame every few seconds
+  // while nobody's signed in (hub.devices[].face_camera: card). The frame is matched and dropped, never kept.
+  const lastFrame = new Map<string, number>();
+  const picture = (v: unknown) => {
+    const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/s.exec(String(v || ""));
+    if (!m) throw new AuthError(400, "That picture didn't come through. Send a JPEG, PNG or WebP.");
+    const bytes = Buffer.from(m[2], "base64");
+    if (bytes.length > 3_000_000) throw new AuthError(413, "That picture is too big. The card sends small frames (640 px is plenty).");
+    return { bytes, mime: m[1] };
+  };
+  app.post("/api/ha/hub/face", { bodyLimit: 4_500_000 }, async (req) => {
+    const w = shared(req), b: any = req.body || {};
+    const dev = cfg().hub.devices.find((d) => d.id === w.screen);
+    if (dev?.face_camera !== "card" || !faces.enabled()) throw new AuthError(403, "Face ID with this tablet's camera isn't on. Set face_camera: card on this screen and face_id: in faith.yaml.");
+    const now = Date.now();
+    if (now - (lastFrame.get(dev.id) ?? 0) < 1500) throw new AuthError(429, "One picture at a time: wait a moment.");
+    lastFrame.set(dev.id, now);
+    const pic = picture(b.image);
+    let seen;
+    try { seen = await faces.identify(pic.bytes, pic.mime, peopleAt(dev)); }
+    catch (e) { if (e instanceof VoiceError) throw new AuthError(e.status, e.message); throw e; }
+    const p = oneAt(seen);
+    presence.saw(dev.id, p?.id ?? null);
+    return { suggested: p?.id ?? null, faces: seen.length };
+  });
+  // Teach FAITH your own face or voice, on the screen you're signed in to (light and room match there).
+  app.post("/api/ha/hub/teach", { bodyLimit: 8_000_000 }, async (req) => {
+    const w = who(req), b: any = req.body || {};
+    if (!w.hub) throw new AuthError(403, "Sign in on this screen first (your PIN): you can only teach FAITH your own face and voice.");
+    const p = w.hub.person, dev = cfg().hub.devices.find((d) => d.id === w.screen);
+    auth.touch(w.caller.sessionHash);
+    try {
+      if (b.kind === "face") {
+        if (!faces.enabled()) throw new AuthError(403, "Face ID isn't set up (face_id: in faith.yaml).");
+        if (dev?.face_camera !== "card") throw new AuthError(403, "This screen doesn't use its own camera for faces (face_camera: card).");
+        const pic = picture(b.image);
+        return { kind: "face", ...(await faces.enroll(p, pic.bytes, pic.mime)) };
+      }
+      if (b.kind === "voice") {
+        if (!voices.enabled()) throw new AuthError(403, "Voice ID isn't set up (voice_id: in faith.yaml).");
+        const audio = Buffer.from(String(b.audio || ""), "base64");
+        if (!audio.length) throw new AuthError(400, "No recording came through. Try again.");
+        return { kind: "voice", ...(await voices.enroll(p, audio, String(b.mime || "audio/webm").split(";")[0])) };
+      }
+    } catch (e) { if (e instanceof VoiceError) throw new AuthError(e.status, e.message); throw e; }
+    throw new AuthError(400, "Teach a face or a voice (kind: face or voice).");
   });
   // Pairing a tablet as a screen: the one-time code from `faith pair <screen>`. The card keeps the device token.
   const pairFails = new Map<string, number[]>();

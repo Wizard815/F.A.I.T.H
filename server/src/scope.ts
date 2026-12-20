@@ -24,6 +24,9 @@ export type Caller = {
   /** Known by voice and face together (a screen's voice_and_face), not signed in: their own view
    *  for this question, but nothing that waits for a Yes. */
   byVoiceAndFace?: boolean;
+  /** A screen bound to a group (hub.devices[].group), nobody signed in: the household view, but with
+   *  that group's shared tokens where a source has them (group_token_env), else the household's. */
+  group?: string;
   /** Group chats: who reads the answer. */
   audience?: "family" | "parents";
   /** A family project's background work (projects/): its coordinator's turn, or one of its threads.

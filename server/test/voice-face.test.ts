@@ -32,7 +32,7 @@ before(async () => {
   raw.model.base_url = model.url;
   const cfg = parseConfig(raw, {});
   A = await buildApp({ config: () => cfg, dataFile: ":memory:", env: { HA: "ha" } });
-  (A.voices as any).embed = async (b: Buffer) => PRINTS[b.toString()] ?? [0.5, 0.5, 0.5];
+  (A.voices as any).voiceprint = async (b: Buffer) => ({ embedding: PRINTS[b.toString()] ?? [0.5, 0.5, 0.5] });
   for (const p of A.registry["cfg"]().people) await A.voices.enroll(p, Buffer.from(p.id), "audio/webm");
   haTok = A.auth.addToken("ha", "homeassistant");
 });
@@ -149,6 +149,16 @@ test("satellites next to a screen: its camera checks the voice too", async () =>
 
 test("voice_and_face needs face_unlock on that screen", () => {
   const bad = cfgRaw(); bad.hub.devices[0].face_unlock = false;
-  assert.throws(() => parseConfig(bad, {}), (e: any) => e instanceof ConfigError && /voice_and_face needs face_entity and face_unlock/.test(e.message));
+  assert.throws(() => parseConfig(bad, {}), (e: any) => e instanceof ConfigError && /voice_and_face needs a face \(face_entity or face_camera\) and face_unlock/.test(e.message));
   assert.equal(parseConfig(cfgRaw(), {}).voice_id?.face_helps, 0.08);
+});
+
+test("voice_id.fake_above: 0.2 unless set, kept between 0.05 and 1 (1 turns the fake-voice check off)", () => {
+  const at = (v: unknown) => { const r = cfgRaw(); r.voice_id.fake_above = v; return parseConfig(r, {}).voice_id!.fake_above; };
+  assert.equal(parseConfig(cfgRaw(), {}).voice_id!.fake_above, 0.2);
+  assert.equal(at(0.35), 0.35); assert.equal(at(0), 0.05); assert.equal(at(5), 1);
+  const v = A.voices as any, cfg = v.cfg;
+  assert.equal(A.voices.fake(0.5), true); assert.equal(A.voices.fake(0.1), false); assert.equal(A.voices.fake(undefined), false, "a voiceid without the model never says fake");
+  v.cfg = () => ({ ...cfg(), voice_id: { ...cfg().voice_id, fake_above: 1 } });
+  try { assert.equal(A.voices.fake(0.99), false, "1: off"); } finally { v.cfg = cfg; }
 });

@@ -116,12 +116,12 @@ export class WyomingStt {
   async hear(audio: Buffer, from?: string) {
     const [text, print] = await Promise.all([
       transcribe(this.d.cfg(), this.d.env, audio, "audio/wav").catch((e) => { this.d.log.warn({ err: e.message }, "wyoming: speech-to-text failed"); return ""; }),
-      this.d.voices.enabled() ? this.d.voices.embed(audio, "audio/wav").catch(() => undefined) : Promise.resolve(undefined),
+      this.d.voices.enabled() ? this.d.voices.voiceprint(audio, "audio/wav").catch(() => undefined) : Promise.resolve(undefined),
     ]);
     // Keep the voiceprint, not a name: the camera next to the satellite may still have a say (voice.ts decide).
-    if (text && print) this.d.voices.remember(text, print);
-    const who = print ? this.d.voices.match(print) : undefined;
-    this.d.log.info({ from, speaker: who?.person.id ?? null, score: who ? Math.round(who.score * 100) / 100 : null }, "wyoming: heard");
+    if (text && print) this.d.voices.remember(text, print.embedding, print.ai);
+    const fake = this.d.voices.fake(print?.ai), who = print && !fake ? this.d.voices.match(print.embedding) : undefined;
+    this.d.log.info({ from, speaker: who?.person.id ?? null, score: who ? Math.round(who.score * 100) / 100 : null, ...(print?.ai !== undefined ? { ai: print.ai } : {}) }, fake ? "wyoming: heard an AI-sounding voice" : "wyoming: heard");
     return text;
   }
 

@@ -1,0 +1,29 @@
+# Only for building the fake-voice model (convert_fakevoice.py), in a throwaway
+# Docker stage; the running image doesn't have these. Install with --no-deps,
+# together with requirements.txt. Every version is at least two weeks old.
+annotated-doc==0.0.7
+annotated-types==0.8.0
+anyio==4.16.0
+click==8.5.1
+h11==0.16.0
+hf-xet==1.8.0
+httpcore==1.0.9
+httpx==0.29.0
+huggingface_hub==1.33.0
+markdown-it-py==4.3.0
+mdurl==0.1.2
+ml_dtypes==0.7.0
+onnx==1.19.1
+pydantic==2.14.4
+pydantic_core==2.50.5
+Pygments==2.21.0
+PyYAML==6.0.4
+regex==2026.12.2
+rich==15.0.0
+safetensors==0.7.0
+shellingham==1.5.4
+tokenizers==0.22.2
+tqdm==4.70.1
+transformers==5.3.0
+typer==0.29.3
+typing-inspection==0.4.5

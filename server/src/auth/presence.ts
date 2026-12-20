@@ -1,7 +1,9 @@
 import type { Config, Person } from "../config.js";
 
 export type HaStateReader = (entityId: string) => Promise<{ state: string; attributes?: Record<string, any> } | null>;
-type DevState = { present: boolean | null; since: number; face: string | null; faceAt: number };
+type DevState = { present: boolean | null; since: number; face: string | null; faceAt: number; scanAt?: number };
+/** FAITH's own face ID for a camera.* entity: who it sees now (a person id), null for nobody it knows. */
+export type CameraScan = (deviceId: string, camera: string) => Promise<string | null>;
 
 const PRESENT = new Set(["on", "home", "detected", "occupied", "true", "present"]);
 const ABSENT = new Set(["off", "not_home", "clear", "away", "false", "absent", "0"]);
@@ -13,6 +15,8 @@ export class Presence {
   private states = new Map<string, DevState>();
   private timer?: NodeJS.Timeout;
   constructor(private cfg: () => Config, private read: HaStateReader | undefined, private now: () => number = Date.now) {}
+  /** Set by the app when face_id is on: snapshots of a screen's face_camera, matched by FAITH. */
+  scan?: CameraScan;
 
   state(deviceId: string): DevState | undefined { return this.states.get(deviceId); }
 
@@ -50,15 +54,40 @@ export class Presence {
     return this.cfg().people.find((p) => p.id === name || p.name.toLowerCase() === name || p.face_names?.some((f) => f.toLowerCase() === name))?.id;
   }
 
+  /** FAITH's own face ID saw this (a person id), or nobody it knows (null: an earlier sighting stops counting). */
+  saw(deviceId: string, personId: string | null) {
+    const prev = this.states.get(deviceId) ?? { present: null, since: this.now(), face: null, faceAt: 0 };
+    this.states.set(deviceId, { ...prev, face: personId, faceAt: personId ? this.now() : 0 });
+  }
+
+  /** Snapshots of each face_camera while someone's there (or all the time when the screen has no presence sensor). */
+  async scanCameras() {
+    if (!this.scan || !this.cfg().face_id) return;
+    const every = (this.cfg().face_id!.every_s) * 1000;
+    for (const d of this.cfg().hub.devices) {
+      if (!d.face_camera?.startsWith("camera.")) continue;
+      const st = this.states.get(d.id);
+      if (d.presence_entity && st?.present !== true) continue;
+      if (st?.scanAt && this.now() - st.scanAt < every) continue;
+      this.states.set(d.id, { ...(st ?? { present: null, since: this.now(), face: null, faceAt: 0 }), scanAt: this.now() });
+      try { this.saw(d.id, await this.scan(d.id, d.face_camera)); } catch { /* camera away: keep the last */ }
+    }
+  }
+
   async poll() {
+    await this.pollSensors();
+    await this.scanCameras();
+  }
+  private async pollSensors() {
     if (!this.read) return;
+    const read = this.read;
     for (const d of this.cfg().hub.devices) {
       const prev = this.states.get(d.id) ?? { present: null, since: this.now(), face: null, faceAt: 0 };
       const next = { ...prev };
       if (d.presence_entity) {
         let present: boolean | null = null;
         try {
-          const s = await this.read(d.presence_entity);
+          const s = await read(d.presence_entity);
           const v = String(s?.state ?? "").toLowerCase();
           present = PRESENT.has(v) || (Number(v) > 0) ? true : ABSENT.has(v) ? false : null;
         } catch { present = null; }
@@ -66,7 +95,7 @@ export class Presence {
       }
       if (d.face_entity) {
         try {
-          const s = await this.read(d.face_entity);
+          const s = await read(d.face_entity);
           const v = String(s?.state ?? "");
           if (v && !["unknown", "unavailable", "none", ""].includes(v.toLowerCase()) && v !== prev.face) { next.face = v; next.faceAt = this.now(); }
           else if (v && v === prev.face && s?.attributes?.last_seen) next.faceAt = Date.parse(s.attributes.last_seen) || prev.faceAt;
@@ -84,7 +113,7 @@ export class Presence {
 
   private peopleTimer?: NodeJS.Timeout;
   start(everyMs = 4000) {
-    if (this.read && this.cfg().hub.devices.some((d) => d.presence_entity || d.face_entity)) this.timer = setInterval(() => { this.poll().catch(() => {}); }, everyMs).unref();
+    if (this.read && this.cfg().hub.devices.some((d) => d.presence_entity || d.face_entity || d.face_camera?.startsWith("camera."))) this.timer = setInterval(() => { this.poll().catch(() => {}); }, everyMs).unref();
     if (this.read) { this.pollPeople().catch(() => {}); this.peopleTimer = setInterval(() => { this.pollPeople().catch(() => {}); }, 60_000).unref(); }
   }
   stop() { if (this.timer) clearInterval(this.timer); if (this.peopleTimer) clearInterval(this.peopleTimer); }
