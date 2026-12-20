@@ -1,3 +1,4 @@
+import { isLiveContext, redactLive } from "./livecontext.js";
 import { anyGlob, envValue, isKid, KID_NEVER_DOMAINS, personEnv, type Config, type HomeAssistantConnector as HaCfg, type WallCalendar } from "../config.js";
 import { policyOf, type Caller } from "../scope.js";
 import { call, ToolError, type Connector, type Tool } from "./types.js";
@@ -207,7 +208,8 @@ export class HomeAssistant implements Connector {
             if (no.length) return { error: `You can't control ${no.map((e) => this.names.get(e) || e).join(", ")} from here.` };
           }
           const r = await this.assist(caller, { action: "call", tool: t.name, args: a ?? {} });
-          return r?.result ?? r;
+          const out = r?.result ?? r;
+          return isLiveContext(t.name) ? redactLive(out) : out;
         },
       };
     });

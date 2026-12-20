@@ -38,6 +38,9 @@ export function systemPrompt(cfg: Config, caller: Caller, sources: string, opts:
     `Now: ${timeLine(opts.now)}.`,
     `Where: ${CHANNEL[caller.channel]}.`,
     whoLine,
+    // A screen bound to a group (Kiosk 1 = Household): "the grocery list" is that group's.
+    ...(caller.group && !caller.guest && !caller.audience && s.kind === "household"
+      ? [`This screen belongs to ${cfg.groups.find((g) => g.id === caller.group)?.name ?? caller.group}. "The grocery list", "the to-do list" and "the calendar" mean ${cfg.groups.find((g) => g.id === caller.group)?.name ?? caller.group}'s own, unless they name another one.`] : []),
     ...(caller.guest ? [] : [`The family: ${family || "not set up yet"}.`]),   // a guest screen isn't told the roster
     ...(opts.home ? [opts.home] : []),
     "",

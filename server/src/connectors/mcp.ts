@@ -1,3 +1,4 @@
+import { isLiveContext, redactLive } from "./livecontext.js";
 import { envValue, glob, isKid, personEnv, type McpConnector as McpCfg } from "../config.js";
 import { sha256 } from "../secrets.js";
 import type { Caller } from "../scope.js";
@@ -56,7 +57,7 @@ export class McpClient implements ToolClient {
 
 const NO_TOKEN = "\u0000no-token";
 
-const READ_NAME = /(^|_)(get|list|lists|search|read|query|find|who|whoami|who_is|context|context_for|notes|lookup|status|summary|health|ping|day|filter_syntax|items|events|tasks|todos|chores|agenda|calendar|calendars|groceries|members|milestones)(_|$)/;
+const READ_NAME = /(^|_)(get|list|lists|search|read|query|find|who|whoami|who_is|context|context_for|notes|lookup|status|summary|health|ping|day|filter_syntax|items|events|tasks|todos|chores|agenda|calendar|calendars|groceries|members|milestones|fleet|machine|machines|problems|history|activity)(_|$)/;
 
 /** Home Assistant reads by name (its MCP server and Assist API), with or without `<api>__` in front. */
 const HA_READS = /^(?:[a-z0-9_]+__)?(GetLiveContext|GetDateTime|todo_{1,2}get_items|calendar_{1,2}get_events|HassGet[A-Za-z]*|HassClimateGetTemperature|HassShoppingListLastItems|HassTimerStatus)$/;
@@ -218,7 +219,8 @@ export class McpConnector implements Connector {
           if (teller && this.cfg.teller_tools?.some((p) => glob(p, t.name)) && String(args.person ?? "").toLowerCase() !== "household") args.person = teller;
           const r = await c.call(t.name, args);
           if (r.isError) return { error: r.text || "the tool failed" };
-          return r.structured ?? r.text;
+          // HA's own MCP server: where someone is stays in HA.
+          return isLiveContext(t.name) ? redactLive(r.structured ?? r.text) : r.structured ?? r.text;
         },
       }));
   }

@@ -59,6 +59,9 @@ def _context(hass: HomeAssistant, request: web.Request, body: dict[str, Any]) ->
     )
 
 
+_WHERE_NAME = re.compile(r"(geocoded|location|address|latitude|longitude|gps|\bzone\b)", re.I)
+
+
 def _redact_live(text: str) -> str:
     """GetLiveContext lists every exposed entity with its state: people and trackers become home/away."""
     head, _, rest = text.partition("\n")
@@ -69,6 +72,9 @@ def _redact_live(text: str) -> str:
     out = []
     for e in entities:
         domain = e.get("domain")
+        names = " ".join(str(n) for n in (e.get("names") if isinstance(e.get("names"), list) else [e.get("names") or ""]))
+        if domain == "sensor" and _WHERE_NAME.search(names):
+            continue  # a phone's geocoded location, address or GPS sensor
         if domain in ("person", "device_tracker"):
             e["state"] = "home" if e.get("state") == "home" else "away"
             e.pop("attributes", None)
@@ -205,8 +211,13 @@ class FaithAssistView(HomeAssistantView):
                 return self.json({"targets": _targets(hass, tool, args, llm_context.device_id)})
             if action == "call":
                 result = await api.async_call_tool(llm.ToolInput(tool_name=tool.name, tool_args=args))
-                if _inner(tool).name == "GetLiveContext" and isinstance(result, dict) and isinstance(result.get("result"), str):
-                    result = {**result, "result": _redact_live(result["result"])}
+                if _inner(tool).name == "GetLiveContext" and isinstance(result, dict):
+                    # HA 2026.12 answers {"data": {"result": ...}}; older HA {"result": ...}.
+                    if isinstance(result.get("result"), str):
+                        result = {**result, "result": _redact_live(result["result"])}
+                    data = result.get("data")
+                    if isinstance(data, dict) and isinstance(data.get("result"), str):
+                        result = {**result, "data": {**data, "result": _redact_live(data["result"])}}
                 return self.json({"result": result})
             return self.json({"error": f"Unknown action {action}."}, HTTPStatus.BAD_REQUEST)
         except (HomeAssistantError, vol.Invalid) as err:
