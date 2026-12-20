@@ -69,6 +69,19 @@ test("the inbox: what FAITH sends a person waits for their apps, and a long poll
   assert.equal((await A.app.inject({ url: "/api/inbox" })).statusCode, 401);
 });
 
+test("a message to someone with an app signed in counts as reaching them; without one it doesn't", async () => {
+  assert.deepEqual(await A.notifier.send("sam", "Dinner's ready."), ["app:sam"], "Sam's phone reads the inbox");
+  assert.deepEqual(await A.notifier.send("robin", "Bath time."), [], "Robin has no app, chat or phone: not reached");
+  // Home Assistant's notify through FAITH: no error for a person whose phone has the app.
+  const haTok = A.auth.addToken("ha", "test-ha");
+  const ok = await A.app.inject({ method: "POST", url: "/api/ha/send", headers: as(haTok), payload: { to: "sam", message: "Front door: the courier." } });
+  assert.equal(ok.statusCode, 200);
+  assert.deepEqual(ok.json().sent_to, ["app:sam"]);
+  const no = await A.app.inject({ method: "POST", url: "/api/ha/send", headers: as(haTok), payload: { to: "robin", message: "Bath time." } });
+  assert.equal(no.statusCode, 400);
+  assert.match(no.json().error, /Couldn't reach Robin|Couldn't reach robin/);
+});
+
 test("a voice layout asks for a spoken answer: a few plain sentences", async () => {
   let seen: any;
   script = (req) => { seen = req; return { content: "Tacos tonight." }; };

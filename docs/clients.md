@@ -79,6 +79,7 @@ What FAITH sends a person also waits in their inbox, for their apps. Examples:
 - `kind` is `message` or `approval` (then `ref` is the approval id, for section 4).
 - `wait` (up to 30 s) holds the request open until something arrives: a long poll. Call it again with the `last` it gave you.
 - Items are kept for 30 days.
+- A message to one person counts as delivered when they have an app signed in (`sent_to` has `app:<id>`). Without an app, chat or phone, FAITH says it couldn't reach them (Home Assistant's notify gets an error).
 - **No cloud push.** FAITH doesn't use Google's or Apple's push services (local only). Each app fetches its own:
   - **Android:** a long poll while open, and every 15 minutes in the background. It then shows a normal notification.
   - **Desktop:** a long poll from the tray.

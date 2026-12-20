@@ -37,12 +37,28 @@ Pick one in Settings (the ⋮ menu → Voice focus / Voice panel / Voice dashboa
 
 ## Get the APK
 
-GitHub builds it for you. In the repository, open **Actions → android**, pick the newest green run, and download **faith-android-apk** at the bottom (a zip with `faith-<version>-<commit>.apk`). Open it on the phone and allow installing from that app once.
+Every change to `android/` on main makes a release with **FAITH-android.apk**, signed with FAITH's one permanent key, so each new one installs over the last and you stay signed in.
 
-- It runs on every push that changes `android/`, or from **Run workflow** on that page.
-- A tag like `android-v0.2.0` also makes a GitHub release with the APK attached, easier to find from a phone: **Releases** on the repository's front page.
-- **Installing over an older APK** needs the same signing key. Each run signs with a new debug key unless you give it one: make it once (`keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -validity 10000 -dname "CN=Android Debug"`), then add `base64 -w0 debug.keystore` as the repository secret `ANDROID_DEBUG_KEYSTORE`. Without it, uninstall the old app first (you sign in again).
+**With Obtainium (updates by themselves):**
+
+1. In Obtainium, tap **Add App** and paste `https://github.com/Wizard815/F.A.I.T.H`.
+2. Set **Filter release titles by regular expression** to `^FAITH for Android` (the repository also has desktop releases).
+3. Tap **Add**, then **Install**. Obtainium tells you when a newer `android-v0.2.<n>` is out.
+
+**By hand:** open **Releases** on the repository's front page and download FAITH-android.apk from the newest *FAITH for Android* release, or use the fixed link `https://github.com/Wizard815/F.A.I.T.H/releases/download/apps-latest/FAITH-android.apk`. Open it on the phone and allow installing from that app once.
+
+- Pull requests and other branches build the APK too: **Actions → android**, the run's **faith-android-apk**. Those are for testing; they don't make a release.
 - The run also checks the screen snapshots. If a screen changed on purpose, run `./gradlew recordPaparazziDebug` and commit the images; the run's **paparazzi-diffs** shows what changed.
+
+### Signing key
+
+One key signs every release, forever. Android refuses an update signed with a different key: you'd have to uninstall, install again and sign in again on every phone.
+
+- It lives in the repository secrets `FAITH_KEYSTORE_B64` (the `.jks` file, base64) and `FAITH_KEYSTORE_PASSWORD`. The alias is `faith` (override with `FAITH_KEY_ALIAS`). Keep a backup of the `.jks` and its password somewhere safe.
+- Without those secrets the run still builds an APK, signed with a throwaway key, and makes **no** release, so no phone gets an APK it can't update.
+- Never make a new key. If the key is lost, every phone has to uninstall and install again.
+- Added the secrets after the last change to `android/`? Open **Actions → android → Run workflow** on main to make the first release.
+- The version number is the workflow's run number. Don't rename or delete `.github/workflows/android.yml`: the count would start again at 1, and phones refuse an older version.
 
 ## Build it
 
@@ -56,7 +72,7 @@ echo "sdk.dir=$HOME/Android/Sdk" > local.properties
 
 The APK is `android/app/build/outputs/apk/debug/app-debug.apk`. Copy it to the phone and open it (allow installing from that app once).
 
-- For a release build, make your own signing key (`keytool -genkey -v -keystore faith.jks -alias faith -keyalg RSA -keysize 4096 -validity 10000`) and sign it with `apksigner`. Keep the key out of git.
+- A release build (`./gradlew assembleRelease`) is signed with the debug key unless you set `FAITH_KEYSTORE` (path to the `.jks`) and `FAITH_KEYSTORE_PASSWORD`. Keep the key out of git.
 - **See the screens without a phone:** `./gradlew recordPaparazziDebug` draws the emblem, Voice focus (light and dark, and with a project waiting), Voice panel, and the Projects list and a thread into `app/src/test/snapshots/images/`.
 - **Check it against your FAITH** without a phone: `FAITH_URL=http://<faith>:8097 FAITH_PERSON=sam FAITH_PASSWORD=… ./gradlew testDebugUnitTest --tests '*LiveContractTest*'`. It signs in, asks, says No to a held lock, and signs out. Add `FAITH_HA_TOKEN` (the HA integration's FAITH token) to test the inbox, `FAITH_AUDIO=talk.m4a` to test speech-to-text, and `FAITH_TTS=1` to test reading aloud.
 

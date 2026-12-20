@@ -18,7 +18,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.13" }
-      - run: pip install pytest-homeassistant-custom-component hassil home-assistant-intents home-assistant-frontend
+      # Exact versions: pytest-homeassistant-custom-component pins Home Assistant, and these must match
+      # what that HA asks for (its conversation and frontend manifests). An unpinned hassil broke this job.
+      - run: pip install pytest-homeassistant-custom-component==0.13.316 hassil==3.5.0 home-assistant-intents==2026.1.28 home-assistant-frontend==20260128.6
       - run: cd ha && python -m pytest -q
   wakeword:
     runs-on: ubuntu-latest
