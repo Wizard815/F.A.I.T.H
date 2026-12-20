@@ -65,6 +65,8 @@ jobs:
     needs: apk
     if: github.ref == 'refs/heads/main' && needs.apk.outputs.signed == 'yes'
     runs-on: ubuntu-latest
+    # one release at a time, in order: two quick merges must not race on apps-latest
+    concurrency: { group: android-release, cancel-in-progress: false }
     permissions:
       contents: write
     steps:
@@ -79,8 +81,13 @@ jobs:
           V: ${{ needs.apk.outputs.version }}
         run: |
           notes="Install FAITH-android.apk on the phone (allow installs from your browser or Obtainium once). Built from ${GITHUB_SHA::7}. See docs/android.md."
-          gh release create "android-v$V" out/FAITH-android.apk --target "$GITHUB_SHA" --latest \
-            --title "FAITH for Android $V" --notes "$notes"
+          # a re-run of the same build keeps its version: replace the APK instead of failing
+          if gh release view "android-v$V" >/dev/null 2>&1; then
+            gh release upload "android-v$V" out/FAITH-android.apk --clobber
+          else
+            gh release create "android-v$V" out/FAITH-android.apk --target "$GITHUB_SHA" --latest \
+              --title "FAITH for Android $V" --notes "$notes"
+          fi
           gh release delete apps-latest --yes --cleanup-tag >/dev/null 2>&1 || true
           gh release create apps-latest out/FAITH-android.apk --prerelease --latest=false --target "$GITHUB_SHA" \
             --title "FAITH app (latest from main, $V)" --notes "$notes"
