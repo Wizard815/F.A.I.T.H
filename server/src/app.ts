@@ -96,11 +96,19 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
   // Audio for speech-to-text arrives as raw bytes.
   app.addContentTypeParser(/^audio\/|^image\/(jpeg|png|webp)|^application\/octet-stream/, { parseAs: "buffer", bodyLimit: 15_000_000 }, (_req, body, done) => done(null, body));
 
-  const secure = () => cfg().public_url.startsWith("https://");
+  // Secure cookies only where the browser is really on https: the request came over https (or the
+  // proxy says so), or it is for the https public address. On the LAN's plain http address a secure
+  // cookie is dropped by the browser and the sign-in loops.
+  const secure = (req: FastifyRequest) => {
+    if (req.protocol === "https") return true;
+    const pub = cfg().public_url;
+    if (!pub.startsWith("https://")) return false;
+    try { return new URL(pub).host.toLowerCase() === String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim().toLowerCase(); } catch { return false; }
+  };
   // Inside Home Assistant's sidebar FAITH is a frame; on another site that needs SameSite=None (https only).
-  const sameSite = () => (cfg().embed.cookie_samesite === "none" && secure() ? "none" : cfg().embed.cookie_samesite === "lax" ? "lax" : "strict");
+  const sameSite = (req: FastifyRequest) => (cfg().embed.cookie_samesite === "none" && secure(req) ? "none" : cfg().embed.cookie_samesite === "lax" ? "lax" : "strict");
   const setCookie = (reply: FastifyReply, name: string, value: string, days: number) =>
-    reply.setCookie(name, value, { path: "/", httpOnly: true, sameSite: sameSite(), secure: secure(), maxAge: days * 86400 });
+    reply.setCookie(name, value, { path: "/", httpOnly: true, sameSite: sameSite(reply.request), secure: secure(reply.request), maxAge: days * 86400 });
   app.addHook("onSend", async (_req, reply) => {
     const from = cfg().embed.allow_from;
     reply.header("Content-Security-Policy", `frame-ancestors 'self'${from.length ? " " + from.join(" ") : ""}`);

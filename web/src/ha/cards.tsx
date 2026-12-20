@@ -208,16 +208,30 @@ function PinPad({ api, people, pick, onBack, onDone }: { api: Api; people: Peopl
   );
 }
 
-/** Pairing this tablet as a screen: the code from `faith pair <screen>` on the server. */
+/** Pairing this tablet as a screen: the six-digit code from `faith pair <screen>` on the server.
+ *  Kept calm and simple: one title, one line, six boxes; it pairs as soon as six digits are in. */
 function PairForm({ api }: { api: Api }) {
-  const [code, setCode] = useState(""), [msg, setMsg] = useState("");
+  const [code, setCode] = useState(""), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false);
+  const submit = (c: string) => {
+    if (c.length !== 6 || busy) return;
+    setBusy(true); setMsg("");
+    api.call("/api/ha/hub/pair", { code: c })
+      .then((r: any) => setDeviceToken(api.screen!, r.device_token))
+      .catch((err) => { setMsg(err.message); setCode(""); })
+      .finally(() => setBusy(false));
+  };
+  const onChange = (v: string) => { const c = v.replace(/\D/g, "").slice(0, 6); setCode(c); if (c.length === 6) submit(c); };
   return (
-    <form className="pin" onSubmit={(e) => { e.preventDefault(); api.call("/api/ha/hub/pair", { code }).then((r: any) => setDeviceToken(api.screen!, r.device_token)).catch((err) => setMsg(err.message)); }}>
+    <form className="pair" onSubmit={(e) => { e.preventDefault(); submit(code); }}>
+      <div className="pair-icon" aria-hidden="true"><Emblem size={64} tone={api.dark ? "dark" : "light"} still /></div>
       <h2>Pair this screen</h2>
-      <div className="meta" style={{ textAlign: "center" }}>Before people can sign in here, pair this tablet as <b>{api.screen}</b>. On the server run <code>faith pair {api.screen}</code>, then type the code.</div>
-      <input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" aria-label="Pairing code" placeholder="Pairing code" style={{ maxWidth: 220, textAlign: "center" }} />
-      <button className="primary" type="submit" disabled={!code.trim()}>Pair</button>
-      <div className="err" role="alert">{msg}</div>
+      <p className="pair-sub">Enter the 6-digit code for <b>{api.screen}</b>.</p>
+      <label className="pair-boxes">
+        {Array.from({ length: 6 }, (_, i) => <span key={i} className={i < code.length ? "on" : i === code.length ? "next" : ""}>{code[i] ?? ""}</span>)}
+        <input value={code} onChange={(e) => onChange(e.target.value)} inputMode="numeric" pattern="[0-9]*" autoComplete="one-time-code" aria-label="Pairing code" disabled={busy} />
+      </label>
+      <button className="primary pair-go" type="submit" disabled={code.length !== 6 || busy}>{busy ? "Pairing…" : "Pair"}</button>
+      {msg ? <div className="pair-err" role="alert">{msg}</div> : <p className="pair-hint">Ask whoever runs the server for a code. It works once, for 10 minutes.</p>}
     </form>
   );
 }
@@ -571,7 +585,7 @@ function HubCard({ api, config }: { api: Api; config: CardConfig }) {
       </div>
       {err && <div className="err" role="alert">{plain(err)}</div>}
       <div className="hub-mid">
-        <div className="hello">{greeting(now)}, <em>{me ? me.name : "everyone"}</em>.</div>
+        <div className="hello">{greeting(now)}, <em>{me ? me.name : "Everyone"}</em>.</div>
         {(next || !!data?.home?.length) && <div className="meta">{[next ? `Next: ${niceTime(next.time)} ${next.title}` : "", data?.home?.length ? `Home now: ${data.home.map((p) => p.name).join(", ")}` : ""].filter(Boolean).join(" · ")}</div>}
         <button className="orb" onClick={c.mic} disabled={c.busy} aria-label={c.rec ? "Stop and send" : "Talk to FAITH"}>
           <Emblem size={size} tone={api.dark ? "dark" : "light"} state={c.state} level={c.level} />
@@ -629,6 +643,25 @@ function RewardsCard({ api, config }: { api: Api; config: CardConfig }) {
   );
 }
 
+
+/** A small "talk to the house" button: FAITH's moving emblem and a short line under it.
+ *  Tapping opens Home Assistant's own voice assistant (config.pipeline_id picks which one). */
+const TALK_LINES = ["Ask me anything about home.", "What's for dinner? Just ask.", "Need something added to the list?", "Ask what's coming up this week.", "I can check if Plex is up.", "Tap and talk. I'm listening.", "Ask about the weather today."];
+function TalkCard({ api, config }: { api: Api; config: CardConfig }) {
+  const quote = (config as any).quote ?? TALK_LINES[Math.floor(Date.now() / 86_400_000) % TALK_LINES.length];
+  const ref = useRef<HTMLDivElement>(null);
+  const tap = () => ref.current?.dispatchEvent(new CustomEvent("hass-action", { bubbles: true, composed: true,
+    detail: { config: { tap_action: { action: "assist", pipeline_id: (config as any).pipeline_id, start_listening: true } }, action: "tap" } }));
+  return (
+    <ha-card>
+      <div ref={ref} className="talk" role="button" tabIndex={0} aria-label="Talk to the house" onClick={tap} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") tap(); }}>
+        <Emblem size={(config as any).size ?? 72} tone={api.dark ? "dark" : "light"} state="idle" />
+        <div className="talk-quote">{quote}</div>
+      </div>
+    </ha-card>
+  );
+}
+
 // ------------------------------------------------------------------ registering the elements
 function define(tag: string, name: string, description: string, Comp: (p: { api: Api; config: CardConfig }) => JSX.Element, size: number) {
   if (customElements.get(tag)) return;
@@ -667,6 +700,7 @@ function register() {
   define("faith-chat-card", "FAITH: chat", "Talk or type to FAITH.", ChatCard, 6);
   define("faith-hub-card", "FAITH: hub", "The wall screen: FAITH in the middle (tap to talk, answers out loud), the time, and who's here.", HubCard, 9);
   define("faith-wall-card", "FAITH: family calendar", "The family wall calendar: the week or month coloured by person, dinner, chores, points and countdowns. Add an event by typing or talking.", WallCard, 12);
+  define("faith-talk-card", "FAITH: talk", "FAITH's moving emblem and a short line; tap to talk to the house.", TalkCard, 2);
   define("faith-rewards-card", "FAITH: points & rewards", "Children's points, jobs to claim and rewards; parents give points.", RewardsCard, 4);
   for (const ms of [0, 500, 2000, 6000]) setTimeout(rebuildMissing, ms);
 }

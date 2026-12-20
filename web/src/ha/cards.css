@@ -261,3 +261,25 @@ button.big { font-size: 1.2rem; padding: 14px 28px; display: inline-flex; align-
 @keyframes faith-fade { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .ring circle, .zone-ring circle { transition: none; } .photo-screen img { animation: none; } .stickies li { transform: none; } }
 .zone-sheet .who-filter { margin-left: 0; justify-content: flex-start; flex-wrap: wrap; }
+
+/* Pair this screen (2026-12-20): a quiet, centred sheet. */
+.pair { display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: 420px; margin: 24px auto; padding: 32px 28px; text-align: center;
+  border-radius: 22px; background: var(--fc-bg2, rgba(127,127,127,.08)); }
+.pair h2 { margin: 0; font-size: 1.6rem; font-weight: 600; letter-spacing: -.01em; }
+.pair-icon { width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; font-size: 1.8rem; background: var(--fc-accent); color: var(--faith-accent-text, #fffaf0); }
+.pair-sub { margin: 0; color: var(--fc-muted); font-size: 1rem; }
+.pair-boxes { position: relative; display: flex; gap: 10px; margin: 6px 0; cursor: text; }
+.pair-boxes span { width: 44px; height: 56px; border-radius: 12px; display: grid; place-items: center; font-size: 1.6rem; font-weight: 600;
+  background: var(--card-background-color, rgba(255,255,255,.06)); border: 1.5px solid var(--fc-line); transition: border-color .15s; }
+.pair-boxes span.on { border-color: var(--fc-text); }
+.pair-boxes span.next { border-color: var(--fc-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--fc-accent) 25%, transparent); }
+.pair-boxes input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; font-size: 16px; }
+.pair-go { width: 100%; max-width: 300px; height: 48px; border-radius: 999px; font-size: 1.05rem; font-weight: 600; }
+.pair-hint { margin: 0; color: var(--fc-muted); font-size: .85rem; }
+.pair-err { color: var(--error-color, #b84838); font-size: .9rem; }
+
+/* faith-talk-card (2026-12-20): the emblem and a small quote, nothing else. */
+.talk { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 8px 12px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.talk:active { transform: scale(.97); }
+.talk-quote { font-size: .82rem; color: var(--fc-muted); font-style: italic; text-align: center; line-height: 1.3; }
+.pair-icon { background: none !important; width: auto !important; height: auto !important; }
