@@ -193,14 +193,18 @@ export type RolePolicy = {
 
 export type HubDevice = {
   id: string; name: string;
+  /** The HA account that is this tablet (a kiosk user). Signed in as it, the tablet counts as this
+   *  screen without typing a pairing code. Only that one HA account counts, and only through HA's token. */
+  ha_user_id?: string;
+  /** Who may sign in on this screen (person ids), and whose faces and voices it matches. Unset: everyone in
+   *  people (or the group's members, with group:). []: nobody signs in (a family-only tablet). */
+  people?: string[];
   presence_entity?: string;  // e.g. binary_sensor.kitchen_person_occupancy (camera or mmWave)
   face_entity?: string;      // e.g. sensor.kitchen_last_face (Frigate face recognition / Double Take)
   /** FAITH's own face ID (face_id:): "card" = the FAITH card on this tablet sends front-camera frames;
    *  a camera.* entity = FAITH takes HA snapshots of it (Fully Kiosk's camera, an IP camera, a phone). */
   face_camera?: string;
   face_unlock: boolean;      // a recognized face signs in without PIN (off: it only suggests the tile)
-  /** The people this screen knows (face, voice, its tiles). Empty: everyone, or the group's members. */
-  people: string[];
   /** A group (groups:) this screen belongs to: its shared view uses the group's tokens (group_token_env). */
   group?: string;
   /** Voice satellites next to this screen (HA device ids or assist_satellite.* entities): its camera's face checks their voices too. */
@@ -545,12 +549,12 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
     const group = d.group ? str(d.group).trim() : undefined;
     const g = group ? groups.find((x) => x.id === group) : undefined;
     if (group && !g) throw new ConfigError(`hub.devices.${id}.group: no group "${group}". Use an id from groups:.`);
-    const own = list(d.people);
-    const stranger = own.find((x) => !people.some((p) => p.id === x));
+    const own = Array.isArray(d.people) ? list(d.people) : undefined;
+    const stranger = own?.find((x) => !people.some((p) => p.id === x));
     if (stranger) throw new ConfigError(`hub.devices.${id}.people: no one with the id "${stranger}". Use ids from people:.`);
-    const dev: HubDevice = { id, name: str(d.name, id), presence_entity: d.presence_entity ? str(d.presence_entity) : undefined, face_entity: d.face_entity ? str(d.face_entity) : undefined,
+    const dev: HubDevice = { id, name: str(d.name, id), ha_user_id: d.ha_user_id ? str(d.ha_user_id) : undefined, presence_entity: d.presence_entity ? str(d.presence_entity) : undefined, face_entity: d.face_entity ? str(d.face_entity) : undefined,
       ...(cam ? { face_camera: cam } : {}), face_unlock: bool(d.face_unlock, false),
-      people: own.length ? own : g ? [...g.members] : [], ...(group ? { group } : {}),
+      people: own ?? (g ? [...g.members] : undefined), ...(group ? { group } : {}),
       satellites: list(d.satellites), voice_and_face: bool(d.voice_and_face, false) };
     if (dev.voice_and_face && !((dev.face_entity || dev.face_camera) && dev.face_unlock)) throw new ConfigError(`hub.devices.${id}: voice_and_face needs a face (face_entity or face_camera) and face_unlock: true on that screen. If a face alone shouldn't sign in there, voice and face shouldn't either.`);
     return dev;

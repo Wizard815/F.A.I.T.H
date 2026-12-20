@@ -75,7 +75,8 @@ const unit = (v: number[]) => { const n = Math.hypot(...v) || 1; return v.map((x
 /** Whether a screen has any way to see faces: HA's face sensor, or FAITH's own face ID. */
 export const hasFace = (dev: HubDevice | undefined) => !!(dev?.face_entity || dev?.face_camera);
 
-/** Who a screen knows: its own people:, else its group's members (config fills that in), else everyone. */
+/** Whose faces and voices a screen matches: its people: (or its group's members; config fills that in).
+ *  [] means everyone: unset people, or a family-only screen where nobody signs in but a voice can still say who's talking. */
 export const peopleAt = (dev: HubDevice | undefined) => dev?.people ?? [];
 
 /** The one person a screen's camera sees, or none. Two people in view: the biggest face (the one at the

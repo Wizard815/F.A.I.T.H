@@ -64,7 +64,8 @@ test("config: face_id needs voice_id, face_camera needs face_id, groups are chec
   assert.throws(() => parseConfig(raw({ hub: { devices: [{ id: "k", people: ["ghost"] }] } }), {}), /hub.devices.k.people: no one with the id "ghost"/);
   const c = parseConfig(raw(), {});
   assert.deepEqual(c.hub.devices[0].people, ["wizard", "jo"], "a group screen knows the group's members");
-  assert.deepEqual(c.hub.devices[1].people, [], "no people: everyone");
+  assert.equal(c.hub.devices[1].people, undefined, "no people: everyone");
+  assert.deepEqual(parseConfig(raw({ hub: { devices: [{ id: "k", group: "household", people: [] }] } }), {}).hub.devices[0].people, [], "people: [] wins over the group: nobody signs in");
   // voice_and_face works with FAITH's own face ID too (it used to need face_entity).
   assert.doesNotThrow(() => parseConfig(raw({ hub: { devices: [{ id: "k", face_camera: "card", face_unlock: true, voice_and_face: true }] } }), {}));
 });
@@ -113,8 +114,7 @@ test("face sign-in on a face_unlock screen uses FAITH's own match; others need a
   // Sam isn't bound to Kiosk 1: no sign-in there at all.
   A.auth.setPin("sam", "4321");
   const sam = await H("/api/ha/hub/signin", { ...K, person: "sam", pin: "4321" });
-  assert.equal(sam.statusCode, 403);
-  assert.match(sam.json().error, /isn't one of this screen's people/);
+  assert.equal(sam.statusCode, 404, "not one of this screen's people");
 });
 
 test("the card's camera only where face_camera is card, and only on a paired screen", async () => {

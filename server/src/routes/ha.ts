@@ -45,7 +45,9 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
     const asked = b.screen && SCREEN.test(String(b.screen)) ? String(b.screen) : undefined;
     // A screen only counts once this tablet is paired (faith pair <screen>, typed into the card):
     // otherwise any HA account on any device could claim to be the kitchen tablet.
-    const screen = asked && auth.device(b.device_token ? String(b.device_token) : undefined)?.id === asked ? asked : undefined;
+    // A screen's own kiosk HA account (hub.devices[].ha_user_id) also counts: no code to type on that tablet.
+    const byAccount = asked && user ? cfg().hub.devices.find((d) => d.id === asked && d.ha_user_id === user) : undefined;
+    const screen = asked && (byAccount || auth.device(b.device_token ? String(b.device_token) : undefined)?.id === asked) ? asked : undefined;
     const ha = cfg().connectors.find((c) => c.type === "homeassistant") as any;
     const mapped = user && ha?.trust_ha_users !== false ? cfg().people.find((p) => p.ha_user_id === user) : undefined;
     if (screen && !mapped) {
@@ -56,6 +58,11 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
     // A paired screen bound to a group (a couple's kitchen) shows that group's shared things.
     const group = screen ? cfg().hub.devices.find((d) => d.id === screen)?.group : undefined;
     return { caller: { scope: { kind: "household" }, channel: "ha", deviceId: `ha:${screen || "default"}`, ...(group ? { group } : {}), label: `household on ${screen || "HA"}${group ? ` (${group})` : ""}` }, user, screen, asked, shared: true };
+  };
+  // Who may sign in on a screen: hub.devices[].people, else everyone.
+  const allowedOn = (screen?: string) => {
+    const dev = cfg().hub.devices.find((d) => d.id === screen);
+    return dev?.people ? cfg().people.filter((p) => dev.people!.includes(p.id)) : cfg().people;
   };
   const pub = (p: Person) => ({ id: p.id, name: p.name, role: p.role, color: p.color });
 
@@ -85,7 +92,7 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
       hub: w.hub ? { person: pub(w.hub.person), remaining_seconds: w.hub.remaining,
         // Signed in on this screen: they may teach FAITH their own face (its camera) and voice.
         teach: { face: faces.enabled() && cfg().hub.devices.find((d) => d.id === w.screen)?.face_camera === "card", voice: voices.enabled() } } : null,
-      can_sign_in: !!w.screen && w.shared && !w.hub && cfg().people.length > 0,
+      can_sign_in: !!w.screen && w.shared && !w.hub && allowedOn(w.screen).length > 0,
       pair_needed: !!w.asked && !w.screen && w.shared,
       can_approve: approvals.canApprove(c), pending_approvals: approvals.pendingCount(),
       cards, apps, home: presence.whoIsHome().home.map(pub),
@@ -285,10 +292,9 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
   };
   app.post("/api/ha/hub/people", async (req) => {
     const w = shared(req);
-    const dev = cfg().hub.devices.find((d) => d.id === w.screen), known = peopleAt(dev);
+    const dev = cfg().hub.devices.find((d) => d.id === w.screen);
     // A screen bound to some of the family (people:, or its group's members) shows only their faces.
-    const people = cfg().people.filter((p) => !known.length || known.includes(p.id));
-    return { people: people.map((p) => ({ ...pub(p), pin: auth.methods(p.id).pin })), suggested: presence.face(w.screen!) ?? null, face_unlock: !!dev?.face_unlock,
+    return { people: allowedOn(w.screen).map((p) => ({ ...pub(p), pin: auth.methods(p.id).pin })), suggested: presence.face(w.screen!) ?? null, face_unlock: !!dev?.face_unlock,
       face_scan: dev?.face_camera === "card" && faces.enabled(), teach: { face: faces.enabled() && dev?.face_camera === "card", voice: voices.enabled() } };
   });
   // FAITH's own face ID with the tablet's front camera: the card sends a small frame every few seconds
@@ -355,10 +361,8 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
   });
   app.post("/api/ha/hub/signin", async (req) => {
     const w = shared(req), b: any = req.body || {};
-    const p = cfg().people.find((x) => x.id === String(b.person || ""));
+    const p = allowedOn(w.screen).find((x) => x.id === String(b.person || ""));
     if (!p) throw new AuthError(404, "No one by that name here.");
-    const known = peopleAt(cfg().hub.devices.find((d) => d.id === w.screen));
-    if (known.length && !known.includes(p.id)) throw new AuthError(403, `${p.name} isn't one of this screen's people (hub.devices people: or group:).`);
     if (b.face) {
       const dev = cfg().hub.devices.find((d) => d.id === w.screen);
       if (!dev?.face_unlock || presence.face(w.screen!) !== p.id) throw new AuthError(401, "The camera doesn't see them right now.");

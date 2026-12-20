@@ -85,7 +85,7 @@ What it does with a match is the same as the face sensor above: it lights up tha
 
 ### Screens for some of the family (people and groups)
 
-A screen can belong to some of the family, like the wiki's groups. Kiosk 1 is the couple's; Kiosk 2 is everyone's.
+A screen can belong to some of the family, like the wiki's groups. The kitchen tablet is the couple's; the family tablet is everyone's.
 
 ```yaml
 groups:
@@ -94,18 +94,19 @@ groups:
     members: [wizard, partner]
 hub:
   devices:
-    - id: kiosk1
-      group: household     # or people: [wizard, partner]
+    - id: kitchen
+      group: household     # its people are the group's members (or set people: yourself)
       face_camera: card
-    - id: kiosk2           # no people or group: everyone
-      face_camera: card
+    - id: family
+      people: []           # nobody signs in here: a family-only tablet
 ```
 
-- **Only its people:** a screen with `people:` (or a `group:`, whose members it takes) shows only their faces, matches only their faces and voices, and lets only them sign in. Anyone else gets the shared view there.
-- **The group's own notes:** with `group_token_env` on a connector (`WIKI_TOKEN_GROUP_{ID}`), the screen's shared view uses that group's token, so Kiosk 1 can show the Household's notes from `groups/household/`. Without it, the screen uses the household token as before.
+- **Only its people:** a screen with `people:` (or a `group:`, whose members it takes when `people:` is unset) shows only their faces, matches only their faces and voices, and lets only them sign in. Anyone else gets the shared view there.
+- **`people: []`:** nobody signs in, so the card doesn't look for faces there. A voice can still say who's asking (for approvals), matched against everyone.
+- **The group's own notes:** with `group_token_env` on a connector (`WIKI_TOKEN_GROUP_{ID}`), the screen's shared view uses that group's token, so the kitchen tablet can show the Household's notes from `groups/household/`. Without it, the screen uses the household token as before.
   - In the wiki, make a shared agent and let it read the group: `family-setup.mjs add-shared faith-household "FAITH household"`, `family-setup.mjs update-group household --reader faith-household`, then `family-setup.mjs token faith-household`.
   - FAITH checks that token with `whoami`. A person's own token here would show their private notes on a shared screen, so FAITH refuses it and the wiki isn't offered there.
-  - Anyone standing at the screen sees what that token reads. Bind a group's token only to a screen in that group's own room.
+  - Anyone standing at the screen sees what that token reads. Bind a group to a screen only in that group's own room.
   - A change from that screen that waits for approval runs with the household's tokens, as always.
 
 ### Voice and face together
