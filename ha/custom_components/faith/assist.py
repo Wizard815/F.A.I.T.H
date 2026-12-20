@@ -212,6 +212,9 @@ class FaithAssistView(HomeAssistantView):
                 return self.json({"targets": _targets(hass, tool, args, llm_context.device_id)})
             if action == "call":
                 result = await api.async_call_tool(llm.ToolInput(tool_name=tool.name, tool_args=args))
+                if not isinstance(result, dict) and hasattr(result, "data"):
+                    # HA 2026.12: llm.ToolResult (data, error), sent as {"data": ..., "error": ...}.
+                    result = {"data": result.data, "error": bool(getattr(result, "error", False))}
                 if _inner(tool).name.split("__")[-1] == "GetLiveContext" and isinstance(result, dict):
                     # HA 2026.12 answers {"data": {"result": ...}}; older HA {"result": ...}.
                     if isinstance(result.get("result"), str):
