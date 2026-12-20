@@ -180,6 +180,9 @@ class FaithAssistView(HomeAssistantView):
                     "name": t.name,
                     "description": t.description or t.name,
                     "parameters": _schema(t.parameters, api.custom_serializer),
+                    # HA 2026 marks its reads (todo__get_items, calendar__get_events, ...): FAITH
+                    # then doesn't send a grocery-list read for a parent's approval.
+                    "read_only": bool(getattr(getattr(t, "annotations", None), "read_only", False)),
                 } for t in api.tools]
                 return self.json({"prompt": api.api_prompt, "tools": tools})
             if action == "recognize":

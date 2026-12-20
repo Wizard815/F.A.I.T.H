@@ -56,13 +56,13 @@ export class McpClient implements ToolClient {
 
 const NO_TOKEN = "\u0000no-token";
 
-const READ_NAME = /(^|_)(get|list|search|read|query|find|who|whoami|who_is|context|context_for|notes|lookup|status|summary|health|ping|day|filter_syntax)(_|$)/;
+const READ_NAME = /(^|_)(get|list|lists|search|read|query|find|who|whoami|who_is|context|context_for|notes|lookup|status|summary|health|ping|day|filter_syntax|items|events|tasks|todos|chores|agenda|calendar|calendars|groceries|members|milestones)(_|$)/;
 
 /** Is a tool read-only? The server's annotation wins; otherwise guess from the name. */
 export function isReadOnly(t: McpTool) {
   if (t.annotations?.readOnlyHint === true) return true;
   if (t.annotations?.readOnlyHint === false || t.annotations?.destructiveHint) return false;
-  return READ_NAME.test(t.name) && !/(create|update|add|set|delete|remove|log|capture|write|do_action|complete|move|schedule)/.test(t.name);
+  return READ_NAME.test(t.name) && !/(create|update|add|set|delete|remove|log|capture|write|do_action|complete|move|schedule|tick|done|check_off|clear|send|post|edit|rename|archive|toggle|assign|claim|redeem)/.test(t.name);
 }
 
 /** Any MCP server, reached with the caller's token: the household (blanket)

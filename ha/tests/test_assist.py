@@ -31,6 +31,7 @@ async def test_describe_targets_call(hass: HomeAssistant, aioclient_mock: Aiohtt
     assert "Kitchen light" in r["prompt"], "the house overview names the exposed devices"
     turn_on = next(t for t in r["tools"] if t["name"] == "HassTurnOn")
     assert turn_on["parameters"]["type"] == "object"
+    assert turn_on["read_only"] is False, "HA's read_only flag goes along; turning on is a change"
 
     calls = async_mock_service(hass, "light", "turn_on")
     t = await (await ask({"action": "targets", "tool": "HassTurnOn", "args": {"name": "Kitchen light"}})).json()
