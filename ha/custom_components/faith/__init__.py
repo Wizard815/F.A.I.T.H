@@ -38,7 +38,7 @@ from .const import CONF_PANEL_URL, CONF_TOKEN, CONF_URL, DOMAIN, PANEL_PATH, SCA
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.CONVERSATION, Platform.SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-VERSION = "0.5.2"
+VERSION = "0.5.3"
 CARDS_URL = "/faith_static"
 
 # What the cards may ask FAITH. Every call gets the logged-in HA user added here.
@@ -109,7 +109,9 @@ def _client(hass: HomeAssistant) -> FaithClient:
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """Things that exist once, whatever the number of entries."""
     await hass.http.async_register_static_paths([StaticPathConfig(CARDS_URL, str(Path(__file__).parent / "www"), False)])
-    frontend.add_extra_js_url(hass, f"{CARDS_URL}/faith-cards.js?v={VERSION}")
+    # The file time is in the URL, so a tablet never keeps an old copy of the cards after an update.
+    cards_stamp = int((Path(__file__).parent / "www" / "faith-cards.js").stat().st_mtime)
+    frontend.add_extra_js_url(hass, f"{CARDS_URL}/faith-cards.js?v={VERSION}-{cards_stamp}")
     websocket_api.async_register_command(hass, ws_call)
     # FAITH's door to HA's Assist API (areas, aliases, intents, exposure): see assist.py.
     from .assist import FaithAssistView  # noqa: PLC0415
