@@ -6,8 +6,8 @@ import type { PhotoRef, Tool } from "../connectors/types.js";
 import { quickRead } from "../connectors/homeassistant.js";
 import { newId } from "../secrets.js";
 import { scopeKey, speakerLabel, who, type Caller } from "../scope.js";
-import { ModelError, runLoop, type LoopEvent, type Msg } from "./llm.js";
-import { systemPrompt } from "./prompt.js";
+import { ModelError, runLoop, type LoopEvent, type Msg, type Timing } from "./llm.js";
+import { clockLine, systemPrompt } from "./prompt.js";
 import { leanOn, leanPrompt, slim } from "./lean.js";
 import { ToolRouter } from "./router.js";
 import { ModelGate } from "./gate.js";
@@ -39,6 +39,8 @@ export class Agent {
   router: ToolRouter;
   /** Who's home, from HA (set by app.ts). */
   homeLine?: () => string | undefined;
+  /** Where a turn's time went (set by app.ts to the log): getting tools and context ready, then each model call. */
+  timed?: (t: { caller: string; channel: string; lean: boolean; tools: number; prompt_chars: number; setup_ms: number; total_ms: number; rounds: Timing[] }) => void;
   /** The person's own goals file, short (set by app.ts). */
   goalsLine?: (personId: string) => string | undefined;
   constructor(private db: Db, private cfg: () => Config, private registry: Registry, private env: NodeJS.ProcessEnv = process.env, private approvals?: Approvals) {
@@ -270,7 +272,7 @@ export class Agent {
   }
 
   private async turnIn(o: TurnOpts, conv: { id: string; fresh: boolean }, text: string, emit: (e: AgentEvent) => void): Promise<TurnResult> {
-    const cfg = this.cfg(), c = o.caller;
+    const cfg = this.cfg(), c = o.caller, began = Date.now();
     if (!o.images?.length && !o.history && !o.heard && !o.readOnly) { const q = await this.quick(c, text, conv, emit); if (q) return q; }
     const set = await this.registry.toolsFor(c);
     if (o.readOnly) set.tools = set.tools.filter((t) => !t.write);
@@ -303,10 +305,15 @@ export class Agent {
     // A photo or a recording now, or a camera later in this turn. `words`: what the person said, for the dark-room checker.
     const said = past.filter((m) => m.role === "user" && typeof m.content === "string").map((m) => m.content as string);
     const seen = { media: images.length > 0 || !!o.heard, words: [...said, text] };
-    const userMsg: Msg = images.length ? { role: "user", content: [{ type: "text", text }, ...images.map((url) => ({ type: "image_url", image_url: { url } }))] } : { role: "user", content: text };
+    // The clock goes on this message, not the system prompt: then the prompt, the tools and the
+    // history stay the same from one question to the next, and the model server reuses its cache.
+    const timed = `${clockLine()}\n${text}`;
+    const userMsg: Msg = images.length ? { role: "user", content: [{ type: "text", text: timed }, ...images.map((url) => ({ type: "image_url", image_url: { url } }))] } : { role: "user", content: timed };
     let photos: PhotoRef[] | undefined;
     const shows = (e: AgentEvent) => { if (e.type === "photos") photos = e.items; emit(e); };
+    const ready = Date.now();
     const result = await runLoop({
+      thinking: cfg.model.thinking,
       baseUrl: cfg.model.base_url, model: images.length && cfg.model.vision_model ? cfg.model.vision_model : lean && cfg.lean.model ? cfg.lean.model : cfg.model.model, key: envValue(cfg.model.api_key_env, this.env), temperature: cfg.model.temperature, timeoutMs: cfg.model.timeout_s * 1000,
       messages: [{ role: "system", content: system }, ...past, userMsg],
       tools: this.wrap(c, fit(offered), conv.id, pending, requests, shows, seen),
@@ -314,6 +321,7 @@ export class Agent {
       gate: this.gate, background: () => !!o.job?.background,
       mustUse: memory ? { tools: [memory.name], nudge: rememberNudge(memory.name) } : undefined,
     });
+    this.timed?.({ caller: c.label, channel: c.channel, lean, tools: offered.length, prompt_chars: system.length, setup_ms: ready - began, total_ms: Date.now() - began, rounds: result.timings });
     this.save(conv.id, "user", images.length ? `${text} [photo]` : text);
     this.save(conv.id, "assistant", result.text);
     return { conversationId: conv.id, text: result.text, toolsUsed: result.toolsUsed, pending, requests, ...(photos ? { photos } : {}) };

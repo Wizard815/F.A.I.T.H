@@ -6,6 +6,21 @@ async function listen(s: Server) { await new Promise<void>((r) => s.listen(0, "1
 
 /** An OpenAI-compatible model that follows a script: each call gets the request and returns a message. */
 type Said = { content?: string; tool_calls?: { name: string; args: any }[] };
+/** FAITH puts the clock in front of the newest message ("[It's 17:18 on Sunday, 20 December 2026.]").
+ *  The fake model reads the person's own words, and keeps the clock line in `clock` for the tests that check it. */
+const CLOCK = /^\[It's \d\d:\d\d on [^\]\n]+\]\n/;
+function unclock(b: any) {
+  for (const m of b?.messages ?? []) {
+    if (m.role !== "user") continue;
+    const parts = typeof m.content === "string" ? null : (m.content ?? []).filter((x: any) => x.type === "text");
+    const text = parts ? parts[0]?.text : m.content;
+    const hit = typeof text === "string" ? text.match(CLOCK) : null;
+    if (!hit) continue;
+    b.clock = hit[0].trim();
+    if (parts) parts[0].text = text.slice(hit[0].length); else m.content = text.slice(hit[0].length);
+  }
+}
+
 export async function fakeModel(script: (req: any, n: number) => Said | Promise<Said>) {
   const calls: any[] = [], embeds: string[] = [];
   const stt = { text: "hello" };
@@ -28,7 +43,7 @@ export async function fakeModel(script: (req: any, n: number) => Said | Promise<
       res.setHeader("content-type", "audio/mpeg"); return res.end(Buffer.from(`mp3:${b?.input}`));
     }
     if (req.url?.endsWith("/audio/transcriptions")) { req.resume(); res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ text: stt.text })); }
-    const b = await body(req); calls.push(b);
+    const b = await body(req); unclock(b); calls.push(b);
     const m = await script(b, calls.length - 1);   // a script may take its time (a slow model)
     res.setHeader("content-type", "application/json");
     res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: m.content ?? null, tool_calls: m.tool_calls?.map((t, i) => ({ id: `c${calls.length}_${i}`, type: "function", function: { name: t.name, arguments: JSON.stringify(t.args) } })) } }] }));

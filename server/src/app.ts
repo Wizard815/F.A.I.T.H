@@ -84,6 +84,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
   const health = new Health(cfg, registry, notifier, env);
   notifier.presence = presence;
   agent.homeLine = () => presence.homeLine();
+  agent.timed = (t) => app.log.info(t, "turn timing");
   agent.goalsLine = (id) => goals.promptLine(id);
   faithTools.approvals = approvals; faithTools.notifier = notifier;
   approvals.on((e) => { notifier.onApproval(e).catch((err) => app.log.warn({ err: err.message }, "approval push failed")); });

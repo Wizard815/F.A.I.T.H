@@ -239,7 +239,9 @@ export type Config = {
     /** A chat answer that takes longer is a bigger job: "I'll send it when it's done", and it carries on (0 = always wait). */
     answer_within_s: number;
     /** Model calls at once. A local GPU usually serves one; quick questions go ahead of big jobs in the queue. */
-    parallel: number };
+    parallel: number;
+    /** false: ask the model to answer without thinking first (much faster with Qwen3-style models). Unset: the model server decides. */
+    thinking?: boolean };
   people: Person[];
   groups: Group[];
   roles: Record<PolicyName, RolePolicy>;
@@ -413,6 +415,13 @@ const DEFAULT_CARDS: Card[] = [
 const str = (v: unknown, d = "") => (typeof v === "string" ? v : v == null ? d : String(v));
 const num = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() && Number.isFinite(Number(v)) ? Number(v) : d);
 const bool = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : v === "true" ? true : v === "false" ? false : d);
+/** on/off (or true/false); unset leaves it to the model server. YAML reads a bare off as the string "off". */
+function thinking(v: unknown, where: string): boolean | undefined {
+  if (v === undefined || v === null || v === "") return undefined;
+  if (v === true || v === "on" || v === "true") return true;
+  if (v === false || v === "off" || v === "false") return false;
+  throw new ConfigError(`${where} must be on or off (or leave it out to let the model server decide).`);
+}
 /** A tag list: YAML list or "Plex, Home Assistant|ha". */
 const tagList = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : typeof v === "string" ? v.split(",") : []).map((x) => x.trim()).filter(Boolean);
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => String(x)) : typeof v === "string" && v ? [v] : []);
@@ -639,6 +648,7 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
       api_key_env: m.api_key_env ? str(m.api_key_env) : "ARGOS_API_KEY", max_rounds: num(m.max_rounds, 6), temperature: m.temperature != null ? num(m.temperature, 0.4) : undefined,
       history_messages: num(m.history_messages, 16), context_chars: num(m.context_chars, 4000), timeout_s: num(m.timeout_s, 180),
       answer_within_s: Math.max(0, num(m.answer_within_s, 30)), parallel: Math.max(1, Math.floor(num(m.parallel, 1))),
+      thinking: thinking(m.thinking, "model.thinking"),
     },
     people, groups, roles, connectors,
     hub: { idle_seconds: num(h.idle_seconds, 120), away_seconds: num(h.away_seconds, 45), max_idle_seconds: num(h.max_idle_seconds, 900), max_hours: num(h.max_hours, 8),
