@@ -6,7 +6,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const out = await build({ entryPoints: [resolve(here, "../src/emblem/emblem.ts")], bundle: true, format: "iife", globalName: "FaithEmblem", write: false, minify: true });
+const out = await build({ entryPoints: [resolve(here, "../src/emblem/renderer.ts")], bundle: true, format: "iife", globalName: "FaithEmblem", write: false, minify: true });
 const html = readFileSync(resolve(here, "emblem-preview.html"), "utf8").replace("/*EMBLEM*/", () => out.outputFiles[0].text);
 writeFileSync(resolve(here, "../../docs/brand/emblem.html"), html);
 console.log("wrote docs/brand/emblem.html");

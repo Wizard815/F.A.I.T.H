@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { EmblemRenderer, type EmblemState, type EmblemTone } from "./emblem";
+import { EmblemRenderer, type EmblemState, type EmblemTone } from "./renderer";
 
 export type { EmblemState, EmblemTone };
 

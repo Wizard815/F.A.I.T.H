@@ -3,7 +3,7 @@
 // Everything is in the one page: nothing is fetched from the internet.
 import * as ReactAll from "react";
 import * as ReactDOM from "react-dom/client";
-import { EmblemRenderer, type EmblemState } from "../src/emblem/emblem.ts";
+import { EmblemRenderer, type EmblemState } from "../src/emblem/renderer.ts";
 
 const React: any = ReactAll;
 const { useState, useEffect, useRef, useCallback } = React;
