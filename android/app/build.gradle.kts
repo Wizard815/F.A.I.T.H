@@ -12,13 +12,29 @@ android {
         applicationId = "family.faith.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // CI sets both from the run number, so every release is newer than the last
+        // (Obtainium and Android compare them). Local builds stay 1 / 0.1.0.
+        versionCode = (System.getenv("FAITH_VERSION_CODE") ?: "1").toInt()
+        versionName = System.getenv("FAITH_VERSION_NAME") ?: "0.1.0"
+    }
+    // The one permanent release key (docs/android.md, "Signing key"). CI decodes the
+    // FAITH_KEYSTORE_B64 secret to a file and sets FAITH_KEYSTORE. Without it, release
+    // builds are signed with the debug key: they install, but can't update a signed one.
+    signingConfigs {
+        create("release") {
+            val ks = System.getenv("FAITH_KEYSTORE")
+            if (!ks.isNullOrBlank()) {
+                storeFile = file(ks)
+                storePassword = System.getenv("FAITH_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("FAITH_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "faith"
+                keyPassword = System.getenv("FAITH_KEYSTORE_PASSWORD")
+            }
+        }
     }
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Sign release builds with your own key (docs/android.md); debug builds work for testing.
+            signingConfig = signingConfigs.getByName(if (System.getenv("FAITH_KEYSTORE").isNullOrBlank()) "debug" else "release")
         }
     }
     compileOptions {
