@@ -19,7 +19,7 @@ const ENTRY_TYPES = ["breakfast", "lunch", "dinner", "side", "dessert", "snack",
  *  list and calendar reads `todo__get_items` and `calendar__get_events` (once `todo_get_items`),
  *  and puts `<api>__` in front of a tool when several APIs are merged: all of these are reads.
  *  Missing one here means a plain "what's on the grocery list?" waits for a parent's approval. */
-const ASSIST_READS = /^(?:[a-z0-9_]+__)?(GetLiveContext|GetDateTime|todo_{1,2}get_items|calendar_{1,2}get_events|HassGet\w*|HassTimerStatus|Hass(Start|Cancel|Increase|Decrease|Pause|Unpause)Timer|HassCancelAllTimers)$/;
+const ASSIST_READS = /^(?:[a-z0-9_]+__)?(GetLiveContext|GetDateTime|todo_{1,2}get_items|calendar_{1,2}get_events|HassGet\w*|HassClimateGetTemperature|HassShoppingListLastItems|HassTimerStatus|Hass(Start|Cancel|Increase|Decrease|Pause|Unpause)Timer|HassCancelAllTimers)$/;
 /** Changes, whatever HA says about them: a tool named like one of these is never taken as a read. */
 const ASSIST_CHANGES = /(Turn|Set|Add|Remove|Complete|Lock|Unlock|Open|Close|Toggle|Press|Start|Stop|Run|Create|Update|Delete|Broadcast|Media|Vacuum|Nevermind|Respond)/i;
 /** Does this Assist tool only read? Our list, or HA's own read_only flag (HA 2026's ToolAnnotations)
