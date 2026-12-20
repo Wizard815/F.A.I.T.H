@@ -81,6 +81,7 @@ The APK is `android/app/build/outputs/apk/debug/app-debug.apk`. Copy it to the p
 - FAITH's address is usually `http://<server>:8097` on the home Wi-Fi. The app allows plain http for that. Outside the house, use your reverse proxy's `https://` address.
 - Every person needs a FAITH password to sign in (FAITH's admin page → People → Set).
 - Children can use it. FAITH's rules for children still apply.
+- Home screen widgets: long-press the home screen → Widgets → FAITH, then pick one ([docs/widgets.md](widgets.md)).
 
 **What goes wrong:**
 - "FAITH isn't answering": you're not on the home Wi-Fi, or FAITH is down.

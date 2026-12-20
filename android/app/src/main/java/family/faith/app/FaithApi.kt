@@ -74,6 +74,9 @@ class FaithApi(baseUrl: String, private val token: String?, private val onSigned
         } finally { c.disconnect() }
     }
 
+    /** Home screen widgets, filled for this person (docs/widgets.md): the raw body, read by WidgetNodes. */
+    fun widgets(): String = json(WidgetNodes.PATH, readTimeoutMs = 30_000).toString()
+
     /** Sign in once with a password: a client token for this person (docs/clients.md, section 1). */
     fun signIn(person: String, password: String, deviceName: String): JSONObject =
         json("/api/auth/client", "POST", JSONObject().put("person", person).put("password", password).put("name", deviceName))
