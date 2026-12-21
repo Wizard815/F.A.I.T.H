@@ -150,6 +150,13 @@ FAITH is also an MCP server at `http://faith:8097/mcp`. Hermes, Open WebUI, Clau
 
 It offers FAITH's tools, plus `faith_ask`, which hands a whole question to FAITH. Actions that need a Yes on a screen (locks, alarm, garage, anything destructive) are refused, because nobody is there to tap it.
 
+It offers every tool from every FAITH source, which can be 100 or more. An agent that already has Home Assistant or the wiki as its own MCP server gets them twice, and a small model gets lost. Narrow the link instead. It can only take tools away, never add them:
+- `http://faith:8097/mcp?skip=homeassistant,wiki`: drop those sources' tools.
+- `http://faith:8097/mcp?connectors=faith,allglance`: keep only those sources.
+- `http://faith:8097/mcp?connectors=none`: only `faith_ask`.
+
+The names are the `id`s under `connectors:` in FAITH's config (FAITH's own tools are `faith`). A tool the link leaves out can't be called through it either.
+
 ## Look and feel
 
 <img src="docs/brand/emblem.png" alt="FAITH emblem: a gold d20 holding low-poly bees joined by thread, inside two gold rings" width="320">

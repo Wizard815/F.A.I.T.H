@@ -56,3 +56,17 @@ test("no token, or a Home Assistant token, gets nothing", async () => {
   await assert.rejects(new McpClient(url, undefined).tools(), /401|refused/);
   await assert.rejects(new McpClient(url, haTok).tools(), /403|refused/);
 });
+
+test("the link can narrow FAITH's tools by source, and a dropped tool can't be called through it", async () => {
+  const names = async (q: string) => (await new McpClient(url + q, wiz).tools()).map((t) => t.name);
+  const all = await names("");
+  const noHa = await names("?skip=homeassistant");
+  assert.ok(noHa.includes("wiki_notes_search") && !noHa.includes("home_control"), noHa.join(","));
+  assert.ok(noHa.length < all.length);
+  assert.deepEqual(await names("?connectors=wiki"), all.filter((n) => n === "faith_ask" || n.startsWith("wiki_")));
+  assert.deepEqual(await names("?connectors=none"), ["faith_ask"]);
+  const r = await new McpClient(url + "?skip=homeassistant", wiz).call("home_control", { entity_id: "light.kitchen", service: "turn_off" });
+  assert.equal(r.isError, true);
+  assert.match(r.text, /isn't offered on this FAITH link/);
+  assert.equal(ha.states["light.kitchen"].state, "on", "nothing ran");
+});
