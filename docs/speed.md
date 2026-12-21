@@ -18,7 +18,7 @@ model:
   thinking: off          # Qwen3-style models answer at once instead of thinking first
 lean:
   channels: [ha, voice]  # kiosks and satellites: a short prompt and 8 tools (docs/lean.md)
-  # model: <small model> # a small, fast model for those channels, if Argos serves one
+  # model: <small model> # a small, fast model first; it hands bigger questions to model.model (docs/lean.md)
 ```
 
 - **`model.thinking: off`** sends `chat_template_kwargs: {enable_thinking: false}`. A thinking model can write hundreds of hidden tokens before it answers. Leave it out to let the model server decide. Models without a thinking switch ignore it.

@@ -33,6 +33,7 @@ export function App() {
 // ---------------------------------------------------------------- sign in
 
 function SignIn({ st, note, onDone }: { st: State; note: string; onDone: (s: State) => void }) {
+  const web = st.platform === "web";
   const [url, setUrl] = useState(st.url || "");
   const [person, setPerson] = useState("");
   const [password, setPassword] = useState("");
@@ -44,22 +45,24 @@ function SignIn({ st, note, onDone }: { st: State; note: string; onDone: (s: Sta
   return (
     <main className="grid min-h-full place-items-center p-6">
       <form className="card w-full max-w-sm p-7" onSubmit={go}>
-        <p className="eyebrow">FAITH on this computer</p>
+        <p className="eyebrow">{web ? "FAITH in your browser" : "FAITH on this computer"}</p>
         <h1 className="mb-5 mt-1 text-[30px] font-semibold leading-tight">Sign in</h1>
         {note && <p className="mb-4 rounded-input bg-primary-soft px-3 py-2 text-[14px]" role="status">{note}</p>}
         <div className="flex flex-col gap-4">
-          <label className="label">FAITH's address
+          {!web && <label className="label">FAITH's address
             <input className="field" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://faith:8097" required autoFocus={!st.url} inputMode="url" />
-          </label>
+          </label>}
           <label className="label">Your FAITH id
-            <input className="field" value={person} onChange={(e) => setPerson(e.target.value)} placeholder="sam" required autoFocus={!!st.url} autoCapitalize="off" />
+            <input className="field" value={person} onChange={(e) => setPerson(e.target.value)} placeholder="sam" required autoFocus={web || !!st.url} autoCapitalize="off" autoComplete="username" />
           </label>
           <label className="label">Password
-            <input className="field" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+            <input className="field" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
           </label>
           {err && <div role="alert"><ErrorText>{err}</ErrorText></div>}
           <button className="btn-primary" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
-          <p className="text-[13px] text-muted">FAITH gives this computer its own key and the password isn't kept. No password yet? A grown-up sets one on FAITH's admin page (People → Set).</p>
+          <p className="text-[13px] text-muted">{web
+            ? "Signed in to the house's Authentik? Open FAITH at its https address and you're in without a password. No FAITH password yet? A grown-up sets one on FAITH's admin page (People → Set)."
+            : "FAITH gives this computer its own key and the password isn't kept. No password yet? A grown-up sets one on FAITH's admin page (People → Set)."}</p>
         </div>
       </form>
     </main>
@@ -100,7 +103,8 @@ function Main({ st, setSt }: { st: State; setSt: (s: State) => void }) {
           <p className="font-serif text-[19px] font-semibold leading-none">FAITH</p>
           <p className="truncate text-[13px] text-muted">{st.person?.name}</p>
         </div>
-        <button className="icon-btn ml-auto" aria-label="Settings" onClick={() => setSettings(true)}><Settings size={18} /></button>
+        {st.platform === "web" && st.person?.role === "admin" && <a className="btn-soft ml-auto min-h-[44px]" href="/admin">Admin console</a>}
+        <button className={cn("icon-btn", !(st.platform === "web" && st.person?.role === "admin") && "ml-auto")} aria-label="Settings" onClick={() => setSettings(true)}><Settings size={18} /></button>
       </header>
       <nav className="flex gap-1 border-b border-border px-3 py-2" aria-label="FAITH">
         {tabs.map(([id, label, icon]) => (
@@ -419,6 +423,7 @@ const LAYOUT_CHOICES: [State["settings"]["layout"], string, string][] = [
 ];
 
 function SettingsSheet({ st, setSt, onClose }: { st: State; setSt: (s: State) => void; onClose: () => void }) {
+  const web = st.platform === "web";
   const [err, setErr] = useState(""), [shortcut, setShortcut] = useState(st.settings.shortcut);
   // Shown at once; put back if the computer refuses (a shortcut another app uses).
   const set = async (p: Partial<State["settings"]>) => {
@@ -445,19 +450,26 @@ function SettingsSheet({ st, setSt, onClose }: { st: State; setSt: (s: State) =>
           ))}
         </fieldset>
         <Toggle k="readAloud" label="Read answers aloud" hint="In FAITH's own voice (from your server). Voice focus and Voice panel always read them aloud." />
+        {web ? <Toggle k="notifications" label="Notifications" hint="A bigger job's answer, the doorbell, approvals, while this page is open. The browser asks you first." /> : <>
         <Toggle k="notifications" label="Notifications" hint="A bigger job's answer, the doorbell, approvals. FAITH keeps running in the tray when you close the window." />
         <Toggle k="startAtLogin" label="Start when I sign in to this computer" hint="In the tray, ready for notifications." />
         <form className="label" onSubmit={(e) => { e.preventDefault(); void set({ shortcut: shortcut.trim() }); }}>
           Shortcut to ask FAITH from anywhere
           <span className="flex gap-2"><input className="field" value={shortcut} onChange={(e) => setShortcut(e.target.value)} aria-describedby="sc-hint" /><button className="btn-soft">Save</button></span>
           <span id="sc-hint" className="text-[13px] font-normal">Like CommandOrControl+Alt+F. Empty turns it off.</span>
-        </form>
+        </form></>}
         {err && <div role="alert"><ErrorText>{err}</ErrorText></div>}
         <hr className="border-border" />
+        {web ? <>
+        <p className="text-[14px] text-muted">Signed in as <strong className="text-foreground">{st.person?.name}</strong> in this browser.</p>
+        <button className="btn-soft" onClick={async () => { try { setSt(await api.signOut()); } catch (e) { setErr(msg(e)); } }}>Sign out</button>
+        <p className="text-[13px] text-muted">Signed in through Authentik? The next visit signs you in again. To stop that, sign out of Authentik too.</p>
+        </> : <>
         <p className="text-[14px] text-muted">Signed in as <strong className="text-foreground">{st.person?.name}</strong> to {st.url}.{" "}
           {st.keyring === "os" ? "This computer's key is kept in its keychain." : "This computer has no keyring, so the key is kept in a file only your account can read."}</p>
         <button className="btn-soft" onClick={async () => { try { setSt(await api.signOut()); } catch (e) { setErr(msg(e)); } }}>Sign out of this computer</button>
         <p className="text-[13px] text-muted">That also removes this computer's key on FAITH. Lost a computer? Remove it on FAITH's admin page (Tokens & screens).</p>
+        </>}
       </div>
     </Sheet>
   );

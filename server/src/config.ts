@@ -236,7 +236,9 @@ export type Config = {
   /** House tags (docs/tags.md): the apps [[plex]] and places #kitchen point at, on top of the house's own apps
    *  and Home Assistant's areas. Entries are names, aliases after "|" ("Home Assistant|ha"). */
   tags: { apps: string[]; places: string[]; ha_areas: boolean };
-  lean: { channels: string[]; model?: string; max_tools: number; always: string[]; history_messages: number; context_chars: number; max_rounds: number; describe_chars: number };
+  lean: { channels: string[]; model?: string; max_tools: number; always: string[]; history_messages: number; context_chars: number; max_rounds: number; describe_chars: number;
+    /** With lean.model set: the small model answers first and hands a bigger question to model.model (docs/lean.md). */
+    escalate: boolean };
   model: { base_url: string; model: string; vision_model?: string; embed_model?: string; api_key_env?: string; max_rounds: number; temperature?: number; history_messages: number; context_chars: number; timeout_s: number;
     /** A chat answer that takes longer is a bigger job: "I'll send it when it's done", and it carries on (0 = always wait). */
     answer_within_s: number;
@@ -436,7 +438,7 @@ function parseLean(l: any = {}, env: NodeJS.ProcessEnv = {}): Config["lean"] {
   const whole = (v: unknown, d: number, min: number) => Math.max(min, Math.floor(num(v, d)));
   return { channels, model: l.model ? String(l.model) : undefined, max_tools: whole(l.max_tools, 8, 1), always: list(l.always),
     history_messages: whole(l.history_messages, 6, 0), context_chars: whole(l.context_chars, 1200, 0), max_rounds: whole(l.max_rounds, 3, 1),
-    describe_chars: whole(l.describe_chars, 140, 40) };
+    describe_chars: whole(l.describe_chars, 140, 40), escalate: bool(l.escalate, true) };
 }
 const ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 

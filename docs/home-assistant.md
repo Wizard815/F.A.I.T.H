@@ -397,7 +397,7 @@ FAITH reads and changes Mealie through HA's Mealie integration (shopping lists a
 
 ## The family dashboard (FAITH's cards)
 
-The family uses Home Assistant; FAITH's own page is the admin console. The integration serves six cards, loaded automatically.
+The family uses Home Assistant; FAITH's own page is the family app, with the admin console at `/admin` ([web.md](web.md)). The integration serves six cards, loaded automatically.
 
 **A whole dashboard, ready to paste:** [`ha/dashboards/faith-family.yaml`](../ha/dashboards/faith-family.yaml). It has four views: the wall tablet (the hub card), Calendar (the wall calendar), Today (the day, chat, points, who's here) and Front door (the camera, a "Who's at the door?" button and the chat). In HA: Settings → Dashboards → Add dashboard → New dashboard from scratch, then ⋮ → Edit → ⋮ → Raw configuration editor, and paste it. On a person's own phone, delete the `screen:` lines.
 
