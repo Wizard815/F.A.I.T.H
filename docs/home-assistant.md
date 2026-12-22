@@ -16,6 +16,7 @@ HA is still where the family meets FAITH: the kiosk, the voice and the automatio
 - **Sidebar page.** FAITH appears in HA's sidebar ("FAITH", a heart-house icon) for everyone. A wall tablet running the HA app or Fully Kiosk with that page is the family's command point, with the HA dashboards one tap away.
 - **Assist agent.** Pick FAITH as the conversation agent of an Assist pipeline (Settings → Voice assistants).
   - Voice satellites, the HA app's Assist button and automations then talk to FAITH.
+  - The answer streams: HA starts speaking after FAITH's first sentence, not after the last word.
   - Each request carries the HA user. When it matches a person's `ha_user_id` (and `trust_ha_users` is on), FAITH answers in that person's view. Satellites and unknown users get the household view, where changes need approval.
 - **Sensors:**
 

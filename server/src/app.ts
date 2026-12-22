@@ -3,6 +3,7 @@ import cookie from "@fastify/cookie";
 import { authentikPerson } from "./auth/authentik.js";
 import fstatic from "@fastify/static";
 import { existsSync } from "node:fs";
+import { PassThrough } from "node:stream";
 import type { Config } from "./config.js";
 import { openDb, type Db } from "./db.js";
 import { loadModelCalls, needModelCalls } from "./modelcalls.js";
@@ -477,7 +478,8 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
     if (dev) return { ...c, deviceId: `ha:${dev.id}`, ...groupOf(cfg(), dev.group), label: `household on ${dev.id}${dev.group ? ` (${dev.group})` : ""}` };
     return { ...c, label: "someone talking to Home Assistant" };
   };
-  app.post("/api/ha/conversation", async (req) => {
+  /** Assist's question to FAITH. `onText` gets the answer as it's written (the streaming route). */
+  const haConverse = async (req: FastifyRequest, onText?: (delta: string) => void) => {
     const b = req.body as any;
     let c = haCaller(req, b?.user_id ? String(b.user_id) : undefined);
     // HA's device id of the satellite or phone: Assist then knows its room, and timers work.
@@ -502,9 +504,31 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
     // A bigger job ("plan the week's dinners") says so, and its answer goes to the person's chat and phone.
     const asker = c.scope.kind === "person" ? c.scope.person : c.speaker;
     // Each voice on a satellite has its own conversation: Robin's question doesn't land in the middle of Sam's.
-    const opts = { caller: c, text: String(b?.text || ""), extId: b?.conversation_id ? `ha:${b.conversation_id}${speaker ? `:${speaker.id}` : ""}` : undefined, extraSystem: extra };
+    const opts = { caller: c, text: String(b?.text || ""), extId: b?.conversation_id ? `ha:${b.conversation_id}${speaker ? `:${speaker.id}` : ""}` : undefined, extraSystem: extra,
+      ...(onText ? { onEvent: (e: AgentEvent) => { if (e.type === "text" && e.delta) onText(e.delta); } } : {}) };
     const r = asker ? await agent.turnOrLater(opts, cfg().voice.answer_within_s * 1000, (late) => agent.deliverLate(asker, late)) : await agent.turn(opts);
     return { speech: r.text, conversation_id: r.conversationId, person: c.scope.kind === "person" ? c.scope.person.id : null, speaker: speaker?.id ?? null, room: room ?? null };
+  };
+  app.post("/api/ha/conversation", async (req) => haConverse(req));
+  // The same, as lines of JSON: {"text": "..."} while the answer is written, then {"done": {...}} (or {"error": "..."}).
+  // HA's voice pipeline starts speaking after the first sentence instead of waiting for the last word.
+  // What was streamed and the final answer always add up: a late answer ("a bigger job") or the big
+  // model's answer after the small one handed over comes as more text, never as a correction.
+  app.post("/api/ha/conversation/stream", async (req, reply) => {
+    haCaller(req, (req.body as any)?.user_id ? String((req.body as any).user_id) : undefined);   // a bad token gets its 403 before the stream starts
+    const out = new PassThrough();
+    let sent = "", open = true;
+    const line = (o: object) => { if (open) out.write(JSON.stringify(o) + "\n"); };
+    const text = (d: string) => { if (open && d) { sent += d; line({ text: d }); } };
+    haConverse(req, text).then((r) => {
+      const rest = !sent ? r.speech : sent.endsWith(r.speech) ? "" : r.speech.startsWith(sent) ? r.speech.slice(sent.length) : `\n\n${r.speech}`;
+      text(rest);
+      line({ done: { ...r, speech: sent } });
+    }, (e: any) => {
+      app.log.warn({ err: e?.message || String(e) }, "streamed HA answer failed");
+      line({ error: e?.message || "Something went wrong." });
+    }).finally(() => { open = false; out.end(); });
+    return reply.header("content-type", "application/x-ndjson").header("cache-control", "no-store").send(out);
   });
   app.get("/api/ha/summary", async (req) => {
     const c = haCaller(req);

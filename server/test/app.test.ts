@@ -179,6 +179,25 @@ test("locks wait for an on-screen Yes, and only the same person on the same scre
   assert.equal(again.statusCode, 404);
 });
 
+test("Home Assistant: the streamed answer comes as text lines that add up to the final answer; a wrong token gets 403", async () => {
+  const tok = A.auth.addToken("ha", "ha-stream");
+  let n = 0;
+  script = () => (n++ === 0 ? { content: "Let me look.", tool_calls: [{ name: "home_control", args: { entity_id: "light.kitchen", service: "turn_off" } }] } : { content: "The kitchen light is off." });
+  const r = await A.app.inject({ method: "POST", url: "/api/ha/conversation/stream", headers: { authorization: `Bearer ${tok}` }, payload: { text: "kitchen light off", user_id: "ha-wiz", conversation_id: "01HS" } });
+  assert.equal(r.statusCode, 200);
+  assert.match(String(r.headers["content-type"]), /ndjson/);
+  const lines = r.body.trim().split("\n").map((l) => JSON.parse(l));
+  const said = lines.filter((l) => "text" in l).map((l) => l.text).join("");
+  const done = lines.at(-1).done;
+  assert.ok(done, r.body);
+  assert.equal(done.speech, said);
+  assert.match(said, /Let me look\.[\s\S]*The kitchen light is off\./);
+  assert.equal(done.person, "wizard");
+  const household = A.auth.addToken("household", "not-ha-stream");
+  assert.equal((await A.app.inject({ method: "POST", url: "/api/ha/conversation/stream", headers: { authorization: `Bearer ${household}` }, payload: { text: "x" } })).statusCode, 403);
+  assert.equal((await A.app.inject({ method: "POST", url: "/api/ha/conversation/stream", payload: { text: "x" } })).statusCode, 401);
+});
+
 test("the OpenAI-compatible endpoint answers as the token's scope", async () => {
   const tok = A.auth.addToken("household", "test-api");
   script = () => ({ content: "Hello from Faith" });

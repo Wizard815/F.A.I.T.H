@@ -14,8 +14,10 @@ FAITH runs in its own container; this integration connects the two:
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import timedelta
+import json
 import logging
 from pathlib import Path
 from typing import Any
@@ -59,6 +61,10 @@ class FaithAuthError(FaithError):
     """FAITH refused the token."""
 
 
+class FaithNoStream(FaithError):
+    """This FAITH is older than the streaming route."""
+
+
 class FaithClient:
     """Talks to FAITH's /api/ha endpoints."""
 
@@ -90,6 +96,36 @@ class FaithClient:
     async def converse(self, text: str, conversation_id: str | None, language: str, user_id: str | None, device_id: str | None, satellite_id: str | None) -> dict[str, Any]:
         return await self.request("POST", "/api/ha/conversation",
             {"text": text, "conversation_id": conversation_id, "language": language, "user_id": user_id, "device_id": device_id, "satellite_id": satellite_id}, timeout=180)
+
+    async def converse_stream(self, text: str, conversation_id: str | None, language: str, user_id: str | None, device_id: str | None, satellite_id: str | None) -> AsyncIterator[dict[str, Any]]:
+        """FAITH's answer as it's written: {"text": ...} pieces, then {"done": {...}}.
+        An older FAITH without the streaming route gets FaithNoStream, and the caller asks the old way."""
+        body = {"text": text, "conversation_id": conversation_id, "language": language, "user_id": user_id, "device_id": device_id, "satellite_id": satellite_id}
+        try:
+            async with self._session.post(
+                f"{self.url}/api/ha/conversation/stream", json=body,
+                headers={"Authorization": f"Bearer {self._token}"},
+                timeout=aiohttp.ClientTimeout(total=180),
+            ) as resp:
+                if resp.status == 404:
+                    raise FaithNoStream
+                if resp.status >= 400:
+                    data = await resp.json(content_type=None)
+                    raise FaithError((data or {}).get("error", f"HTTP {resp.status}"))
+                async for raw in resp.content:
+                    line = raw.decode("utf-8", "replace").strip()
+                    if not line:
+                        continue
+                    try:
+                        msg = json.loads(line)
+                    except ValueError:
+                        continue
+                    if "error" in msg:
+                        raise FaithError(str(msg["error"]))
+                    yield msg
+        except (aiohttp.ClientError, TimeoutError) as err:
+            _LOGGER.warning("Couldn't reach FAITH at %s: %s", self.url, err)
+            raise FaithError("FAITH isn't answering. Check that its container is running and the address in the FAITH integration.") from err
 
 
 @dataclass
