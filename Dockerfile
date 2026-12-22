@@ -7,6 +7,8 @@ COPY web/package.json web/
 RUN npm ci --no-audit --no-fund
 COPY server server
 COPY web web
+# The family web app (web/src/family) is the desktop app's screens.
+COPY desktop/src desktop/src
 RUN npm run build && npm prune --omit=dev
 
 FROM node:22-slim
