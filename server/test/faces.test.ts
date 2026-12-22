@@ -127,6 +127,29 @@ test("the card's camera only where face_camera is card, and only on a paired scr
   assert.equal(bad.statusCode, 400);
 });
 
+test("FAITH's web app on a paired screen: the browser's frames suggest who's there; someone else's face signs the person out", async () => {
+  const P = (url: string, cookie: Record<string, string>, payload: any = {}) => A.app.inject({ method: "POST", url, cookies: cookie, payload });
+  assert.equal((await P("/api/hub/face", {}, { image: pic("face:jo") })).statusCode, 403, "not a paired screen");
+  const pair = await A.app.inject({ method: "POST", url: "/api/pair", payload: { code: A.auth.pairCode("kiosk1") } });
+  const dev = { faith_device: String(pair.cookies.find((c: any) => c.name === "faith_device")!.value) };
+  const ses0 = (await A.app.inject({ url: "/api/session", cookies: dev })).json();
+  assert.equal(ses0.face_scan, true);
+  assert.equal(ses0.household, true);
+  await wait();
+  const r = await P("/api/hub/face", dev, { image: pic("face:wizard") });
+  assert.equal(r.statusCode, 200, r.body);
+  assert.equal(r.json().suggested, "wizard");
+  const inn = await P("/api/auth/face", dev, { person: "wizard" });
+  assert.equal(inn.statusCode, 200, inn.body);
+  const both = { ...dev, faith_session: String(inn.cookies.find((c: any) => c.name === "faith_session")!.value) };
+  assert.equal((await A.app.inject({ url: "/api/session", cookies: both })).json().person.id, "wizard");
+  await wait();
+  await P("/api/hub/face", both, { image: pic("face:jo") });
+  const after = (await A.app.inject({ url: "/api/session", cookies: both })).json();
+  assert.equal(after.person, null, "Jo stepped up: Wizard is signed out");
+  assert.equal(after.household, true);
+});
+
 test("an HA camera (face_camera: camera.*): snapshots only while someone's there", async () => {
   cameras["camera.front_door"] = Buffer.from("face:robin");
   const before = vid.faces.calls;

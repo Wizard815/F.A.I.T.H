@@ -251,6 +251,7 @@ hub:
   away_seconds: 45               # with a camera: sign out once nobody's there and nobody's tapped for this long
   max_idle_seconds: 900          # with a camera: sign out after this long without a tap, even if someone's there
   max_hours: 8
+  new_face_signs_out: true       # with face ID on a screen: someone else's face signs the person out
   show_people_to_unpaired: false
   pin_on_personal_devices: false # PINs only on paired screens
   devices:

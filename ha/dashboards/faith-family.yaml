@@ -6,6 +6,16 @@
 # cards then show that person's view (their HA user, mapped with ha_user_id).
 title: FAITH
 views:
+  - title: FAITH                    # one tab with everything: three layouts (Voice focus, panel, dashboard)
+    path: faith
+    icon: mdi:hexagon-multiple
+    type: panel
+    theme: FAITH
+    cards:
+      - type: custom:faith-home-card
+        screen: kitchen
+        layout: dashboard
+
   - title: Home                     # the wall tablet: tap FAITH to talk
     path: home
     icon: mdi:hexagon-multiple
