@@ -1,0 +1,12 @@
+# FAITH's wake word, with her second check, on an ESP32-S3 with PSRAM (the BOX family).
+micro_wake_word:
+  models:           # one model, not a list with a dash: that replaces the firmware's list instead of adding to it
+    id: faith
+    model: models/faith.json
+
+voice_assistant:
+  wake_word_audio:
+    buffer_duration: 2000ms     # "okay faith" said slowly still fits
+  on_client_connected:
+    # With FAITH checking each wake, the node can listen more eagerly: 0.85 instead of 0.97.
+    - lambda: "id(faith).set_probability_cutoff(id(va).is_wake_word_audio_active() ? 217 : 247);"

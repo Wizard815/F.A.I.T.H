@@ -1,0 +1,17 @@
+# What every FAITH voice node shares: its name, Wi-Fi, and the encrypted link to Home Assistant.
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  name_add_mac_suffix: false
+
+api:
+  encryption:
+    key: !secret faith_node_api_key
+
+ota:
+  - id: !extend ota_esphome
+    password: !secret faith_node_ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
