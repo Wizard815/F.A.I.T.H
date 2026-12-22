@@ -89,6 +89,11 @@ const PROMISE = /^\W*(?:(?:sure|okay|ok|certainly|of course)[,.!]?\s+)?(?:i will
 /** "I'll check the list for you", said instead of checking. Only a problem when no tool ran. */
 export const onlyPromised = (answer: string) => PROMISE.test(answer.replace(/[\u2018\u2019]/g, "'"));
 
+const CLAIM = /\b(?:i(?:'ve| have)?(?: just| also)? (?:added|put|removed|deleted|ticked|marked|created|scheduled|set|turned|sent|booked|moved|updated)|(?:has|have) been (?:added|removed|created|scheduled|sent|updated|marked)|(?:is|are) now on (?:the|your) (?:\w+ )?list)\b/i;
+/** The answer says something was changed. True or not is for the caller, who knows whether a tool did it. */
+export const claimsChange = (answer: string) => CLAIM.test(answer.replace(/[\u2018\u2019]/g, "'"));
+export const CLAIM_NUDGE = "No tool changed anything just now, so nothing was done. If I asked for a change, call the right tool for it now. If I didn't, answer again without saying you changed something.";
+
 /** The small model's shortlist leaves out Home Assistant's own version of a tool FAITH already has:
  *  two calendars or two grocery lists to choose from is one too many, and HA's wants exact names. */
 export function withoutTwins(tools: Tool[], question: string): Tool[] {
@@ -102,7 +107,7 @@ export function withoutTwins(tools: Tool[], question: string): Tool[] {
 export class FirstSentence {
   private held = "";
   released = false;
-  constructor(private send: (delta: string) => void, private ready: () => boolean = () => true) {}
+  constructor(private send: (delta: string) => void, private ready: () => boolean = () => true, private changed: () => boolean = () => true) {}
   /** Returns true when the first sentence gives up. */
   add(delta: string): boolean {
     if (this.released) { this.send(delta); return false; }
@@ -111,10 +116,12 @@ export class FirstSentence {
     const now = visible(this.held).split("\n\n").at(-1)!.trimStart();
     if (!/[.!?]\s/.test(now) && now.length < 200) return false;
     if (gaveUp(now)) return true;
-    if (!this.ready() || onlyPromised(now)) return false;   // wait and see whether it does
+    if (!this.ready() || onlyPromised(now) || (claimsChange(now) && !this.changed())) return false;   // wait and see whether it does
     this.release();
     return false;
   }
+  /** Forget what was held: another answer is coming. */
+  drop() { this.held = ""; }
   release() { if (this.released) return; this.released = true; if (this.held) this.send(this.held); this.held = ""; }
 }
 

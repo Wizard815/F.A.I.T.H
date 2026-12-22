@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dateNote, directAsk, directSay } from "../src/harness/direct.js";
+import { askedBefore, dateNote, directAsk, directSay, settledOn } from "../src/harness/direct.js";
 
 const today = "2026-12-21"; // a Monday
 const ev = (title: string, start: string, calendar = "Anderson Family") => ({ title, start, end: start, all_day: !start.includes("T"), calendar });
@@ -74,6 +74,13 @@ test("trash, and a follow-up about another day", () => {
   const first = directAsk("what's happening on christmas", today)!;
   assert.equal((directAsk("and the day after?", today, first) as any).args.start, "2026-12-26");
   assert.equal((directAsk("what about new year's eve", today, first) as any).args.start, "2026-12-31");
+  const byModel = askedBefore("could mom come over on christmas maybe", today);
+  assert.equal((directAsk("and the day after?", today, byModel) as any).args.start, "2026-12-26", "after a question a model answered too");
+  assert.equal((directAsk("what about tomorrow", today, askedBefore("is it cold on christmas", today)) as any).day, "2026-12-22");
+  const when = directAsk("when is the dentist", today)!;
+  assert.equal((directAsk("and the day after?", today, settledOn(when, { events }, today)) as any).args.start, "2026-12-29", "from the day the answer gave");
+  assert.equal(askedBefore("christmas or new year's eve?", today), undefined);
+  assert.deepEqual((directAsk("what's happening at the end of the month", today) as any).args, { start: "2026-12-25", days: 7 });
   assert.equal(directAsk("and the day after?", today), undefined, "nothing came before it");
 });
 

@@ -27,7 +27,7 @@ export function sayDay(day: string, today: string) {
 
 /** The days a phrase means: "today", "friday", "this week", "christmas", "december 28". */
 function span(phrase: string, today: string): { start: string; days: number; label: string } | undefined {
-  const p = phrase.trim().replace(/^(?:on|for|over|during)\s+/, "").replace(/^the\s+/, "").replace(/^(?:this )?coming\s+/, "").replace(/\s+(?:morning|afternoon|evening|night)$/, "");
+  const p = phrase.trim().replace(/^(?:on|for|over|during|at|by)\s+/, "").replace(/^the\s+/, "").replace(/^(?:this )?coming\s+/, "").replace(/\s+(?:morning|afternoon|evening|night)$/, "");
   const one = (start: string) => ({ start, days: 1, label: sayDay(start, today) });
   if (p === "day after tomorrow") return one(plus(today, 2));
   // "The day after Christmas", "the day before the 28th", "a week from Wednesday".
@@ -54,6 +54,10 @@ function span(phrase: string, today: string): { start: string; days: number; lab
   if (next) {
     const n = ({ two: 2, three: 3, four: 4, few: 3 } as Record<string, number>)[next[1]] ?? Number(next[1]), days = next[2] === "weeks" ? n * 7 : n;
     return days >= 1 && days <= 42 ? { start: today, days, label: `in the next ${days} days` } : undefined;
+  }
+  if (/^(?:end of (?:the|this) month|rest of the month)$/.test(p)) {
+    const last = iso(new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0))), from = p.startsWith("rest") || plus(last, -6) < today ? today : plus(last, -6);
+    return { start: from, days: Math.round((Date.parse(last) - Date.parse(from)) / 86400_000) + 1, label: `by ${sayDay(last, today)}` };
   }
   if (p === "next week") return { start: plus(today, ((8 - weekday(today)) % 7) || 7), days: 7, label: "next week" };   // from Monday
   if (p === "weekend" || p === "this weekend") {
@@ -85,6 +89,17 @@ export function dateNote(text: string, today: string): string | undefined {
     if (s) notes.set(m.toLowerCase(), `${m} = ${s.days === 1 ? `${sayDay(s.start, today)} (${s.start})` : `${sayDay(s.start, today)} (${s.start}) for ${s.days} days`}`);
   }
   return notes.size ? `[${[...notes.values()].slice(0, 4).join("; ")}.]` : undefined;
+}
+
+/** The look-up a question was, even if a model answered it, so a follow-up ("and the day after?") has a day to go from. */
+export function askedBefore(text: string, today: string): Direct | undefined {
+  const ask = directAsk(text, today);
+  if (ask) return ask;
+  const all = [...text.replace(/[\u2018\u2019]/g, "'").matchAll(PHRASE)].map(([m]) => span(m.toLowerCase(), today)).filter((s) => !!s);
+  const s = all.length === 1 ? all[0] : undefined;   // two days named: which one the follow-up means isn't clear
+  if (!s) return undefined;
+  return /\b(?:weather|rain|snow|forecast|cold|hot|warm)\b/i.test(text) ? (s.days === 1 ? { kind: "weather", tool: "board_weather", args: {}, day: s.start } : undefined)
+    : { kind: "days", tool: "calendar_events", args: { start: s.start, days: s.days }, label: s.label };
 }
 
 const SMALL = new Set("the a an our my next is day days it on in for of to event s".split(" "));
@@ -139,6 +154,14 @@ export function directAsk(text: string, today: string, last?: Direct): Direct | 
     if (words.length && words.length <= 4) return { kind: "when", tool: "calendar_events", args: { start: today, days: 42 }, words };
   }
   return undefined;
+}
+
+/** The one day an answer was about, so "and the day after?" goes from there ("When is the dentist?" -> that day). */
+export function settledOn(a: Direct, out: any, today: string): Direct {
+  if (a.kind !== "when") return a;
+  const days = new Set((out?.events ?? []).filter((e: any) => { const t = new Set(wordsOf(String(e.title))); return a.words.every((w) => t.has(w)); }).map((e: any) => String(e.start).slice(0, 10)));
+  const day = [...days].sort()[0] as string | undefined;   // the next one, which is what the answer said
+  return day ? { kind: "days", tool: "calendar_events", args: { start: day, days: 1 }, label: sayDay(day, today) } : a;
 }
 
 const join = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);

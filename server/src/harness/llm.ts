@@ -49,6 +49,8 @@ export type LoopOpts = {
   /** The turn isn't done until one of these tools ran ("remember ..." needs a save): if the model stops
    *  without one, it is told `nudge` once and goes on. */
   mustUse?: { tools: string[]; nudge: string };
+  /** Out of steps: one more call that may not use a tool, so what was found still gets said. */
+  lastWord?: boolean;
 };
 
 /** Run the loop, streaming text when the server streams. Servers that ignore
@@ -68,7 +70,9 @@ export async function runLoop(o: LoopOpts): Promise<{ text: string; toolsUsed: s
     }
   };
   const emit = o.onEvent ?? (() => {});
-  for (let round = 0; round < o.maxRounds; round++) {
+  for (let round = 0; round < o.maxRounds + (o.lastWord ? 1 : 0); round++) {
+    const last = round === o.maxRounds;
+    if (last) msgs.push({ role: "user", content: "Answer me now, in a sentence or two, from what the tools gave you. If it isn't there, say so." });
     needModelCalls();
     // Wait for a turn at the model (quick questions first), and hold it only while it answers.
     const release = o.gate ? await o.gate.acquire(o.background) : () => {};
@@ -82,7 +86,7 @@ export async function runLoop(o: LoopOpts): Promise<{ text: string; toolsUsed: s
         try {
           res = await fetch(`${o.baseUrl}/chat/completions`, { method: "POST", signal,
             headers: modelHeaders(o.key, { background: o.background?.() }),
-            body: JSON.stringify({ model: o.model || undefined, messages: msgs, tools: tools.length ? tools : undefined, temperature: o.temperature, stream: true,
+            body: JSON.stringify({ model: o.model || undefined, messages: msgs, tools: tools.length ? tools : undefined, temperature: o.temperature, stream: true, ...(last && tools.length ? { tool_choice: "none" } : {}),
               ...(o.thinking === false ? { chat_template_kwargs: { enable_thinking: false } } : {}) }) });
         } catch (e: any) {
           if (o.signal?.aborted) throw new ModelError(499, "Stopped.");
@@ -133,6 +137,7 @@ export async function runLoop(o: LoopOpts): Promise<{ text: string; toolsUsed: s
     const said = visible(text);
     full += said;
     const real = calls.filter(Boolean).map((c, i) => ({ ...c, id: c.id || `call_${round}_${i}` }));
+    if (last && real.length) break;   // still reaching for tools: it ran out after all
     if (!real.length) {
       const must = o.mustUse;
       if (!must || nudged || round + 1 >= o.maxRounds || used.some((u) => must.tools.includes(u))) return { text: full.trim(), toolsUsed: used, timings };

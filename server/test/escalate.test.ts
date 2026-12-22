@@ -158,3 +158,33 @@ test("the small model isn't offered Home Assistant's twin of a tool FAITH has", 
   assert.ok(withoutTwins(all, "what chores are left").some((t) => t.name === "todo__get_items"), "other lists still need it");
   assert.equal(withoutTwins(all.slice(1, 2), "calendar").length, 1, "kept when FAITH has none");
 });
+
+test("\"I've added it\" with nothing added is never shown: handed over, or told once when there's no bigger model", async () => {
+  let k = 0;
+  const seen: string[] = [], ask = () => A.agent.turn({ ...ha(), text: "stick a note about eggs on the fridge", onEvent: (e) => { if (e.type === "text") seen.push(e.delta); } });
+  script = (req) => (req.model === "faith-small" ? { content: "I have added eggs to the note." } : { content: "Which note?" });
+  assert.equal((await ask()).text, "Which note?");
+  assert.equal(seen.splice(0).join("").trim(), "Which note?");
+  const was = cfg;
+  try {
+    cfg = conf({ channels: ["ha"], model: "faith-small", escalate: false });
+    script = (req) => (lastTool(req) ? { content: "I've added eggs." } : ++k === 1 ? { content: "I've added eggs to the note." } : { tool_calls: [{ name: "note_add", args: { text: "eggs" } }] });
+    const before = srv.seen.filter((s) => s.tool === "note_add").length;
+    assert.equal((await ask()).text, "I've added eggs.");
+    assert.equal(srv.seen.filter((s) => s.tool === "note_add").length, before + 1, "this time it really was");
+    assert.equal(seen.join("").trim(), "I've added eggs.", "said once");
+    seen.length = 0;
+    script = () => ({ content: "I've added eggs to the note." });
+    assert.match((await ask()).text, /nothing has changed/, "still claiming it: the truth instead");
+    assert.match(seen.join(""), /^I didn't manage/);
+  } finally { cfg = was; }
+});
+
+test("out of steps with no bigger model: one last call without tools says what was found", async () => {
+  const was = cfg;
+  try {
+    cfg = conf({ channels: ["ha"], model: "faith-small", escalate: false, max_rounds: 2 });
+    script = (req) => (req.tool_choice === "none" ? { content: "Sunny." } : { tool_calls: [{ name: "weather_today", args: { n: req.messages.length } }] });
+    assert.equal((await A.agent.turn({ ...ha(), text: "sunny or not" })).text, "Sunny.");
+  } finally { cfg = was; }
+});

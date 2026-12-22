@@ -82,6 +82,8 @@ const MEANS: [RegExp, string][] = [
   [/\b(outside|outdoors?|rain\w*|snow\w*|umbrella|jacket|coat|forecast|sunny|windy|hot|cold|warm)\b/i, "weather"],
   [/\b(calendar|schedule|appointments?|busy|free|going on|this week|tonight|tomorrow|weekend)\b/i, "calendar events"],
   [/\b(grocer(?:y|ies)|shopping|store|buy)\b/i, "shopping list"],
+  [/\b(?:put|add|get|need|stick)\b.*\blist\b|\b(?:out of|running low on|low on)\b/i, "add item shopping list"],
+  [/\b(?:warmer|colder|hotter|cooler|freezing|chilly|degrees|temperature|temp)\b/i, "weather"],
 ];
 
 /** Shared words between the question and the tool (its name counts double). */

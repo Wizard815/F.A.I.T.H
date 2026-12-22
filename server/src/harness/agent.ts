@@ -7,9 +7,9 @@ import { quickRead } from "../connectors/homeassistant.js";
 import { newId } from "../secrets.js";
 import { scopeKey, speakerLabel, who, type Caller } from "../scope.js";
 import { ModelError, runLoop, type LoopEvent, type Msg, type Timing } from "./llm.js";
-import { dateNote, directAsk, directSay, type Direct } from "./direct.js";
+import { askedBefore, dateNote, directAsk, directSay, settledOn, type Direct } from "./direct.js";
 import { clockLine, systemPrompt } from "./prompt.js";
-import { biggerJob, FirstSentence, gaveUp, onlyPromised, withoutTwins, leanOn, leanPrompt, slim } from "./lean.js";
+import { biggerJob, claimsChange, CLAIM_NUDGE, FirstSentence, gaveUp, onlyPromised, withoutTwins, leanOn, leanPrompt, slim } from "./lean.js";
 import { ToolRouter } from "./router.js";
 import { ModelGate } from "./gate.js";
 import { check, checked } from "./checker.js";
@@ -34,6 +34,7 @@ export type TurnResult = { conversationId: string; text: string; toolsUsed: stri
   /** Done by HA's own sentence matcher, without the model. */
   quick?: boolean };
 
+const NOT_DONE = "I didn't manage to do that, so nothing has changed. Try saying it another way.";
 /** Today at home, YYYY-MM-DD. */
 const homeDay = () => new Intl.DateTimeFormat("en-CA", { timeZone: houseZone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const PENDING_TTL = 10 * 60_000;
@@ -213,21 +214,24 @@ export class Agent {
   }
   private quickWarned = false;
 
-  private lastAsk = new Map<string, { ask: Direct; at: number }>();
+  private lastAsk = new Map<string, { ask: Direct; at: number; text: string }>();
   /** A plain look-up on a lean channel (the grocery list, the weather, what's on a day): answered from the
    *  data (direct.ts), with this view's own tools and through wrap like any call. Any doubt: null, and a model answers. */
   private async direct(c: Caller, text: string, tools: Tool[], conv: { id: string }, emit: (e: AgentEvent) => void): Promise<TurnResult | null> {
     const today = homeDay();
-    const before = this.lastAsk.get(conv.id);
+    // The look-up before, kept (a follow-up on a follow-up), or worked out from the question a model answered.
+    const kept = this.lastAsk.get(conv.id);
     this.lastAsk.delete(conv.id);
-    const ask = directAsk(text, today, before && Date.now() - before.at < 5 * 60_000 ? before.ask : undefined), t = ask && tools.find((x) => x.name === ask.tool && !x.write && (x.connector === this.registry.ha?.id || x.connector === "board"));
+    const said = this.db.prepare("SELECT content, created_at FROM messages WHERE conversation_id = ? AND role = 'user' ORDER BY id DESC LIMIT 1").get(conv.id) as { content: string; created_at: number } | undefined;
+    const before = kept && kept.text === said?.content && Date.now() - kept.at < 5 * 60_000 ? kept.ask : said && Date.now() - said.created_at < 5 * 60_000 ? askedBefore(said.content, today) : undefined;
+    const ask = directAsk(text, today, before), t = ask && tools.find((x) => x.name === ask.tool && !x.write && (x.connector === this.registry.ha?.id || x.connector === "board"));
     if (!ask || !t) return null;
     const pending: TurnResult["pending"] = [], requests: TurnResult["requests"] = [];
     const [w] = this.wrap(c, [t], conv.id, pending, requests, () => {});
-    const reply = directSay(ask, await w.run(ask.args).catch(() => undefined), today);
+    const out = await w.run(ask.args).catch(() => undefined), reply = directSay(ask, out, today);
     if (!reply) return null;
     if (this.lastAsk.size > 200) this.lastAsk.clear();
-    this.lastAsk.set(conv.id, { ask, at: Date.now() });
+    this.lastAsk.set(conv.id, { ask: settledOn(ask, out, today), at: Date.now(), text });
     emit({ type: "tool", name: t.name });
     this.save(conv.id, "user", text);
     this.save(conv.id, "assistant", reply);
@@ -367,25 +371,35 @@ export class Agent {
     // What's on a list comes from the list: without a tool, the small model has said "it's empty" when it wasn't.
     const mustLook = /\b(?:grocer|shopping list|(?:from|at) the store)/i.test(text);
     let looked = false;
-    const held = small ? new FirstSentence((delta) => emit({ type: "text", delta }), () => looked || !mustLook) : undefined;
-    const giveUp = () => { if (untouched()) { handed.why = "the small model had no answer"; handOver.abort(); } else held?.release(); };
+    const held = lean ? new FirstSentence((delta) => emit({ type: "text", delta }), () => looked || !mustLook, () => !untouched()) : undefined;
+    const giveUp = () => { if (small && untouched()) { handed.why = "the small model had no answer"; handOver.abort(); } else held?.release(); };
     const heard = held ? (e: AgentEvent) => { if (e.type === "tool") looked = true; if (e.type !== "text") emit(e); else if (held.add(e.delta)) giveUp(); } : emit;
     const ready = Date.now();
-    const run = () => runLoop({
+    const run = (again: Msg[] = []) => runLoop({
       thinking: cfg.model.thinking,
       baseUrl: cfg.model.base_url, model: images.length && cfg.model.vision_model ? cfg.model.vision_model : lean && cfg.lean.model ? cfg.lean.model : cfg.model.model, key: envValue(cfg.model.api_key_env, this.env), temperature: cfg.model.temperature, timeoutMs: cfg.model.timeout_s * 1000,
-      messages: [{ role: "system", content: system }, ...past, userMsg],
+      messages: [{ role: "system", content: system }, ...past, userMsg, ...again],
       tools: this.wrap(c, fit(small ? [...offered, bigger] : offered), conv.id, pending, requests, shows, seen),
       callable: offered.length < set.tools.length ? this.wrap(c, fit(set.tools.filter((t) => !offered.includes(t))), conv.id, pending, requests, shows, seen) : undefined, maxRounds: lean ? cfg.lean.max_rounds : cfg.model.max_rounds, onEvent: heard,
       signal: small ? (o.signal ? AbortSignal.any([o.signal, handOver.signal]) : handOver.signal) : o.signal,
       gate: this.gate, background: () => !!o.job?.background,
+      lastWord: lean && !small,
       mustUse: memory ? { tools: [memory.name], nudge: rememberNudge(memory.name) } : undefined,
     });
     let result: Awaited<ReturnType<typeof run>>;
     try {
       result = await run();
       const last = result.text.split("\n\n").at(-1)!;
-      if (held && !held.released && (!result.text || result.ranOut || gaveUp(last) || (!result.toolsUsed.length && (mustLook || onlyPromised(last))))) giveUp();
+      // "I've added it" with nothing added: the small model hands over; one that can't is told, once.
+      const unbacked = claimsChange(result.text) && untouched();
+      if (held && !held.released && unbacked) {
+        if (small) giveUp();
+        else { held.drop(); result = await run([{ role: "assistant", content: result.text }, { role: "user", content: CLAIM_NUDGE }]);
+          // Told, and still claiming it: say the truth. (A question about earlier, "did you add milk?", may well be answered "I added it".)
+          if (claimsChange(result.text) && untouched() && !/^\W*(?:did|have|has|was|were|is|are|what|when|who|which)\b/i.test(text)) { held.drop(); emit({ type: "text", delta: NOT_DONE }); result = { ...result, text: NOT_DONE }; }
+        }
+      }
+      if (small && held && !held.released && (!result.text || result.ranOut || gaveUp(last) || (!result.toolsUsed.length && (mustLook || onlyPromised(last))))) giveUp();
       if (handOver.signal.aborted) throw new ModelError(499, "Handed over.");
       held?.release();
     } catch (e) {
