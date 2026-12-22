@@ -11,7 +11,11 @@ export type State = {
   /** "os": the key is encrypted by the OS keychain; "file": no keyring (Linux), a file only this user can read. */
   keyring: "os" | "file";
   platform: string;
+  /** FAITH's web app on a paired family screen (web/docs: docs/web.md): nobody signed in = everyone's view. */
+  screen?: ScreenState;
 };
+export type ScreenState = { id: string; name: string; faceScan: boolean; faceUnlock: boolean; suggested: string | null; remaining: number | null };
+export type ScreenPerson = Person & { pin: boolean };
 
 export type FaithBridge = {
   state(): Promise<State>;
@@ -61,6 +65,16 @@ export type FaithBridge = {
   onShow(cb: (tab: "ask" | "board" | "projects" | "inbox") => void): () => void;
   /** The tray changed the layout. */
   onLayout(cb: (layout: State["settings"]["layout"]) => void): () => void;
+  // Only on a shared screen in the browser (the desktop app has none of these).
+  /** Make this browser a family screen with a code from the admin console (Tokens & screens). */
+  pair?(code: string): Promise<State>;
+  people?(): Promise<ScreenPerson[]>;
+  pinSignIn?(person: string, pin: string): Promise<State>;
+  faceSignIn?(person: string): Promise<State>;
+  /** One frame from the screen's camera (data URL): who FAITH sees, if anyone it knows. */
+  faceFrame?(image: string): Promise<string | null>;
+  /** A tap or key: keeps the signed-in person's time on the screen going. */
+  activity?(): Promise<void>;
 };
 
 export const CHANNELS = [

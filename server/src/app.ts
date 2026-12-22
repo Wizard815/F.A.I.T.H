@@ -188,6 +188,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
       remaining_seconds: p && c?.session ? auth.remaining(c.session) : null,
       suggested: device ? presence.face(device.id) ?? null : null,
       face_unlock: !!dev?.face_unlock,
+      face_scan: dev?.face_camera === "card" && faces.enabled(),
       presence: device && dev?.presence_entity ? presence.state(device.id)?.present ?? null : null,
       passkeys_possible: (() => { try { passkeys.rp(origin(req)); return true; } catch { return false; } })(),
       can_approve: !!c && approvals.canApprove(c),
@@ -516,7 +517,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
     return { ...s, hubs, pending_approvals: approvals.pendingCount(), integrations: { checked: checked.length, down: health.down().map((x) => x.label) } };
   });
 
-  const ctx = { notes, cfg, db, env, auth, agent, approvals, registry, rewards, voices, faces, presence, notifier, routines, skills, passkeys, apiCaller, needAdmin, needAdminReader, person, health };
+  const ctx = { notes, cfg, db, env, auth, agent, approvals, registry, rewards, voices, faces, presence, notifier, routines, skills, passkeys, apiCaller, caller, needAdmin, needAdminReader, person, health };
   registerHaRoutes(app, ctx);
   registerAdminRoutes(app, ctx);
   registerMcpRoutes(app, { agent, registry, apiCaller, name: () => cfg().name });

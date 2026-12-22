@@ -54,6 +54,9 @@ export class Presence {
     return this.cfg().people.find((p) => p.id === name || p.name.toLowerCase() === name || p.face_names?.some((f) => f.toLowerCase() === name))?.id;
   }
 
+  /** When the face that face() reports was last seen (0: none). */
+  faceAt(deviceId: string): number { return this.face(deviceId) ? this.states.get(deviceId)!.faceAt : 0; }
+
   /** FAITH's own face ID saw this (a person id), or nobody it knows (null: an earlier sighting stops counting). */
   saw(deviceId: string, personId: string | null) {
     const prev = this.states.get(deviceId) ?? { present: null, since: this.now(), face: null, faceAt: 0 };

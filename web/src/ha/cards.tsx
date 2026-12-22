@@ -558,8 +558,9 @@ function HubCard({ api, config }: { api: Api; config: CardConfig }) {
   const leaving = useSignOutIn(api, data, load);
   const shared = !!api.screen && !!data && !data.person;
   useEffect(() => { if (shared && data?.can_sign_in) loadPeople(api).then(setPeople).catch(() => {}); }, [shared, data?.can_sign_in, data?.hub?.person.id]);
-  // FAITH's own face ID with this tablet's camera (face_camera: card): light up whoever it sees.
-  const camErr = useFaceScan(api, !!(shared && people?.face_scan && !data?.hub && !pick), (id) => setPeople((p) => (p && p.suggested !== id ? { ...p, suggested: id } : p)));
+  // FAITH's own face ID with this tablet's camera (face_camera: card): light up whoever it sees,
+  // and keep looking while someone's signed in: someone else's face signs them out (hub.new_face_signs_out).
+  const camErr = useFaceScan(api, !!(shared && people?.face_scan && !pick && !teaching), (id) => setPeople((p) => (p && p.suggested !== id ? { ...p, suggested: id } : p)));
 
   const me = data?.hub?.person ?? data?.person ?? null;
   const last = [...c.lines].reverse().find((l) => !l.me && !l.confirm && !l.waiting);

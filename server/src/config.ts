@@ -250,7 +250,7 @@ export type Config = {
   groups: Group[];
   roles: Record<PolicyName, RolePolicy>;
   connectors: Connector[];
-  hub: { idle_seconds: number; away_seconds: number; max_idle_seconds: number; max_hours: number; show_people_to_unpaired: boolean; pin_on_personal_devices: boolean; devices: HubDevice[] };
+  hub: { idle_seconds: number; away_seconds: number; max_idle_seconds: number; max_hours: number; new_face_signs_out: boolean; show_people_to_unpaired: boolean; pin_on_personal_devices: boolean; devices: HubDevice[] };
   personal: { idle_days: number; max_days: number };
   voice: { confirm_on_voice: boolean; stt_model: string; tts_model: string; tts_voice: string; speak_replies: boolean;
     /** Spoken requests (HA Assist) wait less: a bigger job says so and goes to the person's chat and phone. */
@@ -660,7 +660,7 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
       thinking: thinking(m.thinking, "model.thinking"),
     },
     people, groups, roles, connectors,
-    hub: { idle_seconds: num(h.idle_seconds, 120), away_seconds: num(h.away_seconds, 45), max_idle_seconds: num(h.max_idle_seconds, 900), max_hours: num(h.max_hours, 8),
+    hub: { idle_seconds: num(h.idle_seconds, 120), away_seconds: num(h.away_seconds, 45), max_idle_seconds: num(h.max_idle_seconds, 900), max_hours: num(h.max_hours, 8), new_face_signs_out: bool(h.new_face_signs_out, true),
       show_people_to_unpaired: bool(h.show_people_to_unpaired, false), pin_on_personal_devices: bool(h.pin_on_personal_devices, false), devices },
     personal: { idle_days: num(raw.personal?.idle_days, 14), max_days: num(raw.personal?.max_days, 30) },
     memory: { file_conversations: bool(raw.memory?.file_conversations, true) },

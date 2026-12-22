@@ -3,7 +3,7 @@
 // browser's session cookie (Authentik in front of FAITH, or a FAITH password) instead of a key.
 // Nothing here holds a token: the cookie is httpOnly, and FAITH decides what this person sees.
 import { NOT_ANSWERING, parseSse, type ChatEvent, type InboxItem, type Person } from "@desktop/faith";
-import type { FaithBridge, State } from "@desktop/shared";
+import type { FaithBridge, ScreenPerson, State } from "@desktop/shared";
 
 type Settings = State["settings"];
 const DEFAULTS: Settings = { readAloud: false, notifications: false, startAtLogin: false, shortcut: "", layout: "voice-dashboard" };
@@ -96,10 +96,12 @@ export function webBridge(fetcher: typeof fetch = (...a) => fetch(...a)): FaithB
   async function state(): Promise<State> {
     const s: any = await json("GET", "/api/session").catch((e) => { throw e instanceof Problem ? e : new Problem(NOT_ANSWERING); });
     const p: Person | undefined = s?.person ? { id: s.person.id, name: s.person.name, role: s.person.role, color: s.person.color } : undefined;
-    if (p && kept.person && kept.person !== p.id) keep({ conversationId: undefined, inboxSeen: undefined });   // someone else on this browser
+    // Someone else on this browser (or a shared screen back to everyone): a fresh chat.
+    if ((kept.person ?? null) !== (p?.id ?? null)) { watching?.abort(); watching = undefined; inbox = []; unread = 0; keep({ conversationId: undefined, inboxSeen: undefined, person: p?.id }); }
     person = p;
-    if (p) { keep({ person: p.id }); void watch(); }
-    return { signedIn: !!p, url: location.origin, person: p, settings: kept.settings, keyring: "os", platform: "web" };
+    if (p) void watch();
+    const screen = s?.device ? { id: String(s.device.id), name: String(s.device.name || s.device.id), faceScan: !!s.face_scan, faceUnlock: !!s.face_unlock, suggested: s.suggested ?? null, remaining: s.remaining_seconds ?? null } : undefined;
+    return { signedIn: !!p, url: location.origin, person: p, settings: kept.settings, keyring: "os", platform: "web", ...(screen ? { screen } : {}) };
   }
 
   return {
@@ -185,6 +187,15 @@ export function webBridge(fetcher: typeof fetch = (...a) => fetch(...a)): FaithB
     async openLink(url) { if (/^https?:\/\//.test(url)) window.open(url, "_blank", "noopener,noreferrer"); },
     async inbox() { return inbox; },
     async markRead() { unread = 0; inboxH.emit(inbox, unread); },
+    async pair(code) { await json("POST", "/api/pair", { code: code.trim() }); return state(); },
+    async people() {
+      const list: any[] = await json("GET", "/api/people");
+      return list.map((p): ScreenPerson => ({ id: p.id, name: p.name, role: p.role, color: p.color, pin: !!p.methods?.pin }));
+    },
+    async pinSignIn(id, pin) { await json("POST", "/api/auth/pin", { person: id, pin }); return state(); },
+    async faceSignIn(id) { await json("POST", "/api/auth/face", { person: id }); return state(); },
+    async faceFrame(image) { const d: any = await json("POST", "/api/hub/face", { image }, 20_000); return d?.suggested ?? null; },
+    async activity() { await json("POST", "/api/activity", {}).catch(() => {}); },
     onChat: chat.on, onInbox: inboxH.on, onStatus: status.on, onSignedOut: signedOutH.on, onAsk: askH.on, onShow: show.on, onLayout: layout.on,
   };
 }

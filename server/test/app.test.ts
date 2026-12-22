@@ -94,6 +94,24 @@ test("the household view uses the blanket tokens; signing in switches to the per
   assert.equal(back.household, true);
 });
 
+test("someone else's face on a shared screen signs the person out, back to the household view", async () => {
+  const dev = await pairedHub();
+  A.presence.saw("kitchen", "kid"); // seen before Wizard signed in: doesn't count
+  await new Promise((r) => setTimeout(r, 5));
+  const ses = cookies(await A.app.inject({ method: "POST", url: "/api/auth/pin", cookies: { faith_device: dev }, payload: { person: "wizard", pin: "2468" } })).faith_session;
+  const look = async () => (await A.app.inject({ url: "/api/session", cookies: { faith_device: dev, faith_session: ses } })).json();
+  assert.equal((await look()).person?.id, "wizard");
+  await new Promise((r) => setTimeout(r, 5));
+  A.presence.saw("kitchen", "wizard"); // their own face keeps them in
+  assert.equal((await look()).person?.id, "wizard");
+  await new Promise((r) => setTimeout(r, 5));
+  A.presence.saw("kitchen", "kid");
+  const back = await look();
+  assert.equal(back.person, null);
+  assert.equal(back.household, true);
+  A.presence.saw("kitchen", null);
+});
+
 test("PINs don't work off the paired screens; passwords do", async () => {
   const r = await A.app.inject({ method: "POST", url: "/api/auth/pin", payload: { person: "wizard", pin: "2468" } });
   assert.equal(r.statusCode, 403);

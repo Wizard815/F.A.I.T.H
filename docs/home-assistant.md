@@ -54,6 +54,7 @@ The sidebar page is FAITH inside a frame. Browsers only send FAITH's sign-in coo
 Point each screen's `presence_entity` at a sensor that says someone is in front of it: Frigate's person occupancy for that camera zone, an mmWave sensor, and so on.
 - FAITH signs a person out once nobody's been there, and nobody has touched the screen, for `away_seconds`.
 - A hard limit (`max_idle_seconds`) applies even if someone stays in the room.
+- Someone else's face (FAITH's own face ID, or `face_entity`) signs the person out at once, back to the shared view. Turn it off with `hub.new_face_signs_out: false`. The hub card keeps looking while someone's signed in for this; an unknown face doesn't count.
 
 `face_entity` is optional: a sensor whose state is the recognised person's name (Frigate face recognition, Double Take).
 - It highlights that person's tile.
