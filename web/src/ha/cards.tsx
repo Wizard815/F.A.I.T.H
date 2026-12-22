@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import css from "./cards.css?inline";
-import { hubSession, makeApi, setDeviceToken, setHubSession, type Api, type CardConfig, type Hass } from "./bridge";
+import { DATA_CHANGED, hubSession, makeApi, noticeChange, setDeviceToken, setHubSession, type Api, type CardConfig, type Hass } from "./bridge";
 import { Emblem, type EmblemState } from "../emblem/Emblem";
 import { WallCard } from "./wall";
 
@@ -84,7 +84,8 @@ export function useView<T>(api: Api, path: string, body: Record<string, unknown>
     load(); const i = setInterval(load, everyMs);
     const on = (e: Event) => { const s = (e as CustomEvent).detail?.screen; if (!s || s === api.screen) load(); };
     window.addEventListener("faith-hub-changed", on);
-    return () => { clearInterval(i); window.removeEventListener("faith-hub-changed", on); };
+    window.addEventListener(DATA_CHANGED, load);
+    return () => { clearInterval(i); window.removeEventListener("faith-hub-changed", on); window.removeEventListener(DATA_CHANGED, load); };
   }, [load, everyMs]);
   return { data, err, load };
 }
@@ -670,7 +671,7 @@ function define(tag: string, name: string, description: string, Comp: (p: { api:
   class FaithElement extends HTMLElement {
     private _hass?: Hass; private _config?: CardConfig; private _root?: Root; private _api?: Api;
     setConfig(config: CardConfig) { this._config = { ...config }; this._api = undefined; this.render(); }
-    set hass(h: Hass) { const first = !this._hass; this._hass = h; if (first) this.render(); }
+    set hass(h: Hass) { const first = !this._hass; this._hass = h; noticeChange(h); if (first) this.render(); }
     getCardSize() { return size; }
     static getStubConfig() { return tag === "faith-who-card" || tag === "faith-hub-card" ? { screen: "kitchen" } : {}; }
     connectedCallback() { this.render(); }
