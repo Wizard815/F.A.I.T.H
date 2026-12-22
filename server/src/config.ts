@@ -256,7 +256,7 @@ export type Config = {
   connectors: Connector[];
   hub: { idle_seconds: number; away_seconds: number; max_idle_seconds: number; max_hours: number; new_face_signs_out: boolean; show_people_to_unpaired: boolean; pin_on_personal_devices: boolean; devices: HubDevice[] };
   personal: { idle_days: number; max_days: number };
-  voice: { confirm_on_voice: boolean; stt_model: string; tts_model: string; tts_voice: string; speak_replies: boolean;
+  voice: { confirm_on_voice: boolean; stt_model: string; /** What people speak to it, sent to speech-to-text ("en"); "auto" lets the model work it out. */ language: string; tts_model: string; tts_voice: string; speak_replies: boolean;
     /** Spoken requests (HA Assist) wait less: a bigger job says so and goes to the person's chat and phone. */
     answer_within_s: number };
   dashboard: { entities: string[]; cards: Card[] };
@@ -673,7 +673,7 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
       show_people_to_unpaired: bool(h.show_people_to_unpaired, false), pin_on_personal_devices: bool(h.pin_on_personal_devices, false), devices },
     personal: { idle_days: num(raw.personal?.idle_days, 14), max_days: num(raw.personal?.max_days, 30) },
     memory: { file_conversations: bool(raw.memory?.file_conversations, true) },
-    voice: { confirm_on_voice: bool(raw.voice?.confirm_on_voice, false), stt_model: str(raw.voice?.stt_model, "whisper"), tts_model: str(raw.voice?.tts_model, "tts"), tts_voice: str(raw.voice?.tts_voice, ""), speak_replies: bool(raw.voice?.speak_replies, false), answer_within_s: Math.max(0, num(raw.voice?.answer_within_s, 10)) },
+    voice: { confirm_on_voice: bool(raw.voice?.confirm_on_voice, false), stt_model: str(raw.voice?.stt_model, "whisper"), language: str(raw.voice?.language, list(raw.wyoming?.languages)[0] ?? "en").toLowerCase().split("-")[0], tts_model: str(raw.voice?.tts_model, "tts"), tts_voice: str(raw.voice?.tts_voice, ""), speak_replies: bool(raw.voice?.speak_replies, false), answer_within_s: Math.max(0, num(raw.voice?.answer_within_s, 10)) },
     dashboard: { entities: list(d.entities), cards },
     apps, approvals: { approvers, ttl_hours: num(ap.ttl_hours, 24) },
     embed: { allow_from: list(raw.embed?.allow_from), cookie_samesite: samesite as Config["embed"]["cookie_samesite"] },

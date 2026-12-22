@@ -5,7 +5,8 @@
 
 export type Direct =
   | { kind: "groceries"; tool: "shopping_list"; args: Record<string, unknown> }
-  | { kind: "weather"; tool: "board_weather"; args: Record<string, unknown> }
+  | { kind: "item"; tool: "shopping_list"; args: Record<string, unknown>; words: string[]; said: string }
+  | { kind: "weather"; tool: "board_weather"; args: Record<string, unknown>; day?: string; about?: "rain" | "coat" }
   | { kind: "days"; tool: "calendar_events"; args: { start: string; days: number }; label: string; calendar?: string }
   | { kind: "when"; tool: "calendar_events"; args: { start: string; days: number }; words: string[] };
 
@@ -13,7 +14,7 @@ const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", 
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 const HOLIDAYS: [RegExp, number, number][] = [
   [/^christmas eve$/, 12, 24], [/^christmas(?: day)?$/, 12, 25], [/^new year'?s eve$/, 12, 31], [/^new year'?s(?: day)?$/, 1, 1],
-  [/^valentine'?s(?: day)?$/, 2, 14], [/^halloween$/, 10, 31],
+  [/^(?:the )?(?:fourth of july|4th of july|independence day)$/, 7, 4], [/^valentine'?s(?: day)?$/, 2, 14], [/^halloween$/, 10, 31],
 ];
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const plus = (day: string, n: number) => { const d = new Date(`${day}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
@@ -26,9 +27,27 @@ export function sayDay(day: string, today: string) {
 
 /** The days a phrase means: "today", "friday", "this week", "christmas", "december 28". */
 function span(phrase: string, today: string): { start: string; days: number; label: string } | undefined {
-  const p = phrase.trim().replace(/^(?:on|for|over|during)\s+/, "").replace(/^the\s+/, "");
+  const p = phrase.trim().replace(/^(?:on|for|over|during)\s+/, "").replace(/^the\s+/, "").replace(/^(?:this )?coming\s+/, "").replace(/\s+(?:morning|afternoon|evening|night)$/, "");
   const one = (start: string) => ({ start, days: 1, label: sayDay(start, today) });
-  if (!p || p === "today" || p === "tonight") return one(today);
+  if (p === "day after tomorrow") return one(plus(today, 2));
+  // "The day after Christmas", "the day before the 28th", "a week from Wednesday".
+  const off = p.match(/^(?:day (after|before)|(?:a |one |1 )?(week) (?:from|after)|(?:two|2) (weeks) (?:from|after)) (.+)$/);
+  if (off) {
+    const base = span(off[4], today);
+    if (!base || base.days !== 1) return undefined;
+    const day = plus(base.start, off[1] === "after" ? 1 : off[1] === "before" ? -1 : off[2] ? 7 : 14);
+    return day >= today ? one(day) : undefined;
+  }
+  const nth = p.match(/^(\d{1,2})(?:st|nd|rd|th)$/);
+  if (nth) {   // "the 28th": this month's, or next month's when it has passed
+    const d = Number(nth[1]);
+    for (let i = 0; i < 3; i++) {
+      const m = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1 + i, d)), day = iso(m);
+      if (m.getUTCDate() === d && day >= today) return one(day);
+    }
+    return undefined;
+  }
+  if (!p || p === "today" || p === "tonight" || p === "now") return one(today);
   if (p === "tomorrow") return one(plus(today, 1));
   if (p === "this week") return { start: today, days: 7, label: "in the next 7 days" };
   const next = p.match(/^next (\d{1,2}|two|three|four|few) (days|weeks)$/);
@@ -55,25 +74,66 @@ function span(phrase: string, today: string): { start: string; days: number; lab
   return undefined;
 }
 
+const DAY_WORDS = `(?:${DAYS.join("|")}|christmas(?: eve| day)?|new year'?s(?: eve| day)?|halloween|valentine'?s(?: day)?|the \\d{1,2}(?:st|nd|rd|th)|(?:${MONTHS.map((m) => `${m}|${m.slice(0, 3)}`).join("|")}) \\d{1,2}(?:st|nd|rd|th)?)`;
+const PHRASE = new RegExp(`\\b(?:the day after tomorrow|(?:(?:the )?day (?:after|before)|(?:a|one|two|2) weeks? (?:from|after)) (?:tomorrow|today|${DAY_WORDS})|tomorrow|this weekend|${DAY_WORDS})\\b`, "gi");
+/** The dates behind a question's words, worked out here because models get them wrong:
+ *  "the day after Christmas = Saturday, December 26 (2026-12-26)". Undefined when it names none. */
+export function dateNote(text: string, today: string): string | undefined {
+  const notes = new Map<string, string>();
+  for (const [m] of text.replace(/[\u2018\u2019]/g, "'").matchAll(PHRASE)) {
+    const s = span(m.toLowerCase(), today);
+    if (s) notes.set(m.toLowerCase(), `${m} = ${s.days === 1 ? `${sayDay(s.start, today)} (${s.start})` : `${sayDay(s.start, today)} (${s.start}) for ${s.days} days`}`);
+  }
+  return notes.size ? `[${[...notes.values()].slice(0, 4).join("; ")}.]` : undefined;
+}
+
 const SMALL = new Set("the a an our my next is day days it on in for of to event s".split(" "));
 const stem = (w: string) => w.replace(/(?:ing|es|s)$/, "");
 const wordsOf = (t: string) => t.toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/'s\b/g, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(stem);
 
-/** What a plain question asks for, or undefined when a model should answer it. `today` is YYYY-MM-DD at home. */
-export function directAsk(text: string, today: string): Direct | undefined {
+/** What a plain question asks for, or undefined when a model should answer it. `today` is YYYY-MM-DD at home.
+ *  `last`: the look-up just before it in this chat, for "and the day after?" and "what about Friday?". */
+export function directAsk(text: string, today: string, last?: Direct): Direct | undefined {
   const q = text.toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ").trim()
-    .replace(/^(?:hey|ok|okay|hi) \w+[,.!]? /, "").replace(/^(?:so|um|and|please),? /, "").replace(/[?.!]+$/, "").replace(/,? please$/, "").trim();
+    .replace(/^(?:hey|ok|okay|hi) \w+[,.!]? /, "").replace(/^(?:so|um|please),? /, "").replace(/[?.!]+$/, "").replace(/,? please$/, "").trim();
   if (q.length > 90) return undefined;
   if (/^(?:what(?:'s| is| do we have| do we need)|show me|read(?: me)?|tell me(?: what's| what is)?)(?: on| in)? (?:the |our )?(?:grocery|groceries|shopping)(?: list)?(?: right now)?$/.test(q)
-    || /^what (?:groceries do we need|do we need (?:from|at) the store)$/.test(q)) return { kind: "groceries", tool: "shopping_list", args: {} };
+    || /^what (?:groceries do we need|do we need (?:to (?:buy|get)|(?:from|at) the (?:grocery )?store)|are we out of|should (?:i|we) (?:buy|get|pick up) (?:from|at) the (?:grocery )?store)$/.test(q)
+    || /^(?:do (?:we|i|you) need |is there |are we out of |need )?(?:anything|any groceries|something)(?: we need)?(?: to (?:buy|get))?(?: (?:from|at) the (?:grocery )?store| on the (?:grocery|shopping) list)$/.test(q)
+    || /^(?:do we need (?:any )?groceries|are we out of anything)$/.test(q)) return { kind: "groceries", tool: "shopping_list", args: {} };
+  const item = q.match(/^(?:is|are|do we have) (?:there )?(?:any )?(.+?) (?:already )?on (?:the|our) (?:grocery |shopping )?list$/) ?? q.match(/^do we need (?:any |more |any more )?(?!to\b|an? )(.+)$/);
+  if (item && !/\b(?:and|or|anything|something|on|for|to|at)\b/.test(item[1])) {
+    const words = wordsOf(item[1]).filter((w) => !SMALL.has(w));
+    if (words.length && words.length <= 3) return { kind: "item", tool: "shopping_list", args: {}, words, said: item[1] };
+  }
+  // The weather on a day, rain, and whether to take a coat.
+  const wx = (phrase: string | undefined, about?: "rain" | "coat"): Direct | undefined => {
+    const s = span(phrase ?? "today", today);
+    return s?.days === 1 ? { kind: "weather", tool: "board_weather", args: {}, day: s.start, ...(about ? { about } : {}) } : undefined;
+  };
+  const rain = q.match(/^(?:is it (?:going to|gonna|supposed to)|will it) (?:rain|snow)(?: (.+))?$/) ?? q.match(/^(?:do (?:i|we) need|should (?:i|we) (?:take|bring|grab)) an? umbrella(?: (.+))?$/);
+  if (rain) return wx(rain[1], "rain");
+  const coat = q.match(/^(?:do (?:i|we) need|should (?:i|we) (?:take|bring|wear|grab)) a (?:jacket|coat|sweater)(?: (.+))?$/);
+  if (coat) return wx(coat[1]?.replace(/^(?:outside|out)\s*/, ""), "coat");
+  const fore = q.match(/^(?:what(?:'s| is| will)|how(?:'s| is)) the (?:weather|forecast)(?: be)?(?: like| look(?:ing)? like)? (.+)$/);
+  if (fore && !/^(?:outside|out|right now|now|today|outdoors)/.test(fore[1])) return wx(fore[1]);
   if (/^(?:what(?:'s| is) the (?:temperature|temp|weather)(?: like)?|what temp(?:erature)? is it|how (?:cold|hot|warm) is it|how(?:'s| is) the weather)(?: outside| outdoors| out| out there)?(?: right now| now| today)?$/.test(q)
     // "What's the temperature" alone may mean the thermostat.
     && (/outside|outdoors|out\b/.test(q) || /weather/.test(q))) return { kind: "weather", tool: "board_weather", args: {} };
   const cal = q.match(/^(?:what(?:'s| is)|show me|read me|tell me what's) (?:on|in) (?:the |our )?(?:([a-z]+) )?calendar(?: (.+))?$/);
   if (cal && cal[1] !== "my") { const s = span(cal[2] ?? "this week", today); return s && { kind: "days", tool: "calendar_events", args: { start: s.start, days: s.days }, label: s.label, ...(cal[1] ? { calendar: cal[1] } : {}) }; }
-  const on = q.match(/^(?:what(?:'s| is) (?:happening|going on|planned)|what do we have(?: going on| planned)?|do we have anything(?: going on| planned)?) (.+)$/);
+  const on = q.match(/^(?:what(?:'s| is) (?:happening|going on|planned|on)|what do we have(?: going on| planned)?|what are we doing|(?:do we have |is there |is |have we got |are we doing )?anything(?: happening| going on| planned| on the calendar| scheduled)?|are we (?:busy|free)|do we have plans|any plans) (.+)$/);
   if (on) { const s = span(on[1], today); return s && { kind: "days", tool: "calendar_events", args: { start: s.start, days: s.days }, label: s.label }; }
-  const when = q.match(/^(?:when(?:'s| is)|what day is) (.+)$/);
+  // "And the day after?", "what about Friday?": the look-up before, for another day.
+  const more = q.match(/^(?:and|what about|how about|and what about) (.+)$/);
+  if (more && last && (last.kind === "days" || last.kind === "weather")) {
+    const from = last.kind === "days" ? plus(last.args.start, last.args.days - 1) : last.day ?? today;
+    const s = /^(?:the )?(?:day after|next day)(?: that)?$/.test(more[1]) ? { start: plus(from, 1), days: 1, label: sayDay(plus(from, 1), today) } : span(more[1], today);
+    if (!s) return undefined;
+    return last.kind === "weather" ? (s.days === 1 ? { ...last, day: s.start } : undefined) : { ...last, args: { start: s.start, days: s.days }, label: s.label };
+  }
+  const when = q.match(/^(?:when(?:'s| is)|what day is) (.+)$/)
+    ?? (/\b(?:trash|garbage|recycling|bins?)\b/.test(q) ? q.match(/^(?:when|what day) (?:does|do|is|should) (?:we |i |the )?(?:(?:take|put|roll) (?:out )?(?:the )?)?((?:trash|garbage|recycling|bins?)(?: cans?)?)(?: (?:go|get|be) .*| out| come| picked up| day)?$/) : null);
   if (when && !/\b(?:dinner|lunch|breakfast|home|best|good|due|over|open|close|you|i|he|she|they|and|or|after|before|if)\b/.test(when[1])) {
     const words = wordsOf(when[1]).filter((w) => !SMALL.has(w));
     if (words.length && words.length <= 4) return { kind: "when", tool: "calendar_events", args: { start: today, days: 42 }, words };
@@ -99,6 +159,28 @@ export function directSay(a: Direct, out: any, today: string): string | undefine
     if (!Array.isArray(out.items)) return undefined;
     const items = out.items.map((i: any) => String(i.item)), max = 15;
     return !items.length ? "The grocery list is empty." : items.length > max ? `There are ${items.length} things on the grocery list: ${items.slice(0, max).join(", ")}, and ${items.length - max} more.` : `On the grocery list: ${join(items)}.`;
+  }
+  if (a.kind === "item") {
+    if (!Array.isArray(out.items)) return undefined;
+    const hit = out.items.map((i: any) => String(i.item)).find((t: string) => { const h = new Set(wordsOf(t)); return a.words.every((w) => h.has(w)); });
+    return hit ? `Yes, ${hit} is on the grocery list.` : `I don't see ${a.said} on the grocery list.`;
+  }
+  if (a.kind === "weather" && (a.about || (a.day && a.day !== today))) {
+    const day = a.day ?? today, d = (out.days ?? []).find((x: any) => x.date === day), name = cap(sayDay(day, today).split(",")[0]);
+    if (!d) return undefined;
+    const sky = String(d.condition || "").replace(/^partlycloudy$/, "partly cloudy"), wet = typeof d.rain === "number" ? d.rain : undefined;
+    if (a.about === "rain") {
+      const falls = /rain|snow|pour|hail|lightning/.test(sky);
+      if (wet === undefined && !sky) return undefined;
+      return `${falls || (wet ?? 0) >= 50 ? "Yes, probably" : (wet ?? 0) >= 25 ? "Maybe" : "It doesn't look like it"}. ${name}: ${[sky, wet !== undefined && `${wet}% chance of rain or snow`].filter(Boolean).join(", ")}.`;
+    }
+    if (typeof d.high !== "number") return undefined;
+    const low = typeof d.low === "number" ? ` and a low of ${d.low}` : "";
+    if (a.about === "coat") {
+      const c = /F/i.test(String(out.unit)) ? (d.high - 32) * 5 / 9 : d.high;
+      return `${c < 10 ? "Yes, a warm one" : c < 18 ? "Yes, a light one" : "Probably not"}. ${name} has a high of ${d.high}${out.unit || " degrees"}${low}.`;
+    }
+    return `${name}: ${sky ? sky + ", with " : ""}a high of ${d.high}${out.unit || " degrees"}${low}${wet !== undefined && wet >= 25 ? `, and ${wet}% chance of rain or snow` : ""}.`;
   }
   if (a.kind === "weather") {
     if (typeof out.temperature !== "number") return undefined;

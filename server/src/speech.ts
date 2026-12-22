@@ -10,6 +10,8 @@ export async function transcribe(cfg: Config, env: NodeJS.ProcessEnv, audio: Buf
   const form = new FormData();
   form.append("file", new Blob([new Uint8Array(audio)], { type: mime }), `speech.${mime.split("/")[1]?.split(";")[0] || "webm"}`);
   form.append("model", cfg.voice.stt_model);
+  // Said, not guessed: some models (Cohere Transcribe) return nothing for a short command when they must work it out.
+  if (cfg.voice.language !== "auto") form.append("language", cfg.voice.language);
   let r: Response;
   try { r = await fetch(`${m.base_url}/audio/transcriptions`, { method: "POST", body: form, headers: { "X-Argos-App": "FAITH", ...(key ? { Authorization: `Bearer ${key}` } : {}) }, signal: AbortSignal.timeout(120_000) }); }
   catch (e: any) { throw new ModelError(502, `Couldn't reach speech-to-text (${e?.cause?.code || e?.message}).`); }

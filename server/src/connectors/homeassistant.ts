@@ -48,6 +48,17 @@ function dayName(start: string) {
   return Number.isNaN(t.getTime()) ? undefined : new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long" }).format(t);
 }
 
+/** When it ends, for the model. An all-day event's end in Home Assistant is the day after its last one,
+ *  which a model reads as a day too many: give the last day, and nothing for a one-day event. */
+function endOf(e: CalEvent): { end?: string; last_day?: string } {
+  if (!e.all_day) return { end: e.end };
+  const d = new Date(`${e.end.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return {};
+  d.setUTCDate(d.getUTCDate() - 1);
+  const last = d.toISOString().slice(0, 10);
+  return last > e.start.slice(0, 10) ? { last_day: last } : {};
+}
+
 export class HomeAssistant implements Connector {
   id: string;
   private areas?: { at: number; map: Map<string, string> };
@@ -411,7 +422,7 @@ export class HomeAssistant implements Connector {
         run: async (a) => {
           const r = await this.events(String(a?.start || ""), Math.min(42, Math.max(1, Number(a?.days) || 7)), caller);
           const who = (ids: string[]) => ids.map((id) => this.config().people.find((p) => p.id === id)?.name ?? id);
-          return { events: r.events.map((e) => ({ title: e.title, day: dayName(e.start), start: e.start, end: e.end, all_day: e.all_day, calendar: e.calendar_name, ...(e.people.length ? { who: who(e.people) } : {}), ...(e.location ? { location: e.location } : {}) })), ...(r.errors.length ? { errors: r.errors } : {}) };
+          return { events: r.events.map((e) => ({ title: e.title, day: dayName(e.start), start: e.start, ...endOf(e), all_day: e.all_day, calendar: e.calendar_name, ...(e.people.length ? { who: who(e.people) } : {}), ...(e.location ? { location: e.location } : {}) })), ...(r.errors.length ? { errors: r.errors } : {}) };
         } });
       const writable = cals.filter((c) => c.add);
       if (writable.length) {

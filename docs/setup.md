@@ -49,6 +49,7 @@ Each person in `people:` has a `role`. Tokens decide what each person can *see*;
 - **Photos:** set `model.vision_model` to a vision model id (Qwen3-VL). Turns with a photo use it.
 - **Voice:**
   - Set `voice.stt_model` to the speech-to-text model Argos serves on `/v1/audio/transcriptions` (a whisper.cpp model).
+  - `voice.language` is what the family speaks (default `en`, or the first of `wyoming.languages`). FAITH sends it with every recording. Some models return nothing for a short command when they have to guess. `auto` leaves it out.
   - Set `voice.tts_model` and `voice.tts_voice` for `/v1/audio/speech`.
   - The screen's 🎤 button records, Argos transcribes, and the reply is spoken when 🔊 is on, or always when you spoke.
 - Argos serves models on demand: the first question after a while can take as long as a model load.

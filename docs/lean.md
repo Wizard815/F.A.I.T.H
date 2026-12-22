@@ -47,7 +47,7 @@ lean:
 ```
 
 - The small model also hands over when it fails (not loaded, an error).
-- **Plain look-ups need no model at all.** "What's on the grocery list?", "what's the weather?", "what's on the calendar this week?", "what's happening on Christmas?" and "when is trash day?" are answered from the data (`server/src/harness/direct.ts`), with the same tokens. Anything worded another way goes to the small model. `lean.direct: false` turns this off.
+- **Plain look-ups need no model at all.** "What's on the grocery list?", "what's the weather?", "what's on the calendar this week?", "what's happening on Christmas?" and "when is trash day?" are answered from the data (`server/src/harness/direct.ts`), with the same tokens. So are days said sideways ("the day after Christmas", "a week from Wednesday", "the 28th"), "do we need anything from the store?", "is there milk on the list?", rain and jacket questions, and a follow-up like "and the day after?". Anything worded another way goes to the small model, with the dates in the question already worked out for it. `lean.direct: false` turns this off.
 - **Some questions skip the small model.** Planning, choosing the best option and writing ("help me plan a party", "what's the best evening for a movie") go straight to the big one, by their words. A small model tends to answer those badly instead of handing them over. A plain change ("add milk") never skips.
 - **"I don't know" goes to the big model.** The small model's first sentence is held back. If it says it doesn't have the information, the big model answers and the person never sees the first try. This costs the big model's time when nobody knows the answer.
 - Running out of steps, or "I'll check that for you" without checking, goes to the big model too.

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { directAsk, directSay } from "../src/harness/direct.js";
+import { dateNote, directAsk, directSay } from "../src/harness/direct.js";
 
 const today = "2026-12-21"; // a Monday
 const ev = (title: string, start: string, calendar = "Anderson Family") => ({ title, start, end: start, all_day: !start.includes("T"), calendar });
@@ -37,6 +37,47 @@ test("groceries and the weather", () => {
 });
 
 test("anything with more to it goes to a model", () => {
-  for (const q of ["what's the temperature", "add milk to the grocery list", "is milk on the grocery list", "what's on my calendar", "when is dinner", "when is the best time to visit", "when should we leave", "what's on the grocery list and the calendar",
-    "what's the best evening this week for a movie night", "do i need a jacket", "what's happening with the dishwasher", "when is he home"]) assert.equal(directAsk(q, today), undefined, q);
+  for (const q of ["what's the temperature", "add milk to the grocery list", "what's on my calendar", "when is dinner", "when is the best time to visit", "when should we leave", "what's on the grocery list and the calendar",
+    "what's the best evening this week for a movie night", "what's happening with the dishwasher", "when is he home"]) assert.equal(directAsk(q, today), undefined, q);
+});
+
+test("a day said sideways", () => {
+  const start = (q: string) => (directAsk(q, today) as any)?.args.start;
+  for (const q of ["Do we have anything the day after Christmas?", "is anything happening the day after christmas", "are we free the 26th", "anything going on Saturday night?", "any plans december 26"]) assert.equal(start(q), "2026-12-26", q);
+  assert.equal(start("what's going on a week from Wednesday"), "2026-12-30");
+  assert.equal(start("what's happening the day after tomorrow"), "2026-12-23");
+  assert.equal(start("are we busy the 5th"), "2027-01-05", "the next 5th");
+  assert.equal(directAsk("what's happening next friday", today), undefined, "this week's or next's? a model asks");
+  const q = "Do we have anything the day after Christmas?";
+  assert.equal(say(q, inRange(q)), "Nothing's on the calendar on Saturday, December 26.");
+});
+
+test("shopping without the word grocery, and one thing on the list", () => {
+  for (const q of ["Do we need anything from the store?", "anything we need from the store", "what are we out of", "is there anything on the shopping list", "what do we need to buy"]) assert.equal(say(q, { items: [{ item: "Milk" }] }), "On the grocery list: Milk.", q);
+  const items = { items: [{ item: "Whole milk" }, { item: "Trash bags" }] };
+  assert.equal(say("is there milk on the grocery list", items), "Yes, Whole milk is on the grocery list.");
+  assert.equal(say("do we need eggs", items), "I don't see eggs on the grocery list.");
+  for (const q of ["do we need a babysitter", "do we need to leave early", "do we need milk and eggs"]) assert.equal(directAsk(q, today), undefined, q);
+});
+
+test("rain, a jacket, and another day's weather", () => {
+  const w = { temperature: 35, unit: "\u00b0F", condition: "cloudy", days: [{ date: today, condition: "cloudy", high: 41, low: 28, rain: 10 }, { date: "2026-12-22", condition: "snowy", high: 33, low: 20, rain: 80 }] };
+  assert.equal(say("do I need a jacket today", w), "Yes, a warm one. Today has a high of 41\u00b0F and a low of 28.");
+  assert.equal(say("will it snow tomorrow", w), "Yes, probably. Tomorrow: snowy, 80% chance of rain or snow.");
+  assert.equal(say("do i need an umbrella", w), "It doesn't look like it. Today: cloudy, 10% chance of rain or snow.");
+  assert.equal(say("what's the weather tomorrow", w), "Tomorrow: snowy, with a high of 33\u00b0F and a low of 20, and 80% chance of rain or snow.");
+  assert.equal(say("what's the weather friday", w), undefined, "past the forecast: a model answers");
+});
+
+test("trash, and a follow-up about another day", () => {
+  for (const q of ["when does the trash go out", "when do we take out the trash", "when do I put the trash out"]) assert.equal(say(q, { events }), "Trash is Wednesday, December 23.", q);
+  const first = directAsk("what's happening on christmas", today)!;
+  assert.equal((directAsk("and the day after?", today, first) as any).args.start, "2026-12-26");
+  assert.equal((directAsk("what about new year's eve", today, first) as any).args.start, "2026-12-31");
+  assert.equal(directAsk("and the day after?", today), undefined, "nothing came before it");
+});
+
+test("dates are worked out for the models too", () => {
+  assert.equal(dateNote("could we do dinner with mom the day after Christmas or the 28th?", today), "[the day after Christmas = Saturday, December 26 (2026-12-26); the 28th = Monday, December 28 (2026-12-28).]");
+  assert.equal(dateNote("add milk", today), undefined);
 });

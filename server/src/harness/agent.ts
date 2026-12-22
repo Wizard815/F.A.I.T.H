@@ -7,7 +7,7 @@ import { quickRead } from "../connectors/homeassistant.js";
 import { newId } from "../secrets.js";
 import { scopeKey, speakerLabel, who, type Caller } from "../scope.js";
 import { ModelError, runLoop, type LoopEvent, type Msg, type Timing } from "./llm.js";
-import { directAsk, directSay } from "./direct.js";
+import { dateNote, directAsk, directSay, type Direct } from "./direct.js";
 import { clockLine, systemPrompt } from "./prompt.js";
 import { biggerJob, FirstSentence, gaveUp, onlyPromised, withoutTwins, leanOn, leanPrompt, slim } from "./lean.js";
 import { ToolRouter } from "./router.js";
@@ -34,6 +34,8 @@ export type TurnResult = { conversationId: string; text: string; toolsUsed: stri
   /** Done by HA's own sentence matcher, without the model. */
   quick?: boolean };
 
+/** Today at home, YYYY-MM-DD. */
+const homeDay = () => new Intl.DateTimeFormat("en-CA", { timeZone: houseZone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const PENDING_TTL = 10 * 60_000;
 
 /** One family turn: pick the caller's tools, build the prompt, run the loop,
@@ -211,16 +213,21 @@ export class Agent {
   }
   private quickWarned = false;
 
+  private lastAsk = new Map<string, { ask: Direct; at: number }>();
   /** A plain look-up on a lean channel (the grocery list, the weather, what's on a day): answered from the
    *  data (direct.ts), with this view's own tools and through wrap like any call. Any doubt: null, and a model answers. */
   private async direct(c: Caller, text: string, tools: Tool[], conv: { id: string }, emit: (e: AgentEvent) => void): Promise<TurnResult | null> {
-    const today = new Intl.DateTimeFormat("en-CA", { timeZone: houseZone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-    const ask = directAsk(text, today), t = ask && tools.find((x) => x.name === ask.tool && !x.write && (x.connector === this.registry.ha?.id || x.connector === "board"));
+    const today = homeDay();
+    const before = this.lastAsk.get(conv.id);
+    this.lastAsk.delete(conv.id);
+    const ask = directAsk(text, today, before && Date.now() - before.at < 5 * 60_000 ? before.ask : undefined), t = ask && tools.find((x) => x.name === ask.tool && !x.write && (x.connector === this.registry.ha?.id || x.connector === "board"));
     if (!ask || !t) return null;
     const pending: TurnResult["pending"] = [], requests: TurnResult["requests"] = [];
     const [w] = this.wrap(c, [t], conv.id, pending, requests, () => {});
     const reply = directSay(ask, await w.run(ask.args).catch(() => undefined), today);
     if (!reply) return null;
+    if (this.lastAsk.size > 200) this.lastAsk.clear();
+    this.lastAsk.set(conv.id, { ask, at: Date.now() });
     emit({ type: "tool", name: t.name });
     this.save(conv.id, "user", text);
     this.save(conv.id, "assistant", reply);
@@ -350,14 +357,15 @@ export class Agent {
       } };
     // The clock goes on this message, not the system prompt: then the prompt, the tools and the
     // history stay the same from one question to the next, and the model server reuses its cache.
-    const timed = `${clockLine()}\n${text}`;
+    const dates = leanOn(cfg, c) ? dateNote(text, homeDay()) : undefined;
+    const timed = `${clockLine()}\n${dates ? dates + "\n" : ""}${text}`;
     const userMsg: Msg = images.length ? { role: "user", content: [{ type: "text", text: timed }, ...images.map((url) => ({ type: "image_url", image_url: { url } }))] } : { role: "user", content: timed };
     let photos: PhotoRef[] | undefined;
     const shows = (e: AgentEvent) => { if (e.type === "photos") photos = e.items; emit(e); };
     // The small model's first sentence is held back, so "I don't have that" can still go to the big model.
     const untouched = () => !(seen.acted || pending.length || requests.length);
     // What's on a list comes from the list: without a tool, the small model has said "it's empty" when it wasn't.
-    const mustLook = /\b(?:grocer|shopping list)/i.test(text);
+    const mustLook = /\b(?:grocer|shopping list|(?:from|at) the store)/i.test(text);
     let looked = false;
     const held = small ? new FirstSentence((delta) => emit({ type: "text", delta }), () => looked || !mustLook) : undefined;
     const giveUp = () => { if (untouched()) { handed.why = "the small model had no answer"; handOver.abort(); } else held?.release(); };

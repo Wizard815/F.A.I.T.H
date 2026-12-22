@@ -282,6 +282,7 @@ voice:
   confirm_on_voice: false        # locks etc. by voice need a screen unless this is true
   answer_within_s: 10            # spoken requests: a bigger job says so and goes to the person's chat and phone
   # stt_model: whisper           # Argos model names for speech-to-text and text-to-speech
+  # language: en                # what people speak; sent to speech-to-text (auto: let the model guess)
   # tts_model: tts
 
 # Every source is checked on a schedule; the parents get one message when one goes down
