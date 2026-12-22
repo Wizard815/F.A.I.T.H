@@ -53,6 +53,40 @@ The area matters: "turn off the lights" means the lights in the node's room.
 
 **4. Check it.** Say "Hey Faith, what time is it?". FAITH's log says `heard 'hey faith'` with the node's name. If it never does, HA isn't asking for the second check: see below.
 
+## Always listening: what is kept
+
+| Step | Where the sound goes | Kept? |
+|---|---|---|
+| Waiting for "Hey Faith" | Only the board's own memory. The last 2 seconds are written over again and again | No |
+| It woke | Those 2 seconds go to FAITH for the second check | No. FAITH logs only the node's name, and whether the wake word was there |
+| Your command | Home Assistant, then speech-to-text | The sound isn't kept by FAITH. The words are, as a chat, like anything you ask her |
+
+- The board's log is set to INFO. At DEBUG (these firmwares' own setting) it would write every spoken sentence and answer in the log.
+- Home Assistant keeps the words of the last few voice runs in memory for its Assist debug view. They're gone after a restart. Don't set `debug_recording_dir`: it saves the sound to files.
+- **Microphone Mute** on the node's page in HA stops the listening.
+
+## What the board does by itself
+
+- **On the board:** hearing the wake word, hearing "Stop", removing its own sound, volume, lights, sounds, and a running timer's countdown and ring.
+- **Not on the board:** understanding a free sentence, FAITH's answers and her voice. The chip is far too small for that. It needs Wi-Fi, Home Assistant and FAITH.
+- **Possible, not built:** a few fixed phrases ("lights off"), each trained as its own small wake word. Espressif's own [MultiNet](https://docs.espressif.com/projects/esp-sr/en/latest/esp32s3/speech_command_recognition/README.html) knows up to 200 fixed phrases, but ESPHome doesn't include it, so it would mean other firmware. Without Wi-Fi such a phrase could still only work something wired to the board.
+
+## The Waveshare board's buttons and connectors
+
+| Part | What it does with this firmware |
+|---|---|
+| K1 | Volume down |
+| K2 | Play or pause. While a timer rings: silence it |
+| K3 | Volume up |
+| BOOT | Hold it while plugging in USB to flash. Otherwise nothing |
+| RESET | Restarts the board |
+| SD card slot | Not used. It could hold sounds or music for when the network is down, with an [outside ESPHome part](https://github.com/n-serrette/esphome_sd_card). It doesn't help the wake word, the speed or the memory. Don't use it to record |
+| Screen connector (18 pins, SPI) | Not used. ESPHome can drive small SPI screens, for a clock, timers or FAITH's answer. Waveshare's demos use its 1.47 inch touch screen |
+| Camera connector (24 pins) | Not used. Leave it empty: a camera shares pins that decide whether the board starts, and shares lines with USB |
+| Pin headers | They carry the screen's pins, so it's a screen or your own parts, not both. Sensors that use I2C (temperature, presence) can share GPIO10 and GPIO11 |
+| Battery plug (MX1.25, 3.7 V lithium) | Runs the board without USB. It listens all the time, so expect hours, not weeks. The battery level can't be read without soldering |
+| Clock battery | Not needed: the time comes from Home Assistant |
+
 ## Tuning
 
 - **Waveshare board and Voice PE:** the node's page has **Wake word sensitivity**. Try "Moderately sensitive" if it misses you. On the Waveshare board, turn **mic gain** up too, or set `aec_mic_slot: '2'` under `substitutions:` to use its other microphone.
