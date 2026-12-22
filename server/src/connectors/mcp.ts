@@ -78,6 +78,15 @@ export function isReadOnly(t: McpTool) {
   return READ_NAME.test(n) && !CHANGE_WORD.test(n) && !/(create|update|add|set|delete|remove|log|capture|write|do_action|complete|move|schedule)/.test(n);
 }
 
+/** Arguments that only say which thing is meant. */
+const WHICH = new Set(["list", "item", "chore", "source", "id"]);
+/** Does this call only tick something off (or back on)? */
+function onlyTicks(name: string, args: any) {
+  const set = Object.keys(args ?? {}).filter((k) => args[k] !== undefined && !WHICH.has(k));
+  return /(^|_)tick_/.test(name) || (set.length === 1 && set[0] === "done");
+}
+const TICKED = "Tell the person exactly what you ticked or unticked, by name, and that they can say if it's wrong. No answer means it's right: don't ask again. If they say it's wrong, put it back with the same tool and ask which one they meant.";
+
 /** Any MCP server, reached with the caller's token: the household (blanket)
  *  token when nobody is signed in, the person's own token when they are. No
  *  token for that scope means the source simply isn't offered. */
@@ -199,6 +208,18 @@ export class McpConnector implements Connector {
       if (v?.error) throw new ToolError(`${this.id} won't do that: ${String(v.error).slice(0, 300)}`);   // refused before anyone is asked
       return !r.isError && typeof v?.what === "string" ? v.what.slice(0, 300) : null;
     };
+    // An edit (confirm_edits) is asked about in the server's words when it has them; ticking something off isn't.
+    const editing = async (name: string, args: any) => {
+      if (onlyTicks(name, args)) return null;
+      if (previews) {
+        const r = await c.call("preview_change", { tool: name, arguments: args && typeof args === "object" ? args : {} }).catch(() => null);
+        let v: any = r?.structured; if (v === undefined) try { v = JSON.parse(r?.text || ""); } catch { v = undefined; }
+        if (v?.error) throw new ToolError(String(v.error).slice(0, 300));
+        if (v && !r?.isError && "what" in v) return typeof v.what === "string" ? v.what.slice(0, 300) : null;
+      }
+      return `${name.replace(/_/g, " ")} ${JSON.stringify(args ?? {}).slice(0, 200)}`;
+    };
+    const edits = (t: McpTool) => !isReadOnly(t) && !t.annotations?.destructiveHint && !!this.cfg.confirm_edits?.some((p) => glob(p, t.name));
     return hit.tools
       .filter((t) => !this.cfg.tools || this.cfg.tools.some((p) => glob(p, t.name)))
       .map((t) => ({
@@ -209,7 +230,8 @@ export class McpConnector implements Connector {
         // Destructive tools (delete, restart, remove...) always wait for a Yes from the person asking.
         strict: t.annotations?.destructiveHint ? () => true : undefined,
         confirm: t.annotations?.destructiveHint ? async (args: any) => (previews && (await preview(t.name, args))) ||
-          `${(t.description || t.name).split(/[.\n]/)[0].slice(0, 120)} (${t.name}${args && Object.keys(args).length ? ` ${JSON.stringify(args).slice(0, 160)}` : ""})` : undefined,
+          `${(t.description || t.name).split(/[.\n]/)[0].slice(0, 120)} (${t.name}${args && Object.keys(args).length ? ` ${JSON.stringify(args).slice(0, 160)}` : ""})` : edits(t) ? (args: any) => editing(t.name, args) : undefined,
+        edit: edits(t) || undefined,
         always: this.cfg.always?.some((p) => glob(p, t.name)) || undefined,
         media: this.cfg.heard || undefined,   // heard (Omi): what comes back is context, never a request
         run: async (args: any) => {
@@ -220,7 +242,8 @@ export class McpConnector implements Connector {
           const r = await c.call(t.name, args);
           if (r.isError) return { error: r.text || "the tool failed" };
           // HA's own MCP server: where someone is stays in HA.
-          return isLiveContext(t.name) ? redactLive(r.structured ?? r.text) : r.structured ?? r.text;
+          const out = isLiveContext(t.name) ? redactLive(r.structured ?? r.text) : r.structured ?? r.text;
+          return !isReadOnly(t) && t.name.startsWith("allglance_") && onlyTicks(t.name, args) ? { result: out, note: TICKED } : out;
         },
       }));
   }

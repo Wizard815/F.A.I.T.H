@@ -36,7 +36,7 @@ export function registerMcpRoutes(app: FastifyInstance, x: Ctx) {
       case "tools/list": {
         const set = await x.registry.toolsFor(c);
         return ok({ tools: [ASK, ...set.tools.map((t) => ({ name: t.name, description: t.description + (t.approval ? " (A family member approves this first.)" : ""), inputSchema: t.parameters,
-          annotations: { readOnlyHint: !t.write, ...(t.confirm ? { destructiveHint: true } : {}) } }))] });
+          annotations: { readOnlyHint: !t.write, ...(t.confirm && !t.edit ? { destructiveHint: true } : {}) } }))] });
       }
       case "tools/call": {
         const name = String(m.params?.name || ""), args = m.params?.arguments ?? {};

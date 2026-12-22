@@ -117,6 +117,31 @@ export class Agent {
     }
   }
 
+  /** Edits held in each conversation's last turn: the next message can answer them with a plain yes or no. */
+  private asked = new Map<string, string[]>();
+  /** A plain "yes" or "no" to an edit FAITH just asked about, said or typed. Only edits: locks,
+   *  alarms and money still need the button. Anything else drops the question and goes to the model. */
+  private async answerEdit(c: Caller, conv: { id: string }, text: string, emit: (e: AgentEvent) => void): Promise<TurnResult | null> {
+    const ids = this.asked.get(conv.id);
+    this.asked.delete(conv.id);
+    if (!ids?.length) return null;
+    const waiting = ids.filter((id) => this.db.prepare("SELECT 1 FROM pending WHERE id = ? AND owner_key = ? AND status = 'waiting'").get(id, this.ownerKey(c)));
+    if (!waiting.length) return null;
+    const said = text.toLowerCase().replace(/[’']/g, "'").replace(/[.,!]+/g, " ").replace(/\s+/g, " ").trim();
+    const yes = YES.test(said);
+    if (!yes && !NO.test(said)) {
+      // "No, make it Friday": the old edit is off, and the model hears what to do instead.
+      if (/^(no|nope|nah)\b/.test(said)) for (const id of waiting) this.db.prepare("UPDATE pending SET status = 'declined' WHERE id = ? AND status = 'waiting'").run(id);
+      return null;
+    }
+    this.save(conv.id, "user", text);
+    const out: string[] = [];
+    for (const id of waiting) { try { out.push((await this.confirm(c, id, yes)).text); } catch (e: any) { out.push(e?.message || String(e)); } }
+    const reply = out.join(" ");
+    emit({ type: "text", delta: reply });
+    return { conversationId: conv.id, text: reply, toolsUsed: [], pending: [], requests: [] };
+  }
+
   private canConfirm(c: Caller) { return c.channel === "hub" || c.channel === "personal" || c.channel === "mattermost" || c.channel === "ha"; }
 
   /** Tools wrapped with confirmation and the action log.
@@ -141,7 +166,7 @@ export class Agent {
         }
         const media = seen.media;
         const hold = (summary: string, why?: string) => {
-          if (!this.canConfirm(c)) return { error: `"${summary}" needs someone to tap Yes on a FAITH screen. It can't be done from here.` };
+          if (!this.canConfirm(c) && !(t.edit && c.channel === "voice")) return { error: `"${summary}" needs someone to tap Yes on a FAITH screen. It can't be done from here.` };
           // Known by voice and face, not signed in: their own things to read, but a Yes needs a real sign-in.
           if (c.byVoiceAndFace) return { error: `"${summary}" needs a Yes from someone signed in. Tap your picture on the screen and enter your PIN, then ask again.` };
           if (c.speaker && isKid(c.speaker.role)) return { error: `"${summary}" is for grown-ups. Ask a parent.` };
@@ -149,11 +174,16 @@ export class Agent {
           this.db.prepare("INSERT INTO pending (id, conversation_id, owner_key, tool, args, summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
             .run(id, conversationId, this.ownerKey(c), t.name, JSON.stringify(args ?? {}), summary, Date.now());
           pending.push({ id, summary }); emit({ type: "confirm", id, summary });
+          if (t.edit) {
+            this.asked.set(conversationId, [...(this.asked.get(conversationId) ?? []), id]);
+            return { status: "waiting_for_confirmation", action: summary, note: "Nothing has changed yet. Tell the person exactly this change, and ask: yes, or no and what to do differently." };
+          }
           const ask = c.channel === "mattermost" ? "they need to reply yes" : "they need to tap Yes";
           return { status: "waiting_for_confirmation", action: summary, note: why ? `Nothing has happened yet: ${why}. Tell the person what you'll do and that ${ask}.` : `Nothing has happened yet. Tell the person what you'll do and that ${ask}.` };
         };
-        const summary = (await t.confirm?.(args)) || (media && t.write ? t.explain?.(args) || described(t.name, args) : null);
-        if (summary && !(c.channel === "voice" && this.cfg().voice.confirm_on_voice && !media)) return hold(summary);
+        const askable = !t.edit || this.canConfirm(c) || c.channel === "voice";   // nobody can answer a routine or an app's call
+        const summary = (askable && (await t.confirm?.(args))) || (media && t.write ? t.explain?.(args) || described(t.name, args) : null);
+        if (summary && (t.edit || !(c.channel === "voice" && this.cfg().voice.confirm_on_voice && !media))) return hold(summary);
         // The dark-room checker (harness/checker.ts): an outward action the person didn't plainly ask for waits for their Yes.
         let asked: string | undefined;
         if (seen.words && !summary && checked(this.cfg(), t)) {
@@ -273,7 +303,9 @@ export class Agent {
 
   private async turnIn(o: TurnOpts, conv: { id: string; fresh: boolean }, text: string, emit: (e: AgentEvent) => void): Promise<TurnResult> {
     const cfg = this.cfg(), c = o.caller, began = Date.now();
-    if (!o.images?.length && !o.history && !o.heard && !o.readOnly) { const q = await this.quick(c, text, conv, emit); if (q) return q; }
+    if (!o.images?.length && !o.history && !o.heard && !o.readOnly && !this.asked.has(conv.id)) { const q = await this.quick(c, text, conv, emit); if (q) return q; }
+    const answered = o.images?.length || o.heard || o.readOnly ? null : await this.answerEdit(c, conv, text, emit);
+    if (answered) return answered;
     const set = await this.registry.toolsFor(c);
     if (o.readOnly) set.tools = set.tools.filter((t) => !t.write);
     // A small model (docs/lean.md): short prompt, few tools, short memory. Photos keep the full turn.
@@ -357,7 +389,8 @@ export class Agent {
     // The person's latest conversation, so a button (a card, the board) doesn't start an empty one that hides their chat.
     const conv = this.conversation(c, this.latest(c));
     const pending: TurnResult["pending"] = [], requests: TurnResult["requests"] = [];
-    const [w] = this.wrap(c, [t], conv.id, pending, requests, () => {});
+    // Pressing a card's button is the person's own choice: an edit isn't asked about again.
+    const [w] = this.wrap(c, [t.edit ? { ...t, edit: undefined, confirm: undefined } : t], conv.id, pending, requests, () => {});
     const out: any = await w.run(args ?? {});
     return { out, pending, requests };
   }
@@ -370,6 +403,12 @@ export class Agent {
     if (Number(this.db.prepare("UPDATE pending SET status = 'claimed' WHERE id = ? AND status = 'waiting'").run(id).changes) !== 1) throw new ModelError(409, "That was already answered.");
     if (!approve) {
       this.db.prepare("UPDATE pending SET status = 'declined' WHERE id = ?").run(id);
+      const edit = (await this.registry.toolsFor(c)).tools.find((x) => x.name === row.tool)?.edit;
+      if (edit) {
+        const text = `Okay, I won't ${row.summary}. What should I do differently?`;
+        this.save(row.conversation_id, "assistant", text);
+        return { ok: true, text };
+      }
       this.save(row.conversation_id, "assistant", `(Cancelled: ${row.summary}.)`);
       return { ok: true, text: `Okay, I won't ${row.summary}.` };
     }
@@ -396,6 +435,10 @@ export class Agent {
     return (this.db.prepare("SELECT id FROM conversations WHERE owner_key = ? ORDER BY updated_at DESC LIMIT 1").get(this.ownerKey(c)) as any)?.id as string | undefined;
   }
 }
+
+/** The whole message is a yes, or a no: anything longer is for the model. */
+const YES = /^(yes|yep|yeah|yup|sure|ok|okay|correct|do it|go ahead|sounds good|that's right)( (please|do it|go ahead|faith|thanks|thank you))*$/;
+const NO = /^(no|nope|nah|cancel|don't|stop|never mind|nevermind)( (thanks|thank you|don't|faith|cancel))*$/;
 
 /** A held change in words, for tools without their own: "allglance create task: Call the plumber, 2026-11-27". */
 function described(name: string, args: any) {

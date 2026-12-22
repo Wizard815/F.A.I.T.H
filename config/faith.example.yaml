@@ -108,6 +108,7 @@ connectors:
     household_token_env: ALLGLANCE_TOKEN_HOUSEHOLD   # scripts/tokens.mjs add-household faith
     person_token_env: ALLGLANCE_TOKEN_{ID}           # scripts/tokens.mjs add-person <owner_id>
     tools: [allglance_*]
+    # confirm_edits: [allglance_edit_*, allglance_update_*]   # say what an edit changes and wait for a yes ([] = never ask)
 
   # Radio Tower: the kitchen board the house's assistants share (T.I.T.A.N,
   # A.U.T.O, Overseer). FAITH posts family and house news there. Household
