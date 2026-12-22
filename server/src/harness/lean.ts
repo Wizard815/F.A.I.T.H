@@ -85,7 +85,7 @@ const GAVE_UP = /\b(?:(?:do not|don'?t|did not|didn'?t) (?:\w+ )?(?:have|know|fi
 /** The small model said it doesn't know or can't look: worth asking the big one before saying so. */
 export const gaveUp = (answer: string) => GAVE_UP.test(answer.replace(/[\u2018\u2019]/g, "'").slice(0, 300));
 
-const PROMISE = /^\W*(?:(?:sure|okay|ok|certainly|of course)[,.!]?\s+)?(?:i will|i'll|let me|i am going to|i'm going to)\s+(?:\w+\s+)?(?:check|look|find|get|see|fetch)\b/i;
+const PROMISE = /^\W*(?:(?:sure|okay|ok|certainly|of course)[,.!]?\s+)?(?:i will|i'll|i can|let me|i am going to|i'm going to)\s+(?:\w+\s+)?(?:check|look|find|get|see|fetch)\b/i;
 /** "I'll check the list for you", said instead of checking. Only a problem when no tool ran. */
 export const onlyPromised = (answer: string) => PROMISE.test(answer.replace(/[\u2018\u2019]/g, "'"));
 
@@ -102,7 +102,7 @@ export function withoutTwins(tools: Tool[], question: string): Tool[] {
 export class FirstSentence {
   private held = "";
   released = false;
-  constructor(private send: (delta: string) => void) {}
+  constructor(private send: (delta: string) => void, private ready: () => boolean = () => true) {}
   /** Returns true when the first sentence gives up. */
   add(delta: string): boolean {
     if (this.released) { this.send(delta); return false; }
@@ -111,7 +111,7 @@ export class FirstSentence {
     const now = visible(this.held).split("\n\n").at(-1)!.trimStart();
     if (!/[.!?]\s/.test(now) && now.length < 200) return false;
     if (gaveUp(now)) return true;
-    if (onlyPromised(now)) return false;   // wait and see whether it does
+    if (!this.ready() || onlyPromised(now)) return false;   // wait and see whether it does
     this.release();
     return false;
   }

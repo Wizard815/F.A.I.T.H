@@ -377,12 +377,14 @@ export class HomeAssistant implements Connector {
 
     if (this.cfg.shopping_lists.length) {
       add({ name: "shopping_list", write: false, description: `Items on a shopping list (Mealie, through Home Assistant). Lists: ${this.cfg.shopping_lists.join(", ")}; the default here is ${this.defaultList(caller)}.`,
-        parameters: { type: "object", properties: { list: { type: "string" }, include_done: { type: "boolean" } }, additionalProperties: false },
+        parameters: { type: "object", properties: { list: { type: "string" }, include_done: { type: "boolean", description: "Only when asked what was already bought." } }, additionalProperties: false },
         run: async (a) => {
           const entity = await this.todo(a?.list, caller);
           const r = await this.api("POST", "/api/services/todo/get_items?return_response", { entity_id: entity, status: a?.include_done ? ["needs_action", "completed"] : ["needs_action"] }, caller);
-          const items = r?.service_response?.[entity]?.items || [];
-          return { list: entity, items: items.map((i: any) => ({ item: i.summary, done: i.status === "completed", ...(i.description ? { note: i.description } : {}) })) };
+          const all = (r?.service_response?.[entity]?.items || []) as any[], one = (i: any) => ({ item: i.summary, ...(i.description ? { note: i.description } : {}) });
+          const done = all.filter((i) => i.status === "completed");
+          // Ticked-off items apart from the rest: a small model read them out as still to buy.
+          return { list: entity, items: all.filter((i) => i.status !== "completed").map(one), ...(a?.include_done ? { already_bought: done.map(one) } : {}) };
         } });
       add({ name: "shopping_add", write: true, explain: (a) => `add ${a?.item} to the shopping list`, description: "Add an item to a shopping list (lands in Mealie). One item per call.",
         parameters: { type: "object", properties: { item: { type: "string" }, list: { type: "string" } }, required: ["item"], additionalProperties: false },

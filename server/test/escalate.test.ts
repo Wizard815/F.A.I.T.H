@@ -138,7 +138,7 @@ test("the small model gets the week's dates, and the weather tool for an outside
 });
 
 test("out of steps, or a promise instead of an answer: the big model takes it", async () => {
-  for (const small of [(req: any) => ({ tool_calls: [{ name: "weather_today", args: { n: req.messages.length } }] }), () => ({ content: "I will check the current list for you." })]) {
+  for (const small of [(req: any) => ({ tool_calls: [{ name: "weather_today", args: { n: req.messages.length } }] }), () => ({ content: "I can check the current list for you." })]) {
     script = (req) => (req.model === "faith-small" ? small(req) : { content: "Milk." });
     const seen: string[] = [];
     const r = await A.agent.turn({ ...ha(), text: "what's on the list", onEvent: (e) => { if (e.type === "text") seen.push(e.delta); } });

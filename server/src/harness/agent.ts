@@ -7,12 +7,13 @@ import { quickRead } from "../connectors/homeassistant.js";
 import { newId } from "../secrets.js";
 import { scopeKey, speakerLabel, who, type Caller } from "../scope.js";
 import { ModelError, runLoop, type LoopEvent, type Msg, type Timing } from "./llm.js";
+import { directAsk, directSay } from "./direct.js";
 import { clockLine, systemPrompt } from "./prompt.js";
 import { biggerJob, FirstSentence, gaveUp, onlyPromised, withoutTwins, leanOn, leanPrompt, slim } from "./lean.js";
 import { ToolRouter } from "./router.js";
 import { ModelGate } from "./gate.js";
 import { check, checked } from "./checker.js";
-import { findTags, HOUSE_APPS, mergeTagLists, parseTagList, tagNote } from "../tags.js";
+import { findTags, HOUSE_APPS, houseZone, mergeTagLists, parseTagList, tagNote } from "../tags.js";
 import { memoryTool, rememberLine, rememberNudge, wantsRemembering } from "./remember.js";
 
 export type AgentEvent = LoopEvent | { type: "confirm"; id: string; summary: string } | { type: "approval"; id: string; summary: string } | { type: "conversation"; id: string }
@@ -209,6 +210,23 @@ export class Agent {
     }
   }
   private quickWarned = false;
+
+  /** A plain look-up on a lean channel (the grocery list, the weather, what's on a day): answered from the
+   *  data (direct.ts), with this view's own tools and through wrap like any call. Any doubt: null, and a model answers. */
+  private async direct(c: Caller, text: string, tools: Tool[], conv: { id: string }, emit: (e: AgentEvent) => void): Promise<TurnResult | null> {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: houseZone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    const ask = directAsk(text, today), t = ask && tools.find((x) => x.name === ask.tool && !x.write && (x.connector === this.registry.ha?.id || x.connector === "board"));
+    if (!ask || !t) return null;
+    const pending: TurnResult["pending"] = [], requests: TurnResult["requests"] = [];
+    const [w] = this.wrap(c, [t], conv.id, pending, requests, () => {});
+    const reply = directSay(ask, await w.run(ask.args).catch(() => undefined), today);
+    if (!reply) return null;
+    emit({ type: "tool", name: t.name });
+    this.save(conv.id, "user", text);
+    this.save(conv.id, "assistant", reply);
+    emit({ type: "text", delta: reply });
+    return { conversationId: conv.id, text: reply, toolsUsed: [t.name], pending, requests, quick: true };
+  }
   /** The model's queue: quick questions go ahead of big jobs. */
   readonly gate = new ModelGate(() => this.cfg().model.parallel);
 
@@ -285,6 +303,7 @@ export class Agent {
     }
     const set = await this.registry.toolsFor(c);
     if (o.readOnly) set.tools = set.tools.filter((t) => !t.write);
+    if (!full && cfg.lean.direct && !o.images?.length && !o.history && !o.heard && !o.readOnly && leanOn(cfg, c)) { const d = await this.direct(c, text, set.tools, conv, emit); if (d) return d; }
     // A small model (docs/lean.md): short prompt, few tools, short memory. Photos keep the full turn.
     const lean = !full && leanOn(cfg, c, !!o.images?.length);
     // A small model first, the big one when it's needed: the small one may hand the question over
@@ -337,9 +356,12 @@ export class Agent {
     const shows = (e: AgentEvent) => { if (e.type === "photos") photos = e.items; emit(e); };
     // The small model's first sentence is held back, so "I don't have that" can still go to the big model.
     const untouched = () => !(seen.acted || pending.length || requests.length);
-    const held = small ? new FirstSentence((delta) => emit({ type: "text", delta })) : undefined;
+    // What's on a list comes from the list: without a tool, the small model has said "it's empty" when it wasn't.
+    const mustLook = /\b(?:grocer|shopping list)/i.test(text);
+    let looked = false;
+    const held = small ? new FirstSentence((delta) => emit({ type: "text", delta }), () => looked || !mustLook) : undefined;
     const giveUp = () => { if (untouched()) { handed.why = "the small model had no answer"; handOver.abort(); } else held?.release(); };
-    const heard = held ? (e: AgentEvent) => { if (e.type !== "text") emit(e); else if (held.add(e.delta)) giveUp(); } : emit;
+    const heard = held ? (e: AgentEvent) => { if (e.type === "tool") looked = true; if (e.type !== "text") emit(e); else if (held.add(e.delta)) giveUp(); } : emit;
     const ready = Date.now();
     const run = () => runLoop({
       thinking: cfg.model.thinking,
@@ -355,7 +377,7 @@ export class Agent {
     try {
       result = await run();
       const last = result.text.split("\n\n").at(-1)!;
-      if (held && !held.released && (!result.text || result.ranOut || gaveUp(last) || (!result.toolsUsed.length && onlyPromised(last)))) giveUp();
+      if (held && !held.released && (!result.text || result.ranOut || gaveUp(last) || (!result.toolsUsed.length && (mustLook || onlyPromised(last))))) giveUp();
       if (handOver.signal.aborted) throw new ModelError(499, "Handed over.");
       held?.release();
     } catch (e) {

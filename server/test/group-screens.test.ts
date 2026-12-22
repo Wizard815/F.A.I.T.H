@@ -81,13 +81,34 @@ test("a lean question gets what's coming up on the screen's own calendars, both 
   const was = cfg;
   try {
     cfg = parseConfig({ ...raw(GROUPS), model: { base_url: model.url, model: "big" }, lean: { channels: ["ha"], model: "small" } }, {});
-    for (const [text, m] of [["when is Christmas at Grandma's?", "small"], ["what's the best evening for a movie?", "big"]]) {
+    for (const [text, m] of [["is Grandma hosting Christmas?", "small"], ["what's the best evening for a movie?", "big"]]) {
       await A.agent.turn({ caller: screen("family"), text });
       const call = model.calls.at(-1), sys = String(call.messages[0].content);
       assert.equal(call.model, m);
       assert.match(sys, new RegExp(`day ${ymd}: Christmas at Grandma's`));
       assert.doesNotMatch(sys, /Date night/, "never the other group's");
     }
+  } finally { cfg = was; }
+});
+
+test("a plain look-up is answered from the screen's own data, with no model", async () => {
+  const was = cfg;
+  try {
+    cfg = parseConfig({ ...raw(GROUPS), model: { base_url: model.url, model: "big" }, lean: { channels: ["ha"], model: "small" } }, {});
+    items["todo.household_groceries"] = [{ summary: "Eggs", status: "needs_action" }, { summary: "Old bread", status: "completed" }];
+    items["todo.family_groceries"] = [{ summary: "Milk", status: "needs_action" }];
+    const n = model.calls.length;
+    assert.equal((await A.agent.turn({ caller: screen("household"), text: "What is on the grocery list?" })).text, "On the grocery list: Eggs.", "ticked-off things aren't on it");
+    assert.equal((await A.agent.turn({ caller: screen("family"), text: "What is on the grocery list?" })).text, "On the grocery list: Milk.");
+    const fam = (await A.agent.turn({ caller: screen("family"), text: "what's happening today?" })).text;
+    assert.match(fam, /^Today, .*: Christmas at Grandma's\.$/);
+    assert.equal(model.calls.length, n, "no model was asked");
+    // Worded another way: the small model. If it answers about a list without looking, the big one does.
+    await A.agent.turn({ caller: screen("family"), text: "anything left on the grocery list for me" });
+    assert.deepEqual(model.calls.slice(n).map((c) => c.model), ["small", "big"]);
+    cfg = parseConfig({ ...raw(GROUPS), model: { base_url: model.url, model: "big" }, lean: { channels: ["ha"], model: "small", direct: false } }, {});
+    await A.agent.turn({ caller: screen("family"), text: "what's happening today?" });
+    assert.equal(model.calls.at(-1).model, "small", "lean.direct: false");
   } finally { cfg = was; }
 });
 
