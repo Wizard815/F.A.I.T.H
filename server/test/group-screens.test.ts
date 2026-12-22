@@ -14,10 +14,10 @@ let ha: Awaited<ReturnType<typeof fakeHa>>, model: Awaited<ReturnType<typeof fak
 const raw = (groups: any[]) => ({
   model: { base_url: model.url }, people: [{ id: "wizard", name: "Wizard", role: "admin" }], groups,
   connectors: [{ id: "homeassistant", type: "homeassistant", url: ha.url, token_env: "HA", shopping_lists: ["todo.family_groceries", "todo.household_groceries"],
-    calendars: [{ entity: "calendar.household", name: "Household" }, { entity: "calendar.family", name: "Family" }] }],
+    calendars: [{ entity: "calendar.household", name: "Household", private: true, person: "wizard" }, { entity: "calendar.family", name: "Family" }] }],
 });
 const GROUPS = [
-  { id: "household", members: ["wizard"], shopping_list: "todo.household_groceries", chore_lists: ["todo.household_chores", "todo.family_chores"] },
+  { id: "household", members: ["wizard"], shopping_list: "todo.household_groceries", calendars: ["calendar.household", "calendar.family"], chore_lists: ["todo.household_chores", "todo.family_chores"] },
   { id: "family", members: ["wizard"], shopping_list: "todo.family_groceries", calendars: ["calendar.family"], chore_lists: ["todo.family_chores"] },
 ];
 const screen = (group?: string): Caller => ({ scope: { kind: "household" }, channel: "ha", deviceId: `ha:${group ?? "hall"}`, group, label: `household on ${group ?? "hall"}` });
@@ -48,7 +48,8 @@ test("chores: each screen shows its group's own lists", async () => {
 
 test("today: events from Home Assistant's calendars, and only the group's own on its screen", async () => {
   assert.deepEqual((await card(screen("family"), "today"))?.items?.map((i) => i.title), ["Christmas at Grandma's"]);
-  assert.deepEqual((await card(screen("household"), "today"))?.items?.map((i) => i.title).sort(), ["Christmas at Grandma's", "Date night"]);
+  assert.deepEqual((await card(screen("household"), "today"))?.items?.map((i) => i.title).sort(), ["Christmas at Grandma's", "Date night"], "a private calendar the group names");
+  assert.deepEqual((await card(screen(), "today"))?.items?.map((i) => i.title), ["Christmas at Grandma's"], "and it stays private on every other screen");
   const tools = (await A.registry.toolsFor(screen("family"))).tools;
   const seen: any = await tools.find((t) => t.name === "calendar_events")!.run({ days: 1 });
   assert.deepEqual(seen.events.map((e: any) => e.title), ["Christmas at Grandma's"], "the calendar tool keeps to it too");
@@ -74,6 +75,20 @@ test("\"grocery list\" means the screen's own list, whatever the model writes in
   }
   const named = await A.agent.runTool(screen("household"), "shopping_list", { list: "family groceries" });
   assert.equal((named.out as any).list, "todo.family_groceries", "a real name still picks that list");
+});
+
+test("a lean question gets what's coming up on the screen's own calendars, both models", async () => {
+  const was = cfg;
+  try {
+    cfg = parseConfig({ ...raw(GROUPS), model: { base_url: model.url, model: "big" }, lean: { channels: ["ha"], model: "small" } }, {});
+    for (const [text, m] of [["when is Christmas at Grandma's?", "small"], ["what's the best evening for a movie?", "big"]]) {
+      await A.agent.turn({ caller: screen("family"), text });
+      const call = model.calls.at(-1), sys = String(call.messages[0].content);
+      assert.equal(call.model, m);
+      assert.match(sys, new RegExp(`day ${ymd}: Christmas at Grandma's`));
+      assert.doesNotMatch(sys, /Date night/, "never the other group's");
+    }
+  } finally { cfg = was; }
 });
 
 test("a group's calendars and chore lists are checked when FAITH starts", () => {

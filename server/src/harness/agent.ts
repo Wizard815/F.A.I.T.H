@@ -8,7 +8,7 @@ import { newId } from "../secrets.js";
 import { scopeKey, speakerLabel, who, type Caller } from "../scope.js";
 import { ModelError, runLoop, type LoopEvent, type Msg, type Timing } from "./llm.js";
 import { clockLine, systemPrompt } from "./prompt.js";
-import { biggerJob, FirstSentence, gaveUp, leanOn, leanPrompt, slim } from "./lean.js";
+import { biggerJob, FirstSentence, gaveUp, onlyPromised, withoutTwins, leanOn, leanPrompt, slim } from "./lean.js";
 import { ToolRouter } from "./router.js";
 import { ModelGate } from "./gate.js";
 import { check, checked } from "./checker.js";
@@ -300,7 +300,9 @@ export class Agent {
     const goals = c.scope.kind === "person" && !c.audience && !c.speaker ? this.goalsLine?.(c.scope.person.id) : undefined;
     // House tags ([plex], #kitchen, {6:30pm}, "dinner"): named for the model, times worked out (docs/tags.md).
     const tagged = await this.tagLine(c, text);
-    const extra = [o.extraSystem, tagged, memory && rememberLine(memory.name), goals && `What ${c.scope.kind === "person" ? c.scope.person.name : "they"} is working toward (their own goals file; keep it in mind, don't recite it):\n${goals}`, house && `How the house is set up (from Home Assistant):\n${house}`].filter(Boolean).join("\n\n") || undefined;
+    // The tablets' questions ("when is trash day?"): what's coming up on the calendars this view may see is already there.
+    const soon = leanOn(cfg, c, !!o.images?.length) && set.tools.some((t) => t.name === "calendar_events" && t.connector === this.registry.ha?.id) ? await this.comingUp(c) : undefined;
+    const extra = [o.extraSystem, soon, tagged, memory && rememberLine(memory.name), goals && `What ${c.scope.kind === "person" ? c.scope.person.name : "they"} is working toward (their own goals file; keep it in mind, don't recite it):\n${goals}`, house && `How the house is set up (from Home Assistant):\n${house}`].filter(Boolean).join("\n\n") || undefined;
     const promptOpts = { context: context?.text, contextAbout: context?.about, extra, home: this.homeLine?.(), bigger: small ? BIGGER : undefined };
     const system = lean ? leanPrompt(cfg, c, promptOpts) : systemPrompt(cfg, c, sources, promptOpts);
     const keepPast = cfg.lean.history_messages;
@@ -309,7 +311,7 @@ export class Agent {
     // Many tools (ha-mcp alone has 86): offer the ones this question needs. The previous question counts too.
     const before = [...past].reverse().find((m) => m.role === "user");
     // The hand-over tool takes one of the small model's lean.max_tools places.
-    const picked = await this.router.pick(set.tools, `${typeof before?.content === "string" ? before.content : ""}\n${text}`, lean, small ? 1 : 0);
+    const picked = await this.router.pick(lean ? withoutTwins(set.tools, text) : set.tools, `${typeof before?.content === "string" ? before.content : ""}\n${text}`, lean, small ? 1 : 0);
     const offered = memory && !picked.includes(memory) ? [...picked, memory] : picked;
     const fit = (ts: Tool[]) => (lean ? ts.map((t) => slim(t, cfg.lean.describe_chars)) : ts);
     // A photo goes to the vision model (Argos serves it) as an image part.
@@ -352,7 +354,8 @@ export class Agent {
     let result: Awaited<ReturnType<typeof run>>;
     try {
       result = await run();
-      if (held && !held.released && (!result.text || gaveUp(result.text))) giveUp();
+      const last = result.text.split("\n\n").at(-1)!;
+      if (held && !held.released && (!result.text || result.ranOut || gaveUp(last) || (!result.toolsUsed.length && onlyPromised(last)))) giveUp();
       if (handOver.signal.aborted) throw new ModelError(499, "Handed over.");
       held?.release();
     } catch (e) {
@@ -370,6 +373,20 @@ export class Agent {
     this.save(conv.id, "user", images.length ? `${text} [photo]` : text);
     this.save(conv.id, "assistant", result.text);
     return { conversationId: conv.id, text: result.text, toolsUsed: result.toolsUsed, pending, requests, ...(photos ? { photos } : {}) };
+  }
+  private soon = new Map<string, { at: number; text?: string }>();
+  /** The next two weeks on this view's calendars, a line a day, for the prompt. A small model picks the
+   *  wrong tool for "when is trash day?" or "what's on at Christmas?", and the big one did too. */
+  private async comingUp(c: Caller) {
+    const key = `${scopeKey(c.scope)}|${c.group ?? ""}`, hit = this.soon.get(key);
+    if (hit && Date.now() - hit.at < 20_000) return hit.text;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), 2000); });   // a slow HA doesn't hold up the answer
+    const text = await Promise.race([this.registry.ha!.comingUp(c, 14).catch(() => undefined), late]);
+    clearTimeout(timer);
+    if (this.soon.size > 100) this.soon.clear();
+    this.soon.set(key, { at: Date.now(), text });
+    return text;
   }
   private contextWarned = new Set<string>();
   private lastContext = new Map<string, { at: number; day: string; text?: string; about: string }>();

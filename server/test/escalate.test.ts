@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parseConfig, type Config } from "../src/config.js";
 import { buildApp, type App } from "../src/app.js";
 import { BIGGER } from "../src/harness/agent.js";
-import { biggerJob, gaveUp, weekLine } from "../src/harness/lean.js";
+import { biggerJob, gaveUp, weekLine, withoutTwins } from "../src/harness/lean.js";
 import { words } from "../src/harness/router.js";
 import { fakeMcp, fakeModel } from "./fakes.js";
 
@@ -135,4 +135,26 @@ test("the small model gets the week's dates, and the weather tool for an outside
   const t = (name: string, description: string) => ({ name, description, connector: "x", write: false, parameters: {}, run: async () => ({}) });
   const q = "what's the temperature outside";
   assert.ok(words(q, t("board_weather", "The weather outside now and the next days.")) > words(q, t("HassClimateGetTemperature", "Gets the temperature of a thermostat.")));
+});
+
+test("out of steps, or a promise instead of an answer: the big model takes it", async () => {
+  for (const small of [(req: any) => ({ tool_calls: [{ name: "weather_today", args: { n: req.messages.length } }] }), () => ({ content: "I will check the current list for you." })]) {
+    script = (req) => (req.model === "faith-small" ? small(req) : { content: "Milk." });
+    const seen: string[] = [];
+    const r = await A.agent.turn({ ...ha(), text: "what's on the list", onEvent: (e) => { if (e.type === "text") seen.push(e.delta); } });
+    assert.equal(r.text, "Milk.");
+    assert.equal(seen.join("").trim(), "Milk.", "only the real answer was shown");
+  }
+  // A promise that is kept stays with the small model.
+  script = (req) => (lastTool(req) ? { content: "Sunny." } : { content: "Let me check. ", tool_calls: [{ name: "weather_today", args: {} }] });
+  const n = model.calls.length;
+  assert.match((await A.agent.turn({ ...ha(), text: "sunny out there" })).text, /Sunny\.$/);
+  assert.ok(model.calls.slice(n).every((c) => c.model === "faith-small"));
+});
+
+test("the small model isn't offered Home Assistant's twin of a tool FAITH has", () => {
+  const all = ["calendar_events", "calendar__get_events", "shopping_list", "todo__get_items"].map((name) => ({ name, description: "", connector: "x", write: false, parameters: {}, run: async () => ({}) }));
+  assert.deepEqual(withoutTwins(all, "what's on the shopping list").map((t) => t.name), ["calendar_events", "shopping_list"]);
+  assert.ok(withoutTwins(all, "what chores are left").some((t) => t.name === "todo__get_items"), "other lists still need it");
+  assert.equal(withoutTwins(all.slice(1, 2), "calendar").length, 1, "kept when FAITH has none");
 });

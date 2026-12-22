@@ -220,7 +220,7 @@ export type HubDevice = {
  *  (group_token_env; never the household's), and no changes. */
 /** shopping_list: this group's own list (a todo.* in the homeassistant connector's shopping_lists). On a
  *  screen bound to the group, "the grocery list" means it (Kiosk 1 = Household groceries, not Mealie's).
- *  calendars: the only calendars that screen shows (from the homeassistant connector's calendars).
+ *  calendars: the only calendars that screen shows (from the homeassistant connector's calendars), a private one too if it's named.
  *  chore_lists: todo.* lists that screen shows as its chores, instead of ALLGlance's. */
 export type Group = { id: string; name: string; members: string[]; guest?: boolean; shopping_list?: string; calendars?: string[]; chore_lists?: string[] };
 

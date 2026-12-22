@@ -56,7 +56,7 @@ export type LoopOpts = {
 const RETRY_MS = [1500, 4000], MAX_PROMOTED = 12;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, Number(process.env.FAITH_RETRY_SCALE ?? 1) * ms));
 
-export async function runLoop(o: LoopOpts): Promise<{ text: string; toolsUsed: string[]; timings: Timing[] }> {
+export async function runLoop(o: LoopOpts): Promise<{ text: string; toolsUsed: string[]; timings: Timing[]; ranOut?: boolean }> {
   const msgs = [...o.messages], used: string[] = [], timings: Timing[] = []; let full = "", nudged = false;
   const schema = (t: LoopTool) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } });
   const tools = o.tools.map(schema), shown = new Set(o.tools.map((t) => t.name));
@@ -163,5 +163,5 @@ export async function runLoop(o: LoopOpts): Promise<{ text: string; toolsUsed: s
     }
     if (said) { full += "\n\n"; emit({ type: "text", delta: "\n\n" }); }
   }
-  return { text: (full + "\n\nI ran out of steps before finishing. Try asking for one thing at a time.").trim(), toolsUsed: used, timings };
+  return { text: (full + "\n\nI ran out of steps before finishing. Try asking for one thing at a time.").trim(), toolsUsed: used, timings, ranOut: true };
 }

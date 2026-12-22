@@ -85,6 +85,18 @@ const GAVE_UP = /\b(?:(?:do not|don'?t|did not|didn'?t) (?:\w+ )?(?:have|know|fi
 /** The small model said it doesn't know or can't look: worth asking the big one before saying so. */
 export const gaveUp = (answer: string) => GAVE_UP.test(answer.replace(/[\u2018\u2019]/g, "'").slice(0, 300));
 
+const PROMISE = /^\W*(?:(?:sure|okay|ok|certainly|of course)[,.!]?\s+)?(?:i will|i'll|let me|i am going to|i'm going to)\s+(?:\w+\s+)?(?:check|look|find|get|see|fetch)\b/i;
+/** "I'll check the list for you", said instead of checking. Only a problem when no tool ran. */
+export const onlyPromised = (answer: string) => PROMISE.test(answer.replace(/[\u2018\u2019]/g, "'"));
+
+/** The small model's shortlist leaves out Home Assistant's own version of a tool FAITH already has:
+ *  two calendars or two grocery lists to choose from is one too many, and HA's wants exact names. */
+export function withoutTwins(tools: Tool[], question: string): Tool[] {
+  const has = (n: string) => tools.some((t) => t.name === n);
+  return tools.filter((t) => !(has("calendar_events") && /(?:^|_)get_events$/.test(t.name))
+    && !(has("shopping_list") && /\b(?:grocer|shopping)/i.test(question) && /(?:^|_)get_items$/.test(t.name)));
+}
+
 /** Holds the small model's words back until its first sentence is out. "I don't have that" is then
  *  never shown: the question can still go to the big model, and the person sees one answer. */
 export class FirstSentence {
@@ -99,6 +111,7 @@ export class FirstSentence {
     const now = visible(this.held).split("\n\n").at(-1)!.trimStart();
     if (!/[.!?]\s/.test(now) && now.length < 200) return false;
     if (gaveUp(now)) return true;
+    if (onlyPromised(now)) return false;   // wait and see whether it does
     this.release();
     return false;
   }
