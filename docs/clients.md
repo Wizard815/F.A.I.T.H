@@ -4,6 +4,7 @@ FAITH has more than one front door: the Home Assistant cards, Mattermost, voice 
 - **D.A.S.H**: the pocket handheld (ESP32).
 - **The Android app**: `android/` ([android.md](android.md)).
 - **The desktop app**: `desktop/` ([desktop.md](desktop.md)), for Windows, macOS and Linux.
+- **The web app**: FAITH's own address in any browser ([web.md](web.md)). It's the desktop app's page, signed in with a session cookie (Authentik or a password) instead of a key.
 
 They all follow this page, so a change to FAITH reaches every one of them the same way. Every call below is plain HTTPS to FAITH (`http://<faith>:8097` on your network) with `Authorization: Bearer <token>`.
 

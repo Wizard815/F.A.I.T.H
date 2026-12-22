@@ -1,0 +1,7 @@
+{
+  "name": "FAITH",
+  "homeassistant": "2026.2.0",
+  "zip_release": true,
+  "filename": "faith.zip",
+  "render_readme": false
+}

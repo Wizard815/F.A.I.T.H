@@ -24,6 +24,8 @@ export type TurnOpts = { caller: Caller; text: string; images?: string[]; conver
   heard?: boolean;
   /** Reading only (the morning brief): the model gets no tool that changes anything. */
   readOnly?: boolean };
+/** The small model's way to hand a question to the big one (lean.escalate). */
+export const BIGGER = "ask_bigger_model";
 export const LATER = "This one's a bigger job. I'll send you the answer when it's done.";
 export type TurnResult = { conversationId: string; text: string; toolsUsed: string[]; pending: { id: string; summary: string }[]; requests: { id: string; summary: string }[];
   /** Photos a tool showed the person (the latest show wins), for apps that draw them. */
@@ -40,7 +42,7 @@ export class Agent {
   /** Who's home, from HA (set by app.ts). */
   homeLine?: () => string | undefined;
   /** Where a turn's time went (set by app.ts to the log): getting tools and context ready, then each model call. */
-  timed?: (t: { caller: string; channel: string; lean: boolean; tools: number; prompt_chars: number; setup_ms: number; total_ms: number; rounds: Timing[] }) => void;
+  timed?: (t: { caller: string; channel: string; lean: boolean; tools: number; prompt_chars: number; setup_ms: number; total_ms: number; rounds: Timing[]; handed_over?: string }) => void;
   /** The person's own goals file, short (set by app.ts). */
   goalsLine?: (personId: string) => string | undefined;
   constructor(private db: Db, private cfg: () => Config, private registry: Registry, private env: NodeJS.ProcessEnv = process.env, private approvals?: Approvals) {
@@ -123,7 +125,7 @@ export class Agent {
    *  `media`: the turn carries a photo or video. What's in it (a note, a sign,
    *  a video's sound) can read like a request, so every change waits for the
    *  person's own Yes. That's enforced here, not left to the prompt. */
-  private wrap(c: Caller, tools: Tool[], conversationId: string, pending: TurnResult["pending"], requests: TurnResult["requests"], emit: (e: AgentEvent) => void, seen: { media: boolean; words?: string[] } = { media: false }) {
+  private wrap(c: Caller, tools: Tool[], conversationId: string, pending: TurnResult["pending"], requests: TurnResult["requests"], emit: (e: AgentEvent) => void, seen: { media: boolean; words?: string[]; acted?: boolean } = { media: false }) {
     return tools.map((t) => ({
       name: t.name, description: t.description + (t.approval ? " (Needs a family member's approval: it's sent to them, not done straight away.)" : ""), parameters: t.parameters,
       run: async (args: any) => {
@@ -163,6 +165,7 @@ export class Agent {
           asked = v.quote;
         }
         try {
+          if (t.write) seen.acted = true;
           const out = await t.run(args);
           if (t.media) seen.media = true;
           const pics = t.show?.(args, out);
@@ -271,13 +274,17 @@ export class Agent {
     return () => { if (done) return; done = true; open(); if (this.convQueue.get(id) === tail) this.convQueue.delete(id); };
   }
 
-  private async turnIn(o: TurnOpts, conv: { id: string; fresh: boolean }, text: string, emit: (e: AgentEvent) => void): Promise<TurnResult> {
+  /** `full`: the small model handed this question over (lean.escalate): the big model's whole turn. */
+  private async turnIn(o: TurnOpts, conv: { id: string; fresh: boolean }, text: string, emit: (e: AgentEvent) => void, full = false): Promise<TurnResult> {
     const cfg = this.cfg(), c = o.caller, began = Date.now();
-    if (!o.images?.length && !o.history && !o.heard && !o.readOnly) { const q = await this.quick(c, text, conv, emit); if (q) return q; }
+    if (!full && !o.images?.length && !o.history && !o.heard && !o.readOnly) { const q = await this.quick(c, text, conv, emit); if (q) return q; }
     const set = await this.registry.toolsFor(c);
     if (o.readOnly) set.tools = set.tools.filter((t) => !t.write);
     // A small model (docs/lean.md): short prompt, few tools, short memory. Photos keep the full turn.
-    const lean = leanOn(cfg, c, !!o.images?.length);
+    const lean = !full && leanOn(cfg, c, !!o.images?.length);
+    // A small model first, the big one when it's needed: the small one may hand the question over
+    // (ask_bigger_model), and does when it fails, but only before anything has changed.
+    const small = lean && !!cfg.lean.model && cfg.lean.model !== cfg.model.model && cfg.lean.escalate;
     const context = await this.contextFor(c, conv.id, set.tools, conv.fresh || !!o.history, lean ? cfg.lean.context_chars : undefined);
     const sources = this.registry.describe(set.sources) + (set.problems.length ? `\n(Not reachable right now: ${set.problems.map((p) => p.split(":")[0]).join(", ")}.)` : "");
     // HA's own overview of the house (areas, devices, aliases), when the Assist API is on.
@@ -296,7 +303,8 @@ export class Agent {
     const pending: TurnResult["pending"] = [], requests: TurnResult["requests"] = [];
     // Many tools (ha-mcp alone has 86): offer the ones this question needs. The previous question counts too.
     const before = [...past].reverse().find((m) => m.role === "user");
-    const picked = await this.router.pick(set.tools, `${typeof before?.content === "string" ? before.content : ""}\n${text}`, lean);
+    // The hand-over tool takes one of the small model's lean.max_tools places.
+    const picked = await this.router.pick(set.tools, `${typeof before?.content === "string" ? before.content : ""}\n${text}`, lean, small ? 1 : 0);
     const offered = memory && !picked.includes(memory) ? [...picked, memory] : picked;
     const fit = (ts: Tool[]) => (lean ? ts.map((t) => slim(t, cfg.lean.describe_chars)) : ts);
     // A photo goes to the vision model (Argos serves it) as an image part.
@@ -304,7 +312,16 @@ export class Agent {
     const images = (o.images || []).filter((u) => /^data:image\/(png|jpe?g|webp|gif);base64,/.test(u)).slice(0, 8);
     // A photo or a recording now, or a camera later in this turn. `words`: what the person said, for the dark-room checker.
     const said = past.filter((m) => m.role === "user" && typeof m.content === "string").map((m) => m.content as string);
-    const seen = { media: images.length > 0 || !!o.heard, words: [...said, text] };
+    const seen: { media: boolean; words?: string[]; acted?: boolean } = { media: images.length > 0 || !!o.heard, words: [...said, text] };
+    const handOver = new AbortController();
+    const handed = { why: "" };
+    const bigger: Tool = { name: BIGGER, connector: "faith", write: false, parameters: { type: "object", properties: { why: { type: "string", description: "A few words: what makes it a bigger job." } } },
+      description: "Hand this question to FAITH's bigger model. Use it for anything more than a quick look-up or a simple change: planning, several steps, writing something long, or when you're not sure. Call it before you change anything.",
+      run: async (a: any) => {
+        if (seen.acted || pending.length || requests.length) return { error: "You've already started on it here. Finish it yourself." };
+        handed.why = String(a?.why || "").slice(0, 200); handOver.abort();
+        return { status: "handed_over" };
+      } };
     // The clock goes on this message, not the system prompt: then the prompt, the tools and the
     // history stay the same from one question to the next, and the model server reuses its cache.
     const timed = `${clockLine()}\n${text}`;
@@ -312,15 +329,29 @@ export class Agent {
     let photos: PhotoRef[] | undefined;
     const shows = (e: AgentEvent) => { if (e.type === "photos") photos = e.items; emit(e); };
     const ready = Date.now();
-    const result = await runLoop({
+    const run = () => runLoop({
       thinking: cfg.model.thinking,
       baseUrl: cfg.model.base_url, model: images.length && cfg.model.vision_model ? cfg.model.vision_model : lean && cfg.lean.model ? cfg.lean.model : cfg.model.model, key: envValue(cfg.model.api_key_env, this.env), temperature: cfg.model.temperature, timeoutMs: cfg.model.timeout_s * 1000,
       messages: [{ role: "system", content: system }, ...past, userMsg],
-      tools: this.wrap(c, fit(offered), conv.id, pending, requests, shows, seen),
-      callable: offered.length < set.tools.length ? this.wrap(c, fit(set.tools.filter((t) => !offered.includes(t))), conv.id, pending, requests, shows, seen) : undefined, maxRounds: lean ? cfg.lean.max_rounds : cfg.model.max_rounds, onEvent: emit, signal: o.signal,
+      tools: this.wrap(c, fit(small ? [...offered, bigger] : offered), conv.id, pending, requests, shows, seen),
+      callable: offered.length < set.tools.length ? this.wrap(c, fit(set.tools.filter((t) => !offered.includes(t))), conv.id, pending, requests, shows, seen) : undefined, maxRounds: lean ? cfg.lean.max_rounds : cfg.model.max_rounds, onEvent: emit,
+      signal: small ? (o.signal ? AbortSignal.any([o.signal, handOver.signal]) : handOver.signal) : o.signal,
       gate: this.gate, background: () => !!o.job?.background,
       mustUse: memory ? { tools: [memory.name], nudge: rememberNudge(memory.name) } : undefined,
     });
+    let result: Awaited<ReturnType<typeof run>>;
+    try { result = await run(); } catch (e) {
+      // The small model handed it over, or failed (not loaded, an error) before changing anything: the big model answers.
+      const over = handOver.signal.aborted && !o.signal?.aborted;
+      const untouched = !(seen.acted || pending.length || requests.length);
+      if (small && !o.signal?.aborted && untouched) {
+        this.timed?.({ caller: c.label, channel: c.channel, lean, tools: offered.length, prompt_chars: system.length, setup_ms: ready - began, total_ms: Date.now() - began, rounds: [],
+          handed_over: over ? handed.why || "asked for the bigger model" : `the small model failed: ${(e as Error)?.message || e}` });
+        return this.turnIn(o, conv, text, emit, true);
+      }
+      if (over) throw new ModelError(502, "FAITH's quick model started on that and then stopped. Ask again.");
+      throw e;
+    }
     this.timed?.({ caller: c.label, channel: c.channel, lean, tools: offered.length, prompt_chars: system.length, setup_ms: ready - began, total_ms: Date.now() - began, rounds: result.timings });
     this.save(conv.id, "user", images.length ? `${text} [photo]` : text);
     this.save(conv.id, "assistant", result.text);

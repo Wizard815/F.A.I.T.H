@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import type { Config, Person } from "../config.js";
+import type { Config, HubDevice, Person } from "../config.js";
 import type { Db } from "../db.js";
 import type { Auth } from "../auth/sessions.js";
 import { AuthError } from "../auth/sessions.js";
@@ -19,10 +19,14 @@ import { MediaError, photo, video } from "../media.js";
 import { groupOf, policyOf, type Caller } from "../scope.js";
 import { NoteError, type Notes } from "../notes.js";
 import { outside } from "../fence.js";
+import type { Whiteboards } from "../whiteboard.js";
 
 export type HaCtx = {
   cfg: () => Config; db: Db; env: NodeJS.ProcessEnv; auth: Auth; agent: Agent; approvals: Approvals; registry: Registry; rewards: Rewards;
   voices: Voices; faces: Faces; presence: Presence; apiCaller: (req: FastifyRequest) => Caller & { apiKind?: string }; notes: Notes;
+  /** The browser's own caller (session and paired-screen cookies), for FAITH's web app on a shared screen. */
+  caller?: (req: FastifyRequest) => Caller | null | undefined;
+  whiteboards?: Whiteboards;
 };
 
 const SCREEN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
@@ -99,6 +103,21 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
       layout: { can_arrange: !!p && !fixed, available, order: cards.map((k) => k.id), hidden: mine?.hidden ?? [], saved: !!mine },
     };
   });
+  // ---- the family whiteboard (faith-home-card); whiteboard.ts picks the board from the screen or person ----
+  app.post("/api/ha/whiteboard", async (req) => {
+    const b: any = req.body || {}, wb = x.whiteboards!;
+    return wb.view(who(req).caller, b.board ? String(b.board) : undefined, b.since !== undefined && b.since !== null ? Number(b.since) : undefined);
+  });
+  for (const op of ["strokes", "undo", "clear", "restore"] as const) {
+    app.post(`/api/ha/whiteboard/${op}`, { bodyLimit: 200_000 }, async (req) => {
+      const w = who(req), c = w.caller, b: any = req.body || {}, wb = x.whiteboards!;
+      auth.touch(c.sessionHash);
+      const by = c.scope.kind === "person" ? c.scope.person.id : "everyone";
+      if (op === "strokes") return wb.add(c, String(b.board || ""), b.stroke, by);
+      app.log.info({ board: b.board, by: c.label }, `whiteboard ${op}`);
+      return wb[op](c, String(b.board || ""), by);
+    });
+  }
   // ---- the family wall calendar (faith-wall-card) ----
   // The shared screen needs no sign-in, so it only works from home (wall.nets, fence.ts).
   // Someone on their own HA account is signed in as themselves, so the fence isn't for them.
@@ -310,20 +329,28 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
     if (bytes.length > 3_000_000) throw new AuthError(413, "That picture is too big. The card sends small frames (640 px is plenty).");
     return { bytes, mime: m[1] };
   };
-  app.post("/api/ha/hub/face", { bodyLimit: 4_500_000 }, async (req) => {
-    const w = shared(req), b: any = req.body || {};
-    const dev = cfg().hub.devices.find((d) => d.id === w.screen);
-    if (dev?.face_camera !== "card" || !faces.enabled()) throw new AuthError(403, "Face ID with this tablet's camera isn't on. Set face_camera: card on this screen and face_id: in faith.yaml.");
+  const frame = async (dev: HubDevice | undefined, image: unknown) => {
+    if (!dev || dev.face_camera !== "card" || !faces.enabled()) throw new AuthError(403, "Face ID with this tablet's camera isn't on. Set face_camera: card on this screen and face_id: in faith.yaml.");
     const now = Date.now();
     if (now - (lastFrame.get(dev.id) ?? 0) < 1500) throw new AuthError(429, "One picture at a time: wait a moment.");
     lastFrame.set(dev.id, now);
-    const pic = picture(b.image);
+    const pic = picture(image);
     let seen;
     try { seen = await faces.identify(pic.bytes, pic.mime, peopleAt(dev)); }
     catch (e) { if (e instanceof VoiceError) throw new AuthError(e.status, e.message); throw e; }
     const p = oneAt(seen);
     presence.saw(dev.id, p?.id ?? null);
     return { suggested: p?.id ?? null, faces: seen.length };
+  };
+  app.post("/api/ha/hub/face", { bodyLimit: 4_500_000 }, async (req) => {
+    const w = shared(req), b: any = req.body || {};
+    return frame(cfg().hub.devices.find((d) => d.id === w.screen), b.image);
+  });
+  // The same for FAITH's own web app on a paired screen (the browser's screen cookie).
+  app.post("/api/hub/face", { bodyLimit: 4_500_000 }, async (req) => {
+    const c = x.caller?.(req);
+    if (!c?.deviceId || c.channel === "personal") throw new AuthError(403, "Pair this screen first: only a family screen looks for faces.");
+    return frame(cfg().hub.devices.find((d) => d.id === c.deviceId), (req.body as any)?.image);
   });
   // Teach FAITH your own face or voice, on the screen you're signed in to (light and room match there).
   app.post("/api/ha/hub/teach", { bodyLimit: 8_000_000 }, async (req) => {

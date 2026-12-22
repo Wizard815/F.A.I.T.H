@@ -14,7 +14,7 @@
 
 - Skills (Markdown recipes FAITH loads when one fits; built-in ones plus your own) and routines (a skill on a schedule, sent to a chat or a phone).
 - Notifications: HA phone pushes with Approve / Deny buttons; `faith.send_message` from HA automations.
-- The family dashboard in Home Assistant: five FAITH cards, each person's own view; FAITH's page is the admin console.
+- The family dashboard in Home Assistant: five FAITH cards, each person's own view; FAITH's page is the family app, with the admin console at `/admin`.
 - The look: brass & honey (brown and gold), the d20-and-bees emblem that shows listening / thinking / speaking, hexagon faces, an HA theme.
 - The hub card: the wall tablet's home. Tap FAITH to talk; answers are read aloud through Argos.
 - Checked in a real Home Assistant 2026.2.3: config flow, sensors, theme, every card, hub sign-in and the admin sidebar page.

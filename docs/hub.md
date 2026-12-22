@@ -8,13 +8,13 @@ FAITH works like a home hub: a shared screen that anyone can use, and that one p
 |---|---|---|
 | A paired wall screen, nobody signed in | nothing: the household view | until someone signs in |
 | A paired wall screen (FAITH's hub or who card in HA) | tap their face tile, then their PIN; or the camera (below) | until they leave (below) or tap *Sign out* |
-| Their own phone or computer | their own Home Assistant account (mapped with `ha_user_id`); FAITH's own page takes a password or Face ID (the admin console) | `personal.idle_days` without use, at most `personal.max_days` |
+| Their own phone or computer | their own Home Assistant account (mapped with `ha_user_id`); FAITH's own page takes Authentik, a password or Face ID ([web.md](web.md)) | `personal.idle_days` without use, at most `personal.max_days` |
 | Home Assistant Assist | the HA user's mapped person, or household | one request |
 | Another app | a `faith token` (household or one person) | until revoked |
 
 **PINs only work on paired screens** (`hub.pin_on_personal_devices: false`). A PIN is short, so it's only accepted from a screen that's physically in the house. Five wrong tries lock that person for five minutes.
 
-**Face ID** is a passkey for FAITH's own page (the admin console), not the HA cards. Each person adds it on each device, and FAITH stores only the public key.
+**Face ID** is a passkey for the admin console (`/admin`), not the HA cards. Each person adds it on each device, and FAITH stores only the public key.
 - Browsers allow passkeys only over https, so serve FAITH through your reverse proxy (e.g. `https://faith.home.lan`) and set `public_url`.
 - Over plain http the Face ID buttons don't show; PINs and passwords still work.
 

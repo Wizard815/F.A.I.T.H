@@ -4,6 +4,7 @@
  *    type: custom:faith-chat-card     (talk or type to FAITH)
  *    type: custom:faith-rewards-card  (points, jobs and rewards)
  *    type: custom:faith-hub-card      (the wall screen: FAITH to talk to, the time, who's here)
+ *    type: custom:faith-home-card     (one FAITH tab: everything, in the three voice layouts)
  *  Every card asks FAITH as the HA user who's looking (or the person signed in
  *  on this screen with the who card), so each person sees their own things. */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -12,6 +13,7 @@ import css from "./cards.css?inline";
 import { DATA_CHANGED, hubSession, makeApi, noticeChange, setDeviceToken, setHubSession, type Api, type CardConfig, type Hass } from "./bridge";
 import { Emblem, type EmblemState } from "../emblem/Emblem";
 import { WallCard } from "./wall";
+import { HomeCard } from "./home";
 
 declare global {
   namespace JSX { interface IntrinsicElements { "ha-card": any; "ha-icon": any } }
@@ -19,10 +21,10 @@ declare global {
 }
 
 type Item = { title: string; time?: string; meta?: string; label?: string; done?: boolean };
-type CardData = { id: string; title: string; kind: string; items?: Item[]; approvals?: { id: string; summary: string; requested_by: string }[]; entities?: { entity_id: string; name: string; state: string }[]; text?: string; error?: string; empty?: string };
+export type CardData = { id: string; title: string; kind: string; items?: Item[]; approvals?: { id: string; summary: string; requested_by: string }[]; entities?: { entity_id: string; name: string; state: string }[]; text?: string; error?: string; empty?: string };
 export type Person = { id: string; name: string; role: string; color?: string };
 type Layout = { can_arrange: boolean; available: { id: string; title: string }[]; order: string[]; hidden: string[]; saved: boolean };
-type View = { layout?: Layout; home?: Person[]; name: string; person: Person | null; household: boolean; hub: { person: Person; remaining_seconds: number; teach?: { face: boolean; voice: boolean } } | null; can_sign_in: boolean; pair_needed?: boolean; can_approve: boolean; pending_approvals: number; cards: CardData[]; apps: { id: string; name: string; url: string; icon?: string }[] };
+export type View = { layout?: Layout; home?: Person[]; name: string; person: Person | null; household: boolean; hub: { person: Person; remaining_seconds: number; teach?: { face: boolean; voice: boolean } } | null; can_sign_in: boolean; pair_needed?: boolean; can_approve: boolean; pending_approvals: number; cards: CardData[]; apps: { id: string; name: string; url: string; icon?: string }[] };
 
 const ICON: Record<string, string> = { today: "mdi:calendar-today", meals: "mdi:silverware-fork-knife", shopping: "mdi:cart-outline", chores: "mdi:broom", home: "mdi:home-outline", approvals: "mdi:shield-check-outline" };
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
@@ -40,7 +42,7 @@ export function inkOn(hex?: string) {
 }
 /** An error as a family member should read it. */
 export const plain = (e: string) => (/couldn.t reach|cannot connect|econnrefused|timed out|failed to fetch|networkerror/i.test(e) ? "FAITH isn't answering. Check that its container is running." : e);
-function niceTime(t?: string) {
+export function niceTime(t?: string) {
   if (!t) return "";
   if (/^\d{2}:\d{2}$/.test(t)) { const [h, m] = t.split(":").map(Number); return new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); }
   if (/^\d{4}-\d{2}-\d{2}$/.test(t)) {
@@ -70,7 +72,7 @@ export function Md({ text }: { text: string }) {
 }
 
 /** Times like "15:15" that have already passed today don't count as "next". */
-const upcoming = (time?: string, now = new Date()) => {
+export const upcoming = (time?: string, now = new Date()) => {
   if (!time || !/^\d{2}:\d{2}$/.test(time)) return true;
   const [h, m] = time.split(":").map(Number);
   return h * 60 + m >= now.getHours() * 60 + now.getMinutes();
@@ -104,7 +106,7 @@ function Approvals({ api, items, can, onDone, say }: { api: Api; items: NonNulla
   </>);
 }
 
-function Section({ c, api, can, reload, say }: { c: CardData; api: Api; can: boolean; reload: () => void; say: (m: string) => void }) {
+export function Section({ c, api, can, reload, say }: { c: CardData; api: Api; can: boolean; reload: () => void; say: (m: string) => void }) {
   const tick = (item: string) => api.call("/api/ha/shopping/done", { args: { item } })
     .then((r: any) => { say(r.approval ? `Asked a grown-up to tick ${item} off.` : `Ticked ${item} off.`); reload(); }).catch((e) => say(plain(e.message)));
   const items = c.items ?? [];
@@ -170,11 +172,11 @@ function FaithCard({ api, config }: { api: Api; config: CardConfig }) {
 }
 
 // ------------------------------------------------------------------ signing in on a shared tablet
-type People = { people: (Person & { pin: boolean })[]; suggested: string | null; face_unlock: boolean; face_scan?: boolean };
-const loadPeople = (api: Api) => api.call<People>("/api/ha/hub/people");
+export type People = { people: (Person & { pin: boolean })[]; suggested: string | null; face_unlock: boolean; face_scan?: boolean };
+export const loadPeople = (api: Api) => api.call<People>("/api/ha/hub/people");
 
 /** The PIN pad (or "It's me" when the camera sees them) for one person. */
-function PinPad({ api, people, pick, onBack, onDone }: { api: Api; people: People | null; pick: Person; onBack: () => void; onDone: () => void }) {
+export function PinPad({ api, people, pick, onBack, onDone }: { api: Api; people: People | null; pick: Person; onBack: () => void; onDone: () => void }) {
   const [pin, setPin] = useState(""), [msg, setMsg] = useState("");
   const signIn = async (body: Record<string, unknown>) => {
     setMsg("");
@@ -211,7 +213,7 @@ function PinPad({ api, people, pick, onBack, onDone }: { api: Api; people: Peopl
 
 /** Pairing this tablet as a screen: the six-digit code from `faith pair <screen>` on the server.
  *  Kept calm and simple: one title, one line, six boxes; it pairs as soon as six digits are in. */
-function PairForm({ api }: { api: Api }) {
+export function PairForm({ api }: { api: Api }) {
   const [code, setCode] = useState(""), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false);
   const submit = (c: string) => {
     if (c.length !== 6 || busy) return;
@@ -263,7 +265,7 @@ function useCamera(on: boolean) {
 }
 
 /** While nobody's signed in, look every few seconds (only while the page is showing) and light up who it sees. */
-function useFaceScan(api: Api, on: boolean, onSeen: (id: string | null) => void) {
+export function useFaceScan(api: Api, on: boolean, onSeen: (id: string | null) => void) {
   const cam = useCamera(on);
   useEffect(() => {
     if (!on) return;
@@ -281,7 +283,7 @@ function useFaceScan(api: Api, on: boolean, onSeen: (id: string | null) => void)
 }
 
 /** Signed in: "Teach FAITH my face" (three photos with the front camera) and "my voice" (a few seconds). */
-function Teach({ api, teach, name, onClose }: { api: Api; teach: { face: boolean; voice: boolean }; name: string; onClose: () => void }) {
+export function Teach({ api, teach, name, onClose }: { api: Api; teach: { face: boolean; voice: boolean }; name: string; onClose: () => void }) {
   const [msg, setMsg] = useState(""), [rec, setRec] = useState<MediaRecorder | null>(null), [busy, setBusy] = useState(false);
   const cam = useCamera(teach.face);
   const face = async () => {
@@ -325,7 +327,7 @@ function Teach({ api, teach, name, onClose }: { api: Api; teach: { face: boolean
 }
 
 /** Keeps a tablet's sign-in alive while people touch it, and forgets it once the server signed them out. */
-function useHubKeepAlive(api: Api, data: View | null) {
+export function useHubKeepAlive(api: Api, data: View | null) {
   const last = useRef(0);
   useEffect(() => {
     if (!data?.hub) return;
@@ -335,7 +337,7 @@ function useHubKeepAlive(api: Api, data: View | null) {
   useEffect(() => { if (data && !data.hub && data.household && api.screen && hubSession(api.screen)) setHubSession(api.screen, null); }, [data]);
 }
 /** Seconds until a shared screen signs its person out, counted down live, and a Stay that keeps them. */
-function useSignOutIn(api: Api, data: View | null | undefined, reload: () => void) {
+export function useSignOutIn(api: Api, data: View | null | undefined, reload: () => void) {
   const [until, setUntil] = useState(0), [, tick] = useState(0);
   useEffect(() => { setUntil(data?.hub ? Date.now() + data.hub.remaining_seconds * 1000 : 0); }, [data?.hub?.remaining_seconds, data?.hub?.person.id]);
   useEffect(() => { if (!until) return; const i = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(i); }, [until]);
@@ -377,7 +379,7 @@ type Photo = { source: string; id: string; kind: "photo" | "video"; taken: strin
 type Line = { me?: boolean; text: string; tools?: string[]; confirm?: { id: string; summary: string; done?: string }; waiting?: string; photos?: Photo[] };
 const FRIENDLY: [RegExp, string][] = [[/get_day|tasks|calendar_events/, "Checked the calendar"], [/calendar_add/, "Calendar"], [/chores/, "Looked at chores"], [/^meals$|meal_plan/, "Meal plan"], [/recipe/, "Recipes"], [/shopping/, "Shopping list"],
   [/home_/, "The house"], [/memory_|context_for|wiki|notes/, "The wiki"], [/points|reward/, "Points"], [/skill_load/, "Used a skill"], [/message_send/, "Sent a message"], [/hermes|studio/, "Hermes"], [/coinpile/, "Money"], [/^photos_/, "Photos"]];
-const friendly = (t: string) => FRIENDLY.find(([r]) => r.test(t))?.[1] ?? t.replace(/_/g, " ");
+export const friendly = (t: string) => FRIENDLY.find(([r]) => r.test(t))?.[1] ?? t.replace(/_/g, " ");
 
 let audioCtx: AudioContext | undefined;
 const ac = () => (audioCtx ??= new AudioContext());
@@ -443,7 +445,7 @@ export function useChat(api: Api, speak: boolean, lead = "") {
 
 /** Photos an answer showed (Immich), fetched through FAITH with the asker's own key.
  *  A tap opens the photo in Immich. */
-function Photos({ api, photos }: { api: Api; photos: Photo[] }) {
+export function Photos({ api, photos }: { api: Api; photos: Photo[] }) {
   const [src, setSrc] = useState<Record<string, string>>({});
   useEffect(() => {
     let live = true;
@@ -478,7 +480,7 @@ async function shrink(file: File): Promise<string> {
   return cv.toDataURL("image/jpeg", 0.85);
 }
 
-function AskBar({ c, placeholder = "Ask FAITH" }: { c: ReturnType<typeof useChat>; placeholder?: string }) {
+export function AskBar({ c, placeholder = "Ask FAITH" }: { c: ReturnType<typeof useChat>; placeholder?: string }) {
   const [text, setText] = useState(""), [media, setMedia] = useState<Media | null>(null), [note, setNote] = useState(""), pick = useRef<HTMLInputElement>(null);
   const choose = async (f: File | undefined) => {
     setNote("");
@@ -544,11 +546,11 @@ function ChatCard({ api, config }: { api: Api; config: CardConfig }) {
 }
 
 // ------------------------------------------------------------------ faith-hub-card (the wall screen)
-const greeting = (d: Date) => (d.getHours() < 5 ? "Good night" : d.getHours() < 12 ? "Good morning" : d.getHours() < 18 ? "Good afternoon" : "Good evening");
+export const greeting = (d: Date) => (d.getHours() < 5 ? "Good night" : d.getHours() < 12 ? "Good morning" : d.getHours() < 18 ? "Good afternoon" : "Good evening");
 
 /** The kitchen tablet's home: FAITH in the middle (tap to talk), the time, who's
  *  here as hexagon faces, and FAITH's last answer, spoken aloud. */
-function HubCard({ api, config }: { api: Api; config: CardConfig }) {
+export function HubCard({ api, config }: { api: Api; config: CardConfig }) {
   const { data, err, load } = useView<View>(api, "/api/ha/view", { cards: (config.cards as string[] | undefined) ?? ["today"] }, 30_000);
   const c = useChat(api, config.speak !== false);
   const [now, setNow] = useState(new Date());
@@ -559,8 +561,9 @@ function HubCard({ api, config }: { api: Api; config: CardConfig }) {
   const leaving = useSignOutIn(api, data, load);
   const shared = !!api.screen && !!data && !data.person;
   useEffect(() => { if (shared && data?.can_sign_in) loadPeople(api).then(setPeople).catch(() => {}); }, [shared, data?.can_sign_in, data?.hub?.person.id]);
-  // FAITH's own face ID with this tablet's camera (face_camera: card): light up whoever it sees.
-  const camErr = useFaceScan(api, !!(shared && people?.face_scan && !data?.hub && !pick), (id) => setPeople((p) => (p && p.suggested !== id ? { ...p, suggested: id } : p)));
+  // FAITH's own face ID with this tablet's camera (face_camera: card): light up whoever it sees,
+  // and keep looking while someone's signed in: someone else's face signs them out (hub.new_face_signs_out).
+  const camErr = useFaceScan(api, !!(shared && people?.face_scan && !pick && !teaching), (id) => setPeople((p) => (p && p.suggested !== id ? { ...p, suggested: id } : p)));
 
   const me = data?.hub?.person ?? data?.person ?? null;
   const last = [...c.lines].reverse().find((l) => !l.me && !l.confirm && !l.waiting);
@@ -673,7 +676,7 @@ function define(tag: string, name: string, description: string, Comp: (p: { api:
     setConfig(config: CardConfig) { this._config = { ...config }; this._api = undefined; this.render(); }
     set hass(h: Hass) { const first = !this._hass; this._hass = h; noticeChange(h); if (first) this.render(); }
     getCardSize() { return size; }
-    static getStubConfig() { return tag === "faith-who-card" || tag === "faith-hub-card" ? { screen: "kitchen" } : {}; }
+    static getStubConfig() { return tag === "faith-who-card" || tag === "faith-hub-card" || tag === "faith-home-card" ? { screen: "kitchen" } : {}; }
     connectedCallback() { this.render(); }
     private render() {
       if (!this._config || !this._hass) return;
@@ -704,6 +707,7 @@ function register() {
   define("faith-hub-card", "FAITH: hub", "The wall screen: FAITH in the middle (tap to talk, answers out loud), the time, and who's here.", HubCard, 9);
   define("faith-wall-card", "FAITH: family calendar", "The family wall calendar: the week or month coloured by person, dinner, chores, points and countdowns. Add an event by typing or talking.", WallCard, 12);
   define("faith-talk-card", "FAITH: talk", "FAITH's moving emblem and a short line; tap to talk to the house.", TalkCard, 2);
+  define("faith-home-card", "FAITH: home", "One FAITH tab: the board, the whiteboard, asking, who's here, in three layouts (Voice focus, Voice panel, Voice dashboard).", HomeCard, 12);
   define("faith-rewards-card", "FAITH: points & rewards", "Children's points, jobs to claim and rewards; parents give points.", RewardsCard, 4);
   for (const ms of [0, 500, 2000, 6000]) setTimeout(rebuildMissing, ms);
 }
