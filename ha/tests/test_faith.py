@@ -118,3 +118,11 @@ async def test_cards_script_is_served(hass: HomeAssistant, aioclient_mock: Aioht
     client = await hass_client()
     r = await client.get("/faith_static/faith-cards.js")
     assert r.status == 200
+
+
+def test_every_card_path_the_cards_use_is_allowed() -> None:
+    """A path missing here fails quietly on the tablet ("Cards can't call ..."): face ID, teaching and the whiteboard need theirs."""
+    from custom_components.faith import CARD_PATHS
+
+    for path in ("/api/ha/hub/face", "/api/ha/hub/teach", "/api/ha/shopping/done", "/api/ha/whiteboard", "/api/ha/whiteboard/strokes", "/api/ha/whiteboard/undo", "/api/ha/whiteboard/clear", "/api/ha/whiteboard/restore"):
+        assert path in CARD_PATHS, path

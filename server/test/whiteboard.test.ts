@@ -73,3 +73,15 @@ test("bad lines are refused", async () => {
     assert.equal(r.statusCode, 400, JSON.stringify(stroke));
   }
 });
+
+test("Home Assistant's cards: the screen's board, or the family board", async () => {
+  const tok = A.auth.addToken("ha", "homeassistant");
+  const H = (url: string, payload: any) => A.app.inject({ method: "POST", url, headers: { authorization: `Bearer ${tok}` }, payload });
+  const plainHa = (await H("/api/ha/whiteboard", { user_id: "ha-someone" })).json();
+  assert.deepEqual(plainHa.boards.map((b: any) => b.id), ["family"]);
+  const kitchen = { user_id: "ha-family", screen: "kitchen", device_token: A.auth.pair(A.auth.pairCode("kitchen")).token };
+  assert.equal((await H("/api/ha/whiteboard", kitchen)).json().board.id, "group:household");
+  const r = await H("/api/ha/whiteboard/strokes", { ...kitchen, stroke: line });
+  assert.equal(r.statusCode, 200, r.body);
+  assert.equal((await H("/api/ha/whiteboard/strokes", { ...kitchen, board: "family", stroke: line })).statusCode, 403, "the Household's tablet draws only on its own board");
+});

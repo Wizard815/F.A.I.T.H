@@ -518,7 +518,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
     return { ...s, hubs, pending_approvals: approvals.pendingCount(), integrations: { checked: checked.length, down: health.down().map((x) => x.label) } };
   });
 
-  const ctx = { notes, cfg, db, env, auth, agent, approvals, registry, rewards, voices, faces, presence, notifier, routines, skills, passkeys, apiCaller, caller, needAdmin, needAdminReader, person, health };
+  const ctx = { notes, cfg, db, env, auth, agent, approvals, registry, rewards, voices, faces, presence, notifier, routines, skills, passkeys, apiCaller, caller, whiteboards, needAdmin, needAdminReader, person, health };
   registerHaRoutes(app, ctx);
   registerAdminRoutes(app, ctx);
   registerMcpRoutes(app, { agent, registry, apiCaller, name: () => cfg().name });

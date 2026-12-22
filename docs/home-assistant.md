@@ -31,12 +31,14 @@ HA is still where the family meets FAITH: the kiosk, the voice and the automatio
 
 ## Install
 
-1. Copy `ha/custom_components/faith` to `/config/custom_components/faith` on the HA VM (Samba or SSH add-on), then restart HA.
+1. Get the integration into HA, either way:
+   - **HACS (updates show up in HA):** HACS → ⋮ → Custom repositories → `https://github.com/Wizard815/F.A.I.T.H`, type *Integration* → install **FAITH** → restart HA. Each `ha-v<version>` tag (the same version as `manifest.json`) publishes `faith.zip` for HACS (`.github/workflows/ha-release.yml`).
+   - **By hand:** copy `ha/custom_components/faith` to `/config/custom_components/faith` on the HA VM (Samba, SSH or the File editor add-on), then restart HA.
 2. On Unraid, make a token: `docker exec faith faith token add ha homeassistant`.
 3. HA → Settings → Devices & services → Add → **FAITH**:
    - **FAITH URL:** how HA reaches it, e.g. `http://<server-ip>:8097`.
    - **Token:** the one from step 2.
-   - **Address for the sidebar page:** how the family's browsers reach it, e.g. `https://faith.home.lan`. Leave it empty to use the same URL.
+   - **Address for the sidebar page:** how the family's browsers reach it, e.g. `https://faith.home.lan/admin`. Leave it empty to use the FAITH URL with `/admin` (the admin console; `/` is the family app).
 4. Voice: Settings → Voice assistants → your pipeline → Conversation agent → **FAITH**.
 5. People: Settings → People → each person → their HA user's id goes in `ha_user_id` in `faith.yaml`.
 
@@ -398,9 +400,31 @@ FAITH reads and changes Mealie through HA's Mealie integration (shopping lists a
 
 ## The family dashboard (FAITH's cards)
 
-The family uses Home Assistant; FAITH's own page is the family app, with the admin console at `/admin` ([web.md](web.md)). The integration serves six cards, loaded automatically.
+The family uses Home Assistant; FAITH's own page is the family app, with the admin console at `/admin` ([web.md](web.md)). The integration serves eight cards, loaded automatically.
 
 **A whole dashboard, ready to paste:** [`ha/dashboards/faith-family.yaml`](../ha/dashboards/faith-family.yaml). It has four views: the wall tablet (the hub card), Calendar (the wall calendar), Today (the day, chat, points, who's here) and Front door (the camera, a "Who's at the door?" button and the chat). In HA: Settings → Dashboards → Add dashboard → New dashboard from scratch, then ⋮ → Edit → ⋮ → Raw configuration editor, and paste it. On a person's own phone, delete the `screen:` lines.
+
+**One FAITH tab (the home card):** put `custom:faith-home-card` alone on a panel view, and that tab is all of FAITH in Home Assistant: who's here (PIN and face), asking (talk or type), the day's sections, the whiteboard and approvals. It has the FAITH app's three layouts, with buttons to switch (each tablet remembers its pick):
+
+- **Voice focus:** just talk. FAITH in the middle, the answer read aloud (the hub card).
+- **Voice panel:** a big clock, FAITH to tap, and panels for next up, dinner, shopping, the house and the whiteboard. Tap a panel and FAITH answers about it.
+- **Voice dashboard:** the chat beside every section of the day (today, meals, shopping with ticks, chores, the house, approvals) and the whiteboard.
+
+```yaml
+views:
+  - title: FAITH
+    path: faith
+    icon: mdi:hexagon-multiple
+    type: panel
+    theme: FAITH
+    cards:
+      - type: custom:faith-home-card
+        screen: kitchen          # a shared tablet; leave it out on a person's own phone
+        layout: dashboard        # focus, panel or dashboard: where it starts
+        # show_switch: false     # hide the layout buttons on a locked kiosk
+```
+
+The whiteboard is the same as in FAITH's web app ([web.md](web.md#the-whiteboard)): a screen bound to a group draws on that group's board, other screens on the family board, and a person's own HA login gets the family board and their groups' boards.
 
 The cards one by one:
 

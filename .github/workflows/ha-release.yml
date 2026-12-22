@@ -1,0 +1,25 @@
+# The Home Assistant integration as a HACS download: tag ha-v<version> (the same
+# version as manifest.json) and this attaches faith.zip to that release.
+# HACS reads hacs.json at the repo root and installs the zip's files as custom_components/faith.
+name: ha-release
+on:
+  push:
+    tags: ["ha-v*"]
+permissions:
+  contents: write
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version matches the manifest
+        run: |
+          want="${GITHUB_REF_NAME#ha-v}"
+          have=$(python3 -c "import json;print(json.load(open('ha/custom_components/faith/manifest.json'))['version'])")
+          test "$want" = "$have" || { echo "Tag $GITHUB_REF_NAME but manifest.json says $have"; exit 1; }
+      - name: Zip the integration
+        run: cd ha/custom_components/faith && zip -r "$GITHUB_WORKSPACE/faith.zip" . -x '__pycache__/*'
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" faith.zip --title "FAITH for Home Assistant ${GITHUB_REF_NAME#ha-v}" --notes "Install or update with HACS (custom repository), or unzip into config/custom_components/faith." || gh release upload "$GITHUB_REF_NAME" faith.zip --clobber

@@ -19,12 +19,14 @@ import { MediaError, photo, video } from "../media.js";
 import { groupOf, policyOf, type Caller } from "../scope.js";
 import { NoteError, type Notes } from "../notes.js";
 import { outside } from "../fence.js";
+import type { Whiteboards } from "../whiteboard.js";
 
 export type HaCtx = {
   cfg: () => Config; db: Db; env: NodeJS.ProcessEnv; auth: Auth; agent: Agent; approvals: Approvals; registry: Registry; rewards: Rewards;
   voices: Voices; faces: Faces; presence: Presence; apiCaller: (req: FastifyRequest) => Caller & { apiKind?: string }; notes: Notes;
   /** The browser's own caller (session and paired-screen cookies), for FAITH's web app on a shared screen. */
   caller?: (req: FastifyRequest) => Caller | null | undefined;
+  whiteboards?: Whiteboards;
 };
 
 const SCREEN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
@@ -101,6 +103,21 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
       layout: { can_arrange: !!p && !fixed, available, order: cards.map((k) => k.id), hidden: mine?.hidden ?? [], saved: !!mine },
     };
   });
+  // ---- the family whiteboard (faith-home-card); whiteboard.ts picks the board from the screen or person ----
+  app.post("/api/ha/whiteboard", async (req) => {
+    const b: any = req.body || {}, wb = x.whiteboards!;
+    return wb.view(who(req).caller, b.board ? String(b.board) : undefined, b.since !== undefined && b.since !== null ? Number(b.since) : undefined);
+  });
+  for (const op of ["strokes", "undo", "clear", "restore"] as const) {
+    app.post(`/api/ha/whiteboard/${op}`, { bodyLimit: 200_000 }, async (req) => {
+      const w = who(req), c = w.caller, b: any = req.body || {}, wb = x.whiteboards!;
+      auth.touch(c.sessionHash);
+      const by = c.scope.kind === "person" ? c.scope.person.id : "everyone";
+      if (op === "strokes") return wb.add(c, String(b.board || ""), b.stroke, by);
+      app.log.info({ board: b.board, by: c.label }, `whiteboard ${op}`);
+      return wb[op](c, String(b.board || ""), by);
+    });
+  }
   // ---- the family wall calendar (faith-wall-card) ----
   // The shared screen needs no sign-in, so it only works from home (wall.nets, fence.ts).
   // Someone on their own HA account is signed in as themselves, so the fence isn't for them.

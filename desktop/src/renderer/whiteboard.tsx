@@ -6,6 +6,7 @@ import { Eraser, Maximize2, PenLine, RotateCcw, Trash2, Undo2, X } from "lucide-
 import { Card, ErrorText, cn } from "@web/ui";
 import type { Stroke, WhiteboardView } from "../shared";
 import { api, msg } from "./talk";
+import { paint, toPoint } from "@web/whiteboard/paint";
 
 type Board = WhiteboardView["board"] & { strokes: Stroke[] };
 const PENS: [string, string][] = [["#1f2937", "Black"], ["#b91c1c", "Red"], ["#1d4ed8", "Blue"], ["#15803d", "Green"], ["#a16207", "Brown"], ["#7c3aed", "Purple"]];
@@ -35,27 +36,6 @@ function useBoard(pick?: string) {
   return { view, setView, err, setErr, load, ver };
 }
 
-/** Draw lines on a canvas sized to its box (points 0-1000, width relative to 1000). */
-function paint(cv: HTMLCanvasElement, strokes: Stroke[], live?: Stroke | null) {
-  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
-  const W = Math.max(1, Math.round(r.width * dpr)), H = Math.max(1, Math.round(r.height * dpr));
-  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
-  const g = cv.getContext("2d")!;
-  g.clearRect(0, 0, W, H);
-  g.lineCap = "round"; g.lineJoin = "round";
-  for (const s of live ? [...strokes, live] : strokes) {
-    g.globalCompositeOperation = s.c === "erase" ? "destination-out" : "source-over";
-    g.strokeStyle = s.c === "erase" ? "#000" : s.c;
-    g.lineWidth = Math.max(1, (s.w * W) / 1000);
-    g.beginPath();
-    g.moveTo((s.p[0] * W) / 1000, (s.p[1] * H) / 1000);
-    if (s.p.length === 2) g.lineTo((s.p[0] * W) / 1000 + 0.1, (s.p[1] * H) / 1000);
-    for (let i = 2; i < s.p.length; i += 2) g.lineTo((s.p[i] * W) / 1000, (s.p[i + 1] * H) / 1000);
-    g.stroke();
-  }
-  g.globalCompositeOperation = "source-over";
-}
-
 function Canvas({ strokes, draw, label }: { strokes: Stroke[]; draw?: { pen: string; size: number; onLine: (s: Stroke) => void }; label: string }) {
   const ref = useRef<HTMLCanvasElement>(null), live = useRef<Stroke | null>(null);
   const redraw = useCallback(() => { if (ref.current) paint(ref.current, strokes, live.current); }, [strokes]);
@@ -64,11 +44,7 @@ function Canvas({ strokes, draw, label }: { strokes: Stroke[]; draw?: { pen: str
     const o = new ResizeObserver(redraw); if (ref.current) o.observe(ref.current);
     return () => o.disconnect();
   }, [redraw]);
-  const at = (e: React.PointerEvent) => {
-    const r = ref.current!.getBoundingClientRect();
-    const k = (v: number) => Math.max(0, Math.min(1000, Math.round(v)));
-    return [k(((e.clientX - r.left) / r.width) * 1000), k(((e.clientY - r.top) / r.height) * 1000)];
-  };
+  const at = (e: React.PointerEvent) => toPoint(ref.current!, e.clientX, e.clientY);
   const handlers = draw ? {
     onPointerDown: (e: React.PointerEvent) => { e.currentTarget.setPointerCapture(e.pointerId); live.current = { c: draw.pen, w: draw.pen === "erase" ? draw.size * 3 : draw.size, p: at(e) }; redraw(); },
     onPointerMove: (e: React.PointerEvent) => {

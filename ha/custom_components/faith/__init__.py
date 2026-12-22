@@ -38,14 +38,15 @@ from .const import CONF_PANEL_URL, CONF_TOKEN, CONF_URL, DOMAIN, PANEL_PATH, SCA
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.CONVERSATION, Platform.SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-VERSION = "0.5.3"
+VERSION = "0.6.0"
 CARDS_URL = "/faith_static"
 
 # What the cards may ask FAITH. Every call gets the logged-in HA user added here.
 CARD_PATHS = {
     "/api/ha/view", "/api/ha/wall", "/api/ha/wall/note", "/api/ha/wall/zone", "/api/ha/wall/photos", "/api/ha/wall/photo", "/api/ha/chat", "/api/ha/chat/history", "/api/ha/speak", "/api/ha/prefs/cards", "/api/ha/approvals", "/api/ha/rewards",
     "/api/ha/rewards/claim", "/api/ha/rewards/redeem", "/api/ha/rewards/award",
-    "/api/ha/hub/people", "/api/ha/hub/pair", "/api/ha/hub/signin", "/api/ha/hub/signout", "/api/ha/hub/activity",
+    "/api/ha/hub/people", "/api/ha/hub/pair", "/api/ha/hub/signin", "/api/ha/hub/signout", "/api/ha/hub/activity", "/api/ha/hub/face", "/api/ha/hub/teach", "/api/ha/shopping/done",
+    "/api/ha/whiteboard", "/api/ha/whiteboard/strokes", "/api/ha/whiteboard/undo", "/api/ha/whiteboard/clear", "/api/ha/whiteboard/restore",
 }
 CARD_PREFIXES = ("/api/ha/confirm/", "/api/ha/approvals/")
 
@@ -199,8 +200,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: FaithConfigEntry) -> boo
     coordinator = DataUpdateCoordinator(hass, _LOGGER, config_entry=entry, name=DOMAIN, update_method=_update, update_interval=timedelta(seconds=SCAN_SECONDS))
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = FaithData(client, coordinator)
-    # FAITH's own page is its admin console: a sidebar entry for HA admins only.
-    panel_url = entry.data.get(CONF_PANEL_URL) or entry.data[CONF_URL]
+    # FAITH's admin console (/admin on FAITH's own page): a sidebar entry for HA admins only.
+    panel_url = entry.data.get(CONF_PANEL_URL) or entry.data[CONF_URL].rstrip("/") + "/admin"
     frontend.async_register_built_in_panel(hass, "iframe", sidebar_title="FAITH Admin", sidebar_icon="mdi:home-heart", frontend_url_path=PANEL_PATH, config={"url": panel_url}, require_admin=True, update=True)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True

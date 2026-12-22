@@ -28,7 +28,15 @@ export class Whiteboards {
       const g = cfg.hub.devices.find((d) => d.id === c.deviceId)?.group;
       return [g ? { id: `group:${g}`, name: name(g) } : family];
     }
-    if (c.channel === "personal" && c.scope.kind === "person") {
+    if (c.channel === "ha") {
+      // Home Assistant's cards: a paired or kiosk screen ("ha:<screen>") is that screen's board;
+      // an HA user mapped to a person gets their own list; anything else the family board.
+      const screen = c.deviceId?.startsWith("ha:") ? c.deviceId.slice(3) : undefined;
+      const dev = screen ? cfg.hub.devices.find((d) => d.id === screen) : undefined;
+      if (dev) return [dev.group ? { id: `group:${dev.group}`, name: name(dev.group) } : family];
+      if (c.scope.kind !== "person") return [family];
+    }
+    if ((c.channel === "personal" || c.channel === "ha") && c.scope.kind === "person") {
       const me = c.scope.person.id;
       return [...cfg.groups.filter((g) => g.members.includes(me)).map((g) => ({ id: `group:${g.id}`, name: name(g.id) })), family];
     }
