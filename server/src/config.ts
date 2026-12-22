@@ -264,6 +264,8 @@ export type Config = {
   embed: { allow_from: string[]; cookie_samesite: "strict" | "lax" | "none" };
   mattermost?: MattermostConfig;
   skills: { dir: string; packs: { dir: string; who?: PolicyName[] }[] }; // your own skills (Markdown); packs: SKILL.md folders (e.g. homeassistant-ai/skills)
+  /** Coinpile's look-only page on a shared tablet, after a sign-in there and a fresh face check (coinpile.ts). */
+  coinpile?: { url: string; internal_url: string; key_env: string; screens: string[]; people: string[] };
   voice_id?: { url: string; token_env?: string; threshold: number; trust_for_changes: boolean;
     /** voiceid's fake-voice check: this sure or more that it's an AI voice (a clone, text-to-speech) and the voice counts as nobody. 1 turns it off. */
     fake_above: number;
@@ -676,6 +678,7 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
     mattermost,
     skills: { dir: str(env.FAITH_SKILLS || raw.skills?.dir, "/config/skills"),
       packs: (raw.skills?.packs || []).map((p: any) => (typeof p === "string" ? { dir: p } : { dir: str(p.dir), who: p.who ? policyList(p.who, `skills.packs ${p.dir}: who`) : undefined })) },
+    coinpile: raw.coinpile ? parseCoinpile(raw.coinpile, people, devices) : undefined,
     voice_id: raw.voice_id?.url ? { url: str(raw.voice_id.url).replace(/\/+$/, ""), token_env: raw.voice_id.token_env ? str(raw.voice_id.token_env) : undefined,
       threshold: num(raw.voice_id.threshold, 0.78), fake_above: Math.min(1, Math.max(0.05, num(raw.voice_id.fake_above, 0.2))), trust_for_changes: bool(raw.voice_id.trust_for_changes, true), face_helps: Math.min(0.2, Math.max(0, num(raw.voice_id.face_helps, 0.08))) } : undefined,
     face_id: raw.face_id ? (() => {
@@ -739,6 +742,21 @@ const netOk = (n: string) => n === "lan" || /^[0-9a-f:.]+(\/\d{1,3})?$/i.test(n)
 const TOPIC = /^[A-Za-z0-9_-]{1,64}$/;
 /** A person's ntfy topic from the template. */
 export const ntfyTopic = (n: NtfyConfig, personId: string) => personEnv(n.topic, personId)!;
+
+function parseCoinpile(c: any, people: Person[], devices: HubDevice[]): Config["coinpile"] {
+  const url = str(c.url).replace(/\/+$/, ""), internal = str(c.internal_url, url).replace(/\/+$/, "");
+  for (const [k, v] of [["url", url], ["internal_url", internal]]) if (!/^https?:\/\/[^/?#]+$/.test(v)) throw new ConfigError(`coinpile.${k} must be Coinpile's address with nothing after it, like https://coins.example.com.`);
+  const screens = list(c.screens), who = list(c.people);
+  if (!screens.length || !who.length) throw new ConfigError("coinpile needs screens: (hub.devices ids) and people: (who may open their money there). Nobody is assumed.");
+  for (const id of who) if (!people.some((p) => p.id === id)) throw new ConfigError(`coinpile.people: no one with the id "${id}". Use ids from people:.`);
+  for (const id of screens) {
+    const d = devices.find((x) => x.id === id);
+    if (!d) throw new ConfigError(`coinpile.screens: no screen "${id}" in hub.devices.`);
+    if (!d.face_camera && !d.face_entity) throw new ConfigError(`coinpile.screens: ${id} can't see faces. Give it a face_camera (or face_entity): money only opens after a face check.`);
+    if (d.people && !d.people.length) throw new ConfigError(`coinpile.screens: nobody signs in on ${id} (people: []), so money can't open there.`);
+  }
+  return { url, internal_url: internal, key_env: str(c.key_env, "COINPILE_SCREEN_KEY"), screens, people: who };
+}
 
 function parseNtfy(n: any, people: Person[]): NtfyConfig | undefined {
   if (!n?.url) return undefined;

@@ -73,6 +73,26 @@ Turn it on with `face_id:` in `faith.yaml` (it needs `voice_id.url`), then give 
   - Fully Kiosk: turn on *Web content settings > Enable webcam access*, and open HA over https. Without that the card says it can't use the camera.
 - **`face_camera: camera.kiosk_1`**: FAITH takes HA snapshots of that camera itself, every `face_id.every_s` (5 s), only while the screen's `presence_entity` says someone's there. Use it for Fully Kiosk's camera entity (Fully's motion detection on), an IP camera, or an old phone running an IP camera app.
 
+### Coinpile on a wall tablet (Money)
+
+With `coinpile:` in `faith.yaml`, someone signed in on a listed screen gets a **Money** button. It opens Coinpile's look-only page on that tablet: balances, this month's spending, bills, goals and the latest transactions.
+
+It only opens when all of these are true, and FAITH checks each one on the server:
+1. They're signed in to their own FAITH account on that screen. Signed out, there's no button and no money.
+2. The camera sees **their** face at that moment. This is asked every time, also when a face signed them in. With two people equally close it refuses.
+3. They're in `coinpile.people`, the screen is in `coinpile.screens`, and Coinpile's own `COINPILE_SCREEN_PEOPLE` names them.
+
+It closes when they go back, after 2 minutes without a tap, after 10 minutes at most, when the screen turns off, and within a few seconds of their FAITH sign-in on that tablet ending (they sign out, or idle too long). Nobody has to sign in to Coinpile on the tablet, and shouldn't.
+
+Set it up:
+1. Make one key (`openssl rand -hex 32`) and set it as `COINPILE_SCREEN_KEY` on both containers.
+2. On Coinpile, set `COINPILE_SCREEN_PEOPLE`, for example `wizard=alex`. For a kid, list their accounts (`robin=alex/ff:12`). Coinpile refuses a kid without a list.
+3. Fill in `coinpile:` in `faith.yaml`.
+4. Fully Kiosk: allow Coinpile's address. That list is for the whole tablet, so it isn't the lock. Coinpile is: without FAITH's link the page stays closed.
+5. The tablet must reach `/screen` at that address without an Authentik login page in front.
+
+What it doesn't protect against: a good photo of someone's face can fool a camera, so the PIN sign-in stays the stronger half. With `face_unlock: true` on that screen, a photo could pass both checks.
+
 Teach each person's face:
 - On the tablet: sign in with your PIN, tap **Teach FAITH me**, then **Teach my face**. It takes three photos. Light and angle match that screen, so this works best. **Teach my voice** records a voice sample the same way.
 - Or in FAITH's admin page (People): **Add a face photo**, one face per photo. **Test a face** says who FAITH thinks it is.

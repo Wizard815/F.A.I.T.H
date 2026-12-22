@@ -269,6 +269,15 @@ hub:
     #   # people: [wizard, partner]  # or list who signs in here yourself ([] = nobody: a family-only tablet)
     #   face_unlock: false         # true = a recognized face signs in (a photo of them could too)
 
+# Coinpile on a wall tablet: a Money button for the person signed in there. The camera has to see their
+# face again every time. It opens Coinpile's look-only page (docs/home-assistant.md). Off without this block.
+# coinpile:
+#   url: https://coins.example.com       # the address the tablet opens
+#   internal_url: http://coinpile:8000   # how FAITH reaches it (default: url)
+#   key_env: COINPILE_SCREEN_KEY         # the same value as on Coinpile's container
+#   screens: [kitchen2]                  # each needs a face_camera (or face_entity)
+#   people: [wizard]                     # nobody else gets the button; Coinpile says which accounts they see
+
 personal:
   idle_days: 14
   max_days: 30

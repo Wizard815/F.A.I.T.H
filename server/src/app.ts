@@ -39,6 +39,7 @@ import { registerBoardRoutes } from "./routes/board.js";
 import { Whiteboards, WhiteboardError } from "./whiteboard.js";
 import { Board } from "./board/board.js";
 import { BoardTools } from "./board/tools.js";
+import { CoinpileScreens } from "./coinpile.js";
 import { BoardError } from "./board/store.js";
 import { Projects, ProjectError } from "./projects/projects.js";
 import { ProjectTools } from "./projects/tools.js";
@@ -543,7 +544,11 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
     return { ...s, hubs, pending_approvals: approvals.pendingCount(), integrations: { checked: checked.length, down: health.down().map((x) => x.label) } };
   });
 
-  const ctx = { notes, cfg, db, env, auth, agent, approvals, registry, rewards, voices, faces, presence, notifier, routines, skills, passkeys, apiCaller, caller, whiteboards, needAdmin, needAdminReader, person, health };
+  const coinpile = new CoinpileScreens(cfg, auth, env, (o, m) => app.log.warn(o, m));
+  const coinpileCheck = setInterval(() => { void coinpile.check(); }, 5000);
+  coinpileCheck.unref();
+  app.addHook("onClose", async () => clearInterval(coinpileCheck));
+  const ctx = { coinpile, notes, cfg, db, env, auth, agent, approvals, registry, rewards, voices, faces, presence, notifier, routines, skills, passkeys, apiCaller, caller, whiteboards, needAdmin, needAdminReader, person, health };
   registerHaRoutes(app, ctx);
   registerAdminRoutes(app, ctx);
   registerMcpRoutes(app, { agent, registry, apiCaller, name: () => cfg().name });
@@ -586,5 +591,5 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
   sweeper.unref();
   app.addHook("onClose", async () => { clearInterval(sweeper); presence.stop(); routines.stop(); board.stop(); });
 
-  return { app, auth, passkeys, presence, registry, agent, approvals, db, rewards, routines, skills, voices, faces, notifier, faithTools, health, omi, board, projects, goals, notes };
+  return { app, coinpile, auth, passkeys, presence, registry, agent, approvals, db, rewards, routines, skills, voices, faces, notifier, faithTools, health, omi, board, projects, goals, notes };
 }
