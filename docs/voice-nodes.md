@@ -13,18 +13,21 @@ No sound leaves the node until it wakes.
 
 | Board | File | Second check |
 |---|---|---|
+| **Waveshare ESP32-S3-AUDIO-Board** (also sold as Wonrabai's "AI Smart Speaker Dev Board") | `esphome/faith-waveshare-audio.yaml` | yes |
 | Home Assistant Voice Preview Edition | `esphome/faith-voice-pe.yaml` | yes |
 | ESP32-S3-BOX-3 | `esphome/faith-s3-box-3.yaml` | yes |
 | ESP32-S3-BOX (the first one) | `esphome/faith-s3-box.yaml` | yes |
 | M5Stack Atom Echo | `esphome/faith-atom-echo.yaml` | no, it has too little memory |
 
-Each file is ESPHome's own firmware for that board, at a fixed version, with FAITH's wake word in place of Okay Nabu, Hey Jarvis and Hey Mycroft. The Voice PE keeps "stop", its lights, its dial and its timers.
+Each file is ESPHome's own firmware for that board, at a fixed version (for the Waveshare board, [Michal Zaniewicz's](https://github.com/MichalZaniewicz/esphome-waveshare-esp32-s3-audio-va), MIT), with FAITH's wake word in place of Okay Nabu, Hey Jarvis and Hey Mycroft. The Voice PE keeps "stop", its lights, its dial and its timers.
+
+The Waveshare board removes its own sound from the microphone, so "Hey Faith" works while it talks or plays music. It's also a speaker for Music Assistant, with timers, a light ring and volume buttons.
 
 Another ESP32-S3 board with PSRAM can use `faith-s3.wake.yaml` the same way. It needs its own pins.
 
 ## Set up
 
-You need Home Assistant 2026.12 or newer and ESPHome 2026.12 or newer.
+You need Home Assistant 2026.12 or newer and ESPHome 2026.12.1 or newer.
 
 **1. FAITH.** Update FAITH's container and publish port 10900 (it's in the compose examples). Check it from another computer: `http://<server-ip>:10900/info` lists "hey faith or okay faith".
 
@@ -43,7 +46,7 @@ This changes more than the nodes: HA then asks FAITH where every spoken command 
 1. Copy the whole `esphome/` folder into the ESPHome add-on's folder (`/config/esphome`), with `models/`.
 2. Put the four values from `secrets.example.yaml` in ESPHome's Secrets.
 3. Open the board's file. Change `name` and `friendly_name` for the room (`faith-kitchen`, "Kitchen FAITH"). For a second node of the same kind, copy the file under another name.
-4. Connect the board by USB and choose **Install**. Later updates go over Wi-Fi.
+4. Connect the board by USB and choose **Install**. Later updates go over Wi-Fi. If the computer doesn't see the board, hold BOOT while you plug it in.
 5. HA finds the node. Add it, choose its area, and set its **Assistant** to the FAITH one.
 
 The area matters: "turn off the lights" means the lights in the node's room.
@@ -52,7 +55,7 @@ The area matters: "turn off the lights" means the lights in the node's room.
 
 ## Tuning
 
-- **Voice PE:** the node's page has **Wake word sensitivity**. Try "Moderately sensitive" if it misses you.
+- **Waveshare board and Voice PE:** the node's page has **Wake word sensitivity**. Try "Moderately sensitive" if it misses you. On the Waveshare board, turn **mic gain** up too, or set `aec_mic_slot: '2'` under `substitutions:` to use its other microphone.
 - **BOX:** change the number in `faith-s3.wake.yaml`. 217 is 0.85, 191 is 0.75.
 - With the second check on, the node listens more eagerly (0.85), because FAITH drops the mistakes. Without it, it's stricter (0.97), and it misses more.
 
@@ -67,7 +70,9 @@ The model in `esphome/models/` was trained with sound collections that allow onl
 - **The Atom Echo wakes by itself.** It has no second check. On its page in HA, set **Wake word engine location** to "In Home Assistant", and add FAITH's wake word service to the assistant ([home-assistant.md](home-assistant.md#wake-words-hey-faith-or-any-phrase)). It then streams sound to HA all the time.
 - **Commands are cut off, or it waits too long after you stop.** Change **Finished speaking detection** on the node's page in HA. FAITH uses that time.
 - **"No text recognized" after a wake.** Speech-to-text started too late or heard nothing. Look at the assistant's debug view in HA.
-- **Two nodes answer.** HA drops the second one when both hear the same wake word at nearly the same time. Move them apart if both still answer.
+- **Two nodes hear you.** HA keeps the first one and drops the other, if both wake within two seconds. The one it keeps may not be the closest.
+- **A wall tablet answers too.** HA's rule may not cover the tablets, because they check the wake word their own way. Don't put a node in the same room as a tablet, or turn off wake word listening on that tablet.
+- **The Waveshare board starts with no microphone and dark lights** after it was unplugged. Some boards do this. Press its reset button.
 - **The node can't join Wi-Fi.** These boards only use 2.4 GHz.
 - **Port 10900 has no password.** HA's protocol has none, and the audio isn't encrypted. Keep it on your home network, and never publish it to the internet.
 - **HA changes the protocol.** This is a Labs feature and may change. HA then says "unsupported version", and wakes count without the check.
