@@ -147,6 +147,7 @@ The demo prints a pairing code and PINs. A made-up family, wiki, ALLGlance and H
 FAITH is also an MCP server at `http://faith:8097/mcp`. Hermes, Open WebUI, Claude Desktop or any MCP client can use it with a FAITH token:
 - `faith token add household open-webui`: shared things only. Changes go to the parents for approval.
 - `faith token add person wizard hermes`: Wizard's view, private things included.
+- Add `--own` to either for an **own tools** token. It gets only the tools written for FAITH (shopping, calendar, meals, photos, inventory, boards, projects, rewards) plus `faith_ask`, and none passed straight on from other apps' MCP servers or Home Assistant's Assist list. Use it for an agent that already links those apps itself. Without `--own` the token is **all tools**: the one-stop link to every source. The admin page's *Tokens & screens* form has the same choice.
 
 It offers FAITH's tools, plus `faith_ask`, which hands a whole question to FAITH. Actions that need a Yes on a screen (locks, alarm, garage, anything destructive) are refused, because nobody is there to tap it.
 

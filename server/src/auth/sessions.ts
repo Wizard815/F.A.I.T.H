@@ -4,6 +4,9 @@ import { hashSecret, newPairCode, newToken, sha256, validPassword, validPin, ver
 import { groupOf, personById, type Caller } from "../scope.js";
 import type { Presence } from "./presence.js";
 
+/** What a household or person token gets on /mcp: every source's tools (one-stop), or FAITH's own only. */
+export type TokenTools = "all" | "own";
+
 export class AuthError extends Error { constructor(public status: number, message: string) { super(message); } }
 
 const MAX_FAILURES = 5, LOCK_MS = 5 * 60_000;
@@ -126,10 +129,10 @@ export class Auth {
   }
 
   /** Resolve cookies / bearer into a caller. Expired sessions are removed here. */
-  resolve(opts: { sessionToken?: string; deviceToken?: string; bearer?: string }): (Caller & { session?: any; device?: { id: string; name: string }; apiKind?: string }) | null {
+  resolve(opts: { sessionToken?: string; deviceToken?: string; bearer?: string }): (Caller & { session?: any; device?: { id: string; name: string }; apiKind?: string; mcpTools?: TokenTools }) | null {
     const cfg = this.cfg();
     if (opts.bearer) {
-      const row = this.db.prepare("SELECT name, kind, person_id FROM api_tokens WHERE token_hash = ?").get(sha256(opts.bearer)) as any;
+      const row = this.db.prepare("SELECT name, kind, person_id, tools FROM api_tokens WHERE token_hash = ?").get(sha256(opts.bearer)) as any;
       if (!row) return null;
       this.db.prepare("UPDATE api_tokens SET last_used = ? WHERE name = ?").run(this.now(), row.name);
       const person = personById(cfg, row.person_id);
@@ -137,7 +140,7 @@ export class Auth {
       if (row.kind === "omi") return null; // an Omi webhook token opens only its webhook (Omi keeps it in plain text)
       // A FAITH app (Android, desktop, D.A.S.H) signed in as one person: their own screen, so they can say Yes on it.
       if (row.kind === "client") return person ? { scope: { kind: "person", person }, channel: "personal", deviceId: `client:${row.name}`, label: `${person.id} on ${row.name}`, apiKind: "client" } : null;
-      return { scope: person ? { kind: "person", person } : { kind: "household" }, channel: row.kind === "ha" ? "voice" : "api", label: `token:${row.name}`, apiKind: row.kind };
+      return { scope: person ? { kind: "person", person } : { kind: "household" }, channel: row.kind === "ha" ? "voice" : "api", label: `token:${row.name}`, apiKind: row.kind, mcpTools: row.tools === "own" ? "own" : "all" };
     }
     const device = this.device(opts.deviceToken);
     if (opts.sessionToken) {
@@ -185,13 +188,15 @@ export class Auth {
   }
 
   // ---------- API tokens (Home Assistant, Omi, scripts) ----------
-  addToken(kind: "household" | "person" | "ha" | "omi" | "client", name: string, personId?: string) {
+  addToken(kind: "household" | "person" | "ha" | "omi" | "client", name: string, personId?: string, tools: TokenTools = "all") {
+    if (tools !== "all" && tools !== "own") throw new AuthError(400, "A token's tools are all (every source, one-stop) or own (FAITH's own tools only).");
+    if (tools === "own" && kind !== "household" && kind !== "person") throw new AuthError(400, "Only household and person tokens choose their tools.");
     if (!/^[a-z0-9][a-z0-9_.-]{0,40}$/.test(name)) throw new AuthError(400, "Token names are lowercase letters, digits, ., - or _.");
     if ((kind === "person" || kind === "omi" || kind === "client") && !personById(this.cfg(), personId)) throw new AuthError(400, `No person "${personId}" in the config.`);
     if (kind === "omi" && isKid(personById(this.cfg(), personId)!.role)) throw new AuthError(400, "Omi suggestions are for grown-ups: a child's recordings don't go to FAITH.");
     if (this.db.prepare("SELECT 1 FROM api_tokens WHERE name = ?").get(name)) throw new AuthError(409, `A token named ${name} exists. Revoke it first.`);
     const token = newToken(kind === "ha" ? "fha_" : kind === "omi" ? "fomi_" : kind === "client" ? "fapp_" : "faith_");
-    this.db.prepare("INSERT INTO api_tokens (name, token_hash, kind, person_id, created_at) VALUES (?, ?, ?, ?, ?)").run(name, sha256(token), kind, kind === "person" || kind === "omi" || kind === "client" ? personId! : null, this.now());
+    this.db.prepare("INSERT INTO api_tokens (name, token_hash, kind, person_id, created_at, tools) VALUES (?, ?, ?, ?, ?, ?)").run(name, sha256(token), kind, kind === "person" || kind === "omi" || kind === "client" ? personId! : null, this.now(), tools);
     return token;
   }
   /** The person behind an Omi webhook token (only that kind), or null. */
@@ -201,6 +206,6 @@ export class Auth {
     this.db.prepare("UPDATE api_tokens SET last_used = ? WHERE name = ?").run(this.now(), row.name);
     return personById(this.cfg(), row.person_id) ?? null;
   }
-  tokens() { return this.db.prepare("SELECT name, kind, person_id, created_at, last_used FROM api_tokens ORDER BY name").all() as any[]; }
+  tokens() { return this.db.prepare("SELECT name, kind, person_id, tools, created_at, last_used FROM api_tokens ORDER BY name").all() as any[]; }
   revokeToken(name: string) { return Number(this.db.prepare("DELETE FROM api_tokens WHERE name = ?").run(name).changes) > 0; }
 }
