@@ -64,6 +64,9 @@ function span(phrase: string, today: string): { start: string; days: number; lab
     const w = weekday(today);
     return w === 0 ? one(today) : { start: plus(today, 6 - w), days: 2, label: "this weekend" };
   }
+  // "Next Monday" said on a Tuesday can only be the coming one. "Next Friday" then could be either: a model asks.
+  const nextDay = DAYS.indexOf(p.match(/^next (\w+)$/)?.[1] ?? "");
+  if (nextDay >= 0) return (nextDay + 6) % 7 <= (weekday(today) + 6) % 7 ? one(plus(today, ((nextDay - weekday(today) + 7) % 7) || 7)) : undefined;
   const wd = DAYS.indexOf(p.replace(/^this /, ""));
   if (wd >= 0) return one(plus(today, (wd - weekday(today) + 7) % 7));
   let md: [number, number] | undefined = HOLIDAYS.filter(([r]) => r.test(p)).map(([, m, d]): [number, number] => [m, d])[0];
@@ -137,6 +140,11 @@ export function directAsk(text: string, today: string, last?: Direct): Direct | 
     && (/outside|outdoors|out\b/.test(q) || /weather/.test(q))) return { kind: "weather", tool: "board_weather", args: {} };
   const cal = q.match(/^(?:what(?:'s| is)|show me|read me|tell me what's) (?:on|in) (?:the |our )?(?:([a-z]+) )?calendar(?: (.+))?$/);
   if (cal && cal[1] !== "my") { const s = span(cal[2] ?? "this week", today); return s && { kind: "days", tool: "calendar_events", args: { start: s.start, days: s.days }, label: s.label, ...(cal[1] ? { calendar: cal[1] } : {}) }; }
+  // "What's coming up after Christmas?": the week from the day after it.
+  const after = q.match(/^(?:what(?:'s| is)|(?:do we have |is there )?anything) (?:coming up |happening |going on |planned |on )?after (.+)$/), base = after && span(after[1], today);
+  if (base?.days === 1) return { kind: "days", tool: "calendar_events", args: { start: plus(base.start, 1), days: 7 }, label: `in the week after ${sayDay(base.start, today)}` };
+  const looks = q.match(/^what does (.+?) look like(?: for us)?$/), ahead = looks && span(looks[1], today);
+  if (ahead) return { kind: "days", tool: "calendar_events", args: { start: ahead.start, days: ahead.days }, label: ahead.label };
   const on = q.match(/^(?:what(?:'s| is) (?:happening|going on|planned|on)|what do we have(?: going on| planned)?|what are we doing|(?:do we have |is there |is |have we got |are we doing )?anything(?: happening| going on| planned| on the calendar| scheduled)?|are we (?:busy|free)|do we have plans|any plans) (.+)$/);
   if (on) { const s = span(on[1], today); return s && { kind: "days", tool: "calendar_events", args: { start: s.start, days: s.days }, label: s.label }; }
   // "And the day after?", "what about Friday?": the look-up before, for another day.

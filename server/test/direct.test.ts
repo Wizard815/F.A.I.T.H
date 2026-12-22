@@ -88,3 +88,13 @@ test("dates are worked out for the models too", () => {
   assert.equal(dateNote("could we do dinner with mom the day after Christmas or the 28th?", today), "[the day after Christmas = Saturday, December 26 (2026-12-26); the 28th = Monday, December 28 (2026-12-28).]");
   assert.equal(dateNote("add milk", today), undefined);
 });
+
+test("the end of the month, after Christmas, and a next Monday that can only be one day", () => {
+  const args = (q: string, today = "2026-12-22") => (directAsk(q, today) as any)?.args;
+  assert.deepEqual(args("What does the end of the month look like for us?"), { start: "2026-12-25", days: 7 });
+  assert.deepEqual(args("What's coming up after Christmas?"), { start: "2026-12-26", days: 7 });
+  assert.deepEqual(args("What are we doing next Monday?"), { start: "2026-12-28", days: 1 });
+  assert.deepEqual(args("what's happening next Tuesday"), { start: "2026-12-29", days: 1 }, "said on a Tuesday: not today");
+  assert.equal(args("What are we doing next Friday?"), undefined, "this one or the one after: not guessed");
+  assert.equal(args("what does the plumber look like"), undefined);
+});
