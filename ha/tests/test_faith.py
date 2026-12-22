@@ -55,7 +55,8 @@ async def test_sensors_and_panel(hass: HomeAssistant, aioclient_mock: AiohttpCli
 
 async def test_assist_goes_to_faith_with_the_ha_user(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
     await _setup(hass, aioclient_mock)
-    aioclient_mock.post(f"{URL}/api/ha/conversation", json={"speech": "Tacos tonight.", "conversation_id": "c1", "person": "wizard"})
+    stream = '{"text": "Tacos "}\n{"text": "tonight."}\n{"done": {"speech": "Tacos tonight.", "person": "wizard"}}\n'
+    aioclient_mock.post(f"{URL}/api/ha/conversation/stream", text=stream, headers={"Content-Type": "application/x-ndjson"})
     agents = [s.entity_id for s in hass.states.async_all("conversation") if s.entity_id.startswith("conversation.faith")]
     assert agents, hass.states.async_entity_ids("conversation")
     result = await conversation.async_converse(hass, "what's for dinner", None, Context(user_id="ha-wiz"), language="en", agent_id=agents[0])
@@ -66,9 +67,27 @@ async def test_assist_goes_to_faith_with_the_ha_user(hass: HomeAssistant, aiocli
     assert sent[3]["Authorization"] == "Bearer fha_x"
 
 
+async def test_assist_with_an_older_faith_asks_the_old_way(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    await _setup(hass, aioclient_mock)
+    aioclient_mock.post(f"{URL}/api/ha/conversation/stream", status=404, json={"error": "Not found."})
+    aioclient_mock.post(f"{URL}/api/ha/conversation", json={"speech": "Tacos tonight.", "conversation_id": "c1"})
+    agents = [s.entity_id for s in hass.states.async_all("conversation") if s.entity_id.startswith("conversation.faith")]
+    result = await conversation.async_converse(hass, "what's for dinner", None, Context(), language="en", agent_id=agents[0])
+    assert result.response.speech["plain"]["speech"] == "Tacos tonight."
+
+
+async def test_assist_when_faith_stops_halfway(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    await _setup(hass, aioclient_mock)
+    aioclient_mock.post(f"{URL}/api/ha/conversation/stream", text='{"text": "Dinner is"}\n{"error": "The model stopped."}\n')
+    agents = [s.entity_id for s in hass.states.async_all("conversation") if s.entity_id.startswith("conversation.faith")]
+    result = await conversation.async_converse(hass, "what's for dinner", None, Context(), language="en", agent_id=agents[0])
+    speech = result.response.speech["plain"]["speech"]
+    assert speech.startswith("Dinner is") and "The model stopped." in speech
+
+
 async def test_assist_when_faith_is_down(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
     await _setup(hass, aioclient_mock)
-    aioclient_mock.post(f"{URL}/api/ha/conversation", status=502, json={"error": "Couldn't reach the model"})
+    aioclient_mock.post(f"{URL}/api/ha/conversation/stream", status=502, json={"error": "Couldn't reach the model"})
     agents = [s.entity_id for s in hass.states.async_all("conversation") if s.entity_id.startswith("conversation.faith")]
     result = await conversation.async_converse(hass, "hello", None, Context(), language="en", agent_id=agents[0])
     assert "FAITH isn't answering" in result.response.speech["plain"]["speech"]
@@ -118,3 +137,11 @@ async def test_cards_script_is_served(hass: HomeAssistant, aioclient_mock: Aioht
     client = await hass_client()
     r = await client.get("/faith_static/faith-cards.js")
     assert r.status == 200
+
+
+def test_every_card_path_the_cards_use_is_allowed() -> None:
+    """A path missing here fails quietly on the tablet ("Cards can't call ..."): face ID, teaching and the whiteboard need theirs."""
+    from custom_components.faith import CARD_PATHS
+
+    for path in ("/api/ha/hub/face", "/api/ha/hub/teach", "/api/ha/shopping/done", "/api/ha/whiteboard", "/api/ha/whiteboard/strokes", "/api/ha/whiteboard/undo", "/api/ha/whiteboard/clear", "/api/ha/whiteboard/restore"):
+        assert path in CARD_PATHS, path

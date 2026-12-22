@@ -99,10 +99,15 @@ export class Auth {
   touch(sessionHash: string | undefined) { if (sessionHash) this.db.prepare("UPDATE sessions SET last_activity = ? WHERE token_hash = ?").run(this.now(), sessionHash); }
 
   /** Why a hub session would end now, or null if it's still good. */
-  hubExpiry(row: { device_id: string; last_activity: number; expires_at: number }): string | null {
+  hubExpiry(row: { device_id: string; last_activity: number; expires_at: number; person_id?: string; created_at?: number }): string | null {
     const c = this.cfg().hub, now = this.now(), idle = (now - row.last_activity) / 1000;
     if (now >= row.expires_at) return "time limit";
     const devId = row.device_id.replace(/^ha:/, ""); // a Home Assistant screen uses its hub device's sensors
+    // Someone else's face in front of the screen since this person signed in: back to the shared view.
+    if (c.new_face_signs_out && row.person_id && this.presence) {
+      const f = this.presence.face(devId);
+      if (f && f !== row.person_id && this.presence.faceAt(devId) > (row.created_at ?? 0)) return "someone else";
+    }
     const dev = c.devices.find((d) => d.id === devId);
     const p = dev?.presence_entity ? this.presence?.state(devId) : undefined;
     if (p && p.present !== null) {

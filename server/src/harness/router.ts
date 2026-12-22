@@ -18,8 +18,9 @@ export class ToolRouter {
 
   /** `lean`: a small model's shortlist (docs/lean.md): `lean.max_tools` in all, and only `lean.always`
    *  is kept whatever the question; FAITH's own tools have to fit the question like the rest. */
-  async pick(tools: Tool[], question: string, lean = false): Promise<Tool[]> {
-    const cfg = this.cfg(), max = lean ? cfg.lean.max_tools : cfg.tools.max, always = lean ? cfg.lean.always : cfg.tools.always;
+  /** `reserve`: places kept for tools FAITH adds itself (the small model's hand-over tool). */
+  async pick(tools: Tool[], question: string, lean = false, reserve = 0): Promise<Tool[]> {
+    const cfg = this.cfg(), max = Math.max(1, (lean ? cfg.lean.max_tools : cfg.tools.max) - reserve), always = lean ? cfg.lean.always : cfg.tools.always;
     if (tools.length <= max) return tools;
     const keep = tools.filter((t) => always.some((p) => glob(p, t.name)) || (!lean && (t.connector === "faith" || t.always))).slice(0, max);
     const rest = tools.filter((t) => !keep.includes(t));

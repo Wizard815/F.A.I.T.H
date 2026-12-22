@@ -116,7 +116,8 @@ Every model call (chat, embeddings, vision, speech) sends `X-Argos-App: FAITH`, 
 | Phones | HA notifications with Approve / Deny buttons; ntfy (each person's own topic, no buttons) | the person who tapped |
 | Other agents | `/v1/chat/completions` and `/mcp` with a `faith token` | that token's view |
 | Another PC's tools | faith-remote calls in and offers that PC's MCP servers as one connector ([remote.md](remote.md)) | each call carries the asking view's token |
-| FAITH's own page | the admin console | admins only |
+| FAITH's own page `/` | the family app (the desktop app's screens, [web.md](web.md)) | everyone in `people:` |
+| FAITH's own page `/admin` | the admin console | admins only |
 
 ## What runs in the background
 
@@ -129,7 +130,7 @@ Every model call (chat, embeddings, vision, speech) sends `X-Argos-App: FAITH`, 
 
 ## The screens
 
-The family's screens are Home Assistant dashboards with FAITH's cards. FAITH's own page is the admin console. Both use the brass-and-honey theme ([brand.md](brand.md)):
+The family's screens are Home Assistant dashboards with FAITH's cards. FAITH's own page is the family app, with the admin console at `/admin`. Both use the brass-and-honey theme ([brand.md](brand.md)):
 - espresso and parchment, with gold as the accent;
 - serif headings (Fraunces) over Instrument Sans;
 - hexagon faces and FAITH's emblem.
