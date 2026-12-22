@@ -195,6 +195,8 @@ export function webBridge(fetcher: typeof fetch = (...a) => fetch(...a)): FaithB
     async pinSignIn(id, pin) { await json("POST", "/api/auth/pin", { person: id, pin }); return state(); },
     async faceSignIn(id) { await json("POST", "/api/auth/face", { person: id }); return state(); },
     async faceFrame(image) { const d: any = await json("POST", "/api/hub/face", { image }, 20_000); return d?.suggested ?? null; },
+    whiteboard: (board, since) => json("GET", `/api/whiteboard?${new URLSearchParams({ ...(board ? { board } : {}), ...(since !== undefined ? { since: String(since) } : {}) })}`),
+    whiteboardDo: (op, board, stroke) => json("POST", `/api/whiteboard/${op}`, { board, ...(stroke ? { stroke } : {}) }),
     async activity() { await json("POST", "/api/activity", {}).catch(() => {}); },
     onChat: chat.on, onInbox: inboxH.on, onStatus: status.on, onSignedOut: signedOutH.on, onAsk: askH.on, onShow: show.on, onLayout: layout.on,
   };

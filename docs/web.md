@@ -28,6 +28,15 @@ Then:
 - **Back to everyone's view on its own:** after `hub.idle_seconds` without a tap (or `away_seconds` once nobody's there, with a presence sensor), after `max_hours`, or as soon as someone else's face shows up (`hub.new_face_signs_out`, on by default). The header counts down the time left.
 - A screen never signs anyone in through Authentik: a paired browser shows everyone's view until someone uses their PIN or face.
 
+## The whiteboard
+
+A panel on the Board tab shows the family whiteboard. Tap it (or **Draw**) to open it full screen and draw with a finger, pen or mouse: six colours, an eraser, thin or thick, Undo, Clear (and **Bring it back** right after a clear).
+
+- **Which board** is decided by FAITH, not the page: a screen bound to a group (`hub.devices[].group`) draws on that group's board; any other screen draws on the family board ("Everyone"); on your own phone or computer you get the family board and each group you're in (a picker in the full-screen view).
+- Anyone who can see a board can draw on it, signed in or not. It's the family's, never private, and no model reads it.
+- Other screens show new lines within a few seconds.
+- A board holds 1500 lines. When it's full, clear it.
+
 ## How it's built
 
 `web/src/main.tsx` picks the page by path. `/` loads the desktop app's page (`desktop/src/renderer`) with a browser bridge (`web/src/family/bridge.ts`) in place of Electron's. The bridge follows the apps contract ([clients.md](clients.md)) with the session cookie. A change to the desktop page shows up in both.

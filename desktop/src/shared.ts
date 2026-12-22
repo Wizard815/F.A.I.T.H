@@ -16,6 +16,9 @@ export type State = {
 };
 export type ScreenState = { id: string; name: string; faceScan: boolean; faceUnlock: boolean; suggested: string | null; remaining: number | null };
 export type ScreenPerson = Person & { pin: boolean };
+/** A whiteboard line: #rrggbb or "erase", a width, points 0-1000 as x, y, x, y... */
+export type Stroke = { c: string; w: number; p: number[] };
+export type WhiteboardView = { boards: { id: string; name: string }[]; board: { id: string; name: string; version: number; unchanged?: boolean; strokes?: Stroke[]; can_restore?: boolean; updated_by?: string | null } };
 
 export type FaithBridge = {
   state(): Promise<State>;
@@ -75,6 +78,9 @@ export type FaithBridge = {
   faceFrame?(image: string): Promise<string | null>;
   /** A tap or key: keeps the signed-in person's time on the screen going. */
   activity?(): Promise<void>;
+  /** The family whiteboard (only in the browser so far). `since`: the version already shown. */
+  whiteboard?(board?: string, since?: number): Promise<WhiteboardView>;
+  whiteboardDo?(op: "strokes" | "undo" | "clear" | "restore", board: string, stroke?: Stroke): Promise<{ version: number }>;
 };
 
 export const CHANNELS = [

@@ -7,6 +7,7 @@ import { api, msg, Photos, Rich, shrink, useTalk } from "./talk";
 import { Focus, Panel } from "./layouts";
 import { projectGlance, Projects, useProjects } from "./projects";
 import { PairForm, ScreenHeader, useScreen } from "./screen";
+import { WhiteboardCard } from "./whiteboard";
 
 /** Follow the computer's light or dark setting. */
 function useOsTheme() {
@@ -318,6 +319,7 @@ function Board() {
             </Card>
           )}
           {b.cards.map((c) => <DayCard key={c.id} c={c} decide={decide} />)}
+          <WhiteboardCard />
           {b.projects && (
             <Card icon={<FolderKanban size={18} />} title="Projects" count={b.projects.length}>
               {!b.projects.length && (

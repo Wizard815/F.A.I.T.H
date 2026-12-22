@@ -35,6 +35,7 @@ import { registerMcpRoutes } from "./routes/mcp.js";
 import { registerOmiRoutes } from "./routes/omi.js";
 import { registerRemoteRoutes } from "./routes/remote.js";
 import { registerBoardRoutes } from "./routes/board.js";
+import { Whiteboards, WhiteboardError } from "./whiteboard.js";
 import { Board } from "./board/board.js";
 import { BoardTools } from "./board/tools.js";
 import { BoardError } from "./board/store.js";
@@ -60,7 +61,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
   const skills = new Skills(() => cfg().skills.dir, undefined, () => cfg().skills.packs);
   const rewards = new Rewards(db, cfg, Date.now, env);
   const faithTools = new FaithTools(cfg, skills, rewards);
-  const goals = new Goals(db, cfg), notes = new Notes(db, cfg);
+  const goals = new Goals(db, cfg), notes = new Notes(db, cfg), whiteboards = new Whiteboards(db, cfg);
   faithTools.goals = goals; faithTools.notes = notes;
   registry.add(faithTools);
   const voices = new Voices(db, cfg, env);
@@ -118,7 +119,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
   });
 
   app.setErrorHandler((err: any, _req, reply) => {
-    const status = err instanceof AuthError || err instanceof ModelError || err instanceof ApprovalError || err instanceof RewardsError || err instanceof RoutineError || err instanceof VoiceError || err instanceof BoardError || err instanceof ProjectError ? err.status : err instanceof SkillError ? 400 : err instanceof ToolError ? 502 : err.statusCode && err.statusCode < 500 ? err.statusCode : 500;
+    const status = err instanceof AuthError || err instanceof ModelError || err instanceof ApprovalError || err instanceof RewardsError || err instanceof RoutineError || err instanceof VoiceError || err instanceof BoardError || err instanceof ProjectError || err instanceof WhiteboardError ? err.status : err instanceof SkillError ? 400 : err instanceof ToolError ? 502 : err.statusCode && err.statusCode < 500 ? err.statusCode : 500;
     if (status >= 500) app.log.error(err);
     reply.status(status).send({ error: status === 500 ? "Something went wrong on FAITH's side." : err.message });
   });
@@ -524,6 +525,26 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
   registerRemoteRoutes(app, { registry, needAdmin });
   const omi = registerOmiRoutes(app, { cfg, db, auth, notifier });
   registerBoardRoutes(app, { cfg, env, board, agent, registry, need, needPerson });
+
+  // ---------- the family whiteboard (whiteboard.ts decides which boards a caller gets) ----------
+  const drawer = (c: Caller) => (c.scope.kind === "person" ? c.scope.person.id : "everyone");
+  app.get("/api/whiteboard", async (req) => {
+    const c = need(req), q: any = req.query || {};
+    return whiteboards.view(c, q.board ? String(q.board) : undefined, q.since !== undefined && q.since !== "" ? Number(q.since) : undefined);
+  });
+  app.post("/api/whiteboard/strokes", { bodyLimit: 200_000 }, async (req) => {
+    const c = need(req), b: any = req.body || {};
+    auth.touch(c.sessionHash);
+    return whiteboards.add(c, String(b.board || ""), b.stroke, drawer(c));
+  });
+  for (const op of ["undo", "clear", "restore"] as const) {
+    app.post(`/api/whiteboard/${op}`, async (req) => {
+      const c = need(req), b: any = req.body || {};
+      auth.touch(c.sessionHash);
+      app.log.info({ board: b.board, by: c.label }, `whiteboard ${op}`);
+      return whiteboards[op](c, String(b.board || ""), drawer(c));
+    });
+  }
   registerProjectRoutes(app, { projects, agent, need });
 
   // ---------- the web app ----------
