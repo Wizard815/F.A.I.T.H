@@ -26,7 +26,7 @@ views:
         screen: kitchen
         view: week
 
-  - title: Today                    # the day, meals, shopping, chores, approvals, points
+  - title: Today                    # the day, meals, shopping, chores, approvals
     path: today
     icon: mdi:calendar-today
     type: sections
@@ -39,8 +39,6 @@ views:
             screen: kitchen
       - cards:
           - type: custom:faith-chat-card
-            screen: kitchen
-          - type: custom:faith-rewards-card
             screen: kitchen
 
   - title: Front door               # the camera, and FAITH to ask "who's at the door?"

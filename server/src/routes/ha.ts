@@ -261,6 +261,7 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
   // ---- points and rewards ----
   app.post("/api/ha/rewards", async (req) => {
     const c = who(req).caller, p = c.scope.kind === "person" ? c.scope.person : undefined;
+    if (!rewards.enabled) return { off: true, me: null, kids: [], activities: [], rewards: [], can_give: false, allowed_points: [] };
     const kids = cfg().people.filter((k) => isKid(k.role));
     const me = isKid(p?.role) ? p : undefined;
     // The card balance is money: only for the child themself, or a signed-in grown-up. Never the shared view.
@@ -279,9 +280,10 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
     if (out?.error) throw new ModelError(400, out.error);
     return { ok: true, result: out, approval: out?.status === "sent_for_approval" || r.requests.length > 0 };
   };
-  app.post("/api/ha/rewards/claim", act("points_claim"));
-  app.post("/api/ha/rewards/redeem", act("reward_redeem"));
-  app.post("/api/ha/rewards/award", act("points_award"));
+  const points = (tool: string) => { const run = act(tool); return async (req: FastifyRequest) => { who(req); rewards.needOn(); return run(req); }; };
+  app.post("/api/ha/rewards/claim", points("points_claim"));
+  app.post("/api/ha/rewards/redeem", points("reward_redeem"));
+  app.post("/api/ha/rewards/award", points("points_award"));
   // Tick an item off the shopping list from the day card (the same rules as asking FAITH to).
   app.post("/api/ha/shopping/done", act("shopping_done"));
 

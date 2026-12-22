@@ -612,7 +612,7 @@ function HubCard({ api, config }: { api: Api; config: CardConfig }) {
 
 // ------------------------------------------------------------------ faith-rewards-card
 type Card = { amount: number; currency: string } | null;
-type RewardsView = { me: (Person & { points: number; history: any[]; card: Card }) | null; kids: (Person & { points: number; card: Card })[]; activities: { id: string; name: string; points: number; kids_can_claim: boolean }[]; rewards: { id: string; name: string; cost: number; kind: string; amount: number | null }[]; can_give: boolean; allowed_points: number[] };
+type RewardsView = { off?: boolean; me: (Person & { points: number; history: any[]; card: Card }) | null; kids: (Person & { points: number; card: Card })[]; activities: { id: string; name: string; points: number; kids_can_claim: boolean }[]; rewards: { id: string; name: string; cost: number; kind: string; amount: number | null }[]; can_give: boolean; allowed_points: number[] };
 
 const money = (c: NonNullable<Card>) => { try { return new Intl.NumberFormat([], { style: "currency", currency: c.currency || "USD" }).format(c.amount); } catch { return `${c.amount.toFixed(2)} ${c.currency}`; } };
 
@@ -622,6 +622,7 @@ function RewardsCard({ api, config }: { api: Api; config: CardConfig }) {
   const act = (path: string, args: Record<string, unknown>, ok: string) => api.call(path, { args }).then((r: any) => { setMsg(r.approval ? `${ok} A grown-up will approve it.` : ok); load(); }).catch((e) => setMsg(e.message));
   if (err) return <ha-card><div className="err" role="alert">{plain(err)}</div></ha-card>;
   if (!data) return <ha-card><div className="empty">Loading…</div></ha-card>;
+  if (data.off) return <ha-card><div className="empty">Points and rewards are switched off for now. You can take this card off the dashboard.</div></ha-card>;
   const pts = (n: number) => `${n} pt${n === 1 ? "" : "s"}`;
   return (
     <ha-card>

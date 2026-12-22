@@ -57,7 +57,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
   const passkeys = new Passkeys(db, cfg);
   const approvals = new Approvals(db, cfg, registry);
   const agent = new Agent(db, cfg, registry, env, approvals);
-  const skills = new Skills(() => cfg().skills.dir, undefined, () => cfg().skills.packs);
+  const skills = new Skills(() => cfg().skills.dir, undefined, () => cfg().skills.packs, () => (cfg().rewards.enabled ? [] : ["chores-and-points"]));
   const rewards = new Rewards(db, cfg, Date.now, env);
   const faithTools = new FaithTools(cfg, skills, rewards);
   const goals = new Goals(db, cfg), notes = new Notes(db, cfg);
@@ -193,6 +193,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
       can_approve: !!c && approvals.canApprove(c),
       pending_approvals: c ? approvals.pendingCount() : 0,
       voice: { speak_replies: cfg().voice.speak_replies },
+      rewards: cfg().rewards.enabled,
     };
   });
 

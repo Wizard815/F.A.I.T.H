@@ -7,7 +7,7 @@ import { Overview } from "./admin/Overview";
 import { People } from "./admin/People";
 import { Rewards } from "./admin/Rewards";
 import { Routines } from "./admin/Routines";
-import { Shell, type Page } from "./admin/Shell";
+import { PAGES, Shell, type Page } from "./admin/Shell";
 import { Skills } from "./admin/Skills";
 import { ErrorText } from "./ui";
 import { Emblem } from "./emblem/Emblem";
@@ -33,16 +33,18 @@ export function App() {
       <button className="btn-soft w-fit" onClick={signOut}>Sign out</button>
     </div>
   );
+  // Points and rewards are shelved unless rewards.enabled; a browser that last had that page open lands on the overview.
+  const pages = PAGES.filter((p) => p.id !== "rewards" || s.rewards), shown = pages.some((p) => p.id === page) ? page : "overview";
   const go = (p: Page) => { setPage(p); store.set("faith.page", p); };
   return (
-    <Shell page={page} onPage={go} name={s.name} who={s.person.name} dark={dark} onTheme={() => { setDark(!dark); store.set("faith.theme", dark ? "light" : "dark"); }} onSignOut={signOut}>
-      {page === "overview" && <Overview />}
-      {page === "people" && <People me={s.person.id} passkeys={s.passkeys_possible} />}
-      {page === "skills" && <Skills />}
-      {page === "routines" && <Routines />}
-      {page === "rewards" && <Rewards />}
-      {page === "approvals" && <Approvals />}
-      {page === "access" && <Access />}
+    <Shell pages={pages} page={shown} onPage={go} name={s.name} who={s.person.name} dark={dark} onTheme={() => { setDark(!dark); store.set("faith.theme", dark ? "light" : "dark"); }} onSignOut={signOut}>
+      {shown === "overview" && <Overview />}
+      {shown === "people" && <People me={s.person.id} passkeys={s.passkeys_possible} />}
+      {shown === "skills" && <Skills />}
+      {shown === "routines" && <Routines />}
+      {shown === "rewards" && <Rewards />}
+      {shown === "approvals" && <Approvals />}
+      {shown === "access" && <Access />}
     </Shell>
   );
 }

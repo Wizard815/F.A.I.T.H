@@ -58,7 +58,7 @@ export function registerAdminRoutes(app: FastifyInstance, x: AdminCtx) {
       voice_id: c.voice_id ? { url: c.voice_id.url, ...(await probe(`${c.voice_id.url}/health`)) } : null,
       skills: { count: skills.all().list.length, problems: skills.all().problems },
       routines: routines.list().length, pending_approvals: x.approvals.pendingCount(),
-      payouts_owed: rewards.payouts("owed").length,
+      payouts_owed: rewards.enabled ? rewards.payouts("owed").length : null,
     };
   });
 
@@ -71,7 +71,7 @@ export function registerAdminRoutes(app: FastifyInstance, x: AdminCtx) {
     needAdmin(req);
     const vs = voices.status();
     return cfg().people.map((p) => ({ ...p, methods: auth.methods(p.id), voice_samples: vs.find((v) => v.person === p.id)?.samples ?? 0, face_samples: faces.count(p.id), faces_on: faces.enabled(),
-      groups: cfg().groups.filter((g) => g.members.includes(p.id)).map((g) => g.id), points: rewards.balance(p.id) }));
+      groups: cfg().groups.filter((g) => g.members.includes(p.id)).map((g) => g.id), ...(rewards.enabled ? { points: rewards.balance(p.id) } : {}) }));
   });
   app.put("/api/admin/people/:id/pin", async (req) => { needAdmin(req); auth.setPin(x.person((req.params as any).id).id, String((req.body as any)?.pin ?? "")); return { ok: true }; });
   app.put("/api/admin/people/:id/password", async (req) => { needAdmin(req); auth.setPassword(x.person((req.params as any).id).id, String((req.body as any)?.password ?? "")); return { ok: true }; });
@@ -120,15 +120,15 @@ export function registerAdminRoutes(app: FastifyInstance, x: AdminCtx) {
 
   // ---- points and rewards ----
   app.get("/api/admin/rewards", async (req) => {
-    needAdmin(req);
+    needAdmin(req); rewards.needOn();
     return { activities: rewards.activities(true), rewards: rewards.rewards(true), balances: rewards.balances(), history: rewards.history(undefined, 40), payouts: rewards.payouts(), payout_provider: rewards.payout.name,
       cards: Object.fromEntries(await Promise.all(cfg().people.filter((p) => p.firefly_account).map(async (p) => [p.id, (await rewards.card(p.id)) ?? null] as const))), allowed_points: cfg().rewards.allowed_points, currency: cfg().rewards.currency };
   });
-  app.post("/api/admin/rewards/activities", async (req) => { needAdmin(req); return rewards.saveActivity(req.body as any); });
-  app.post("/api/admin/rewards/catalog", async (req) => { needAdmin(req); return rewards.saveReward(req.body as any); });
-  app.post("/api/admin/rewards/award", async (req) => { const a = needAdmin(req), b: any = req.body || {}; return rewards.award(x.person(b.person).id, { points: Number(b.points), activity: b.activity, reason: b.reason }, a.scope.person.id); });
-  app.post("/api/admin/rewards/payouts/:id/paid", async (req) => { needAdmin(req); rewards.markPaid((req.params as any).id); return { ok: true }; });
-  app.post("/api/admin/rewards/payouts/:id/retry", async (req) => { needAdmin(req); return rewards.pay((req.params as any).id); });
+  app.post("/api/admin/rewards/activities", async (req) => { needAdmin(req); rewards.needOn(); return rewards.saveActivity(req.body as any); });
+  app.post("/api/admin/rewards/catalog", async (req) => { needAdmin(req); rewards.needOn(); return rewards.saveReward(req.body as any); });
+  app.post("/api/admin/rewards/award", async (req) => { const a = needAdmin(req), b: any = req.body || {}; rewards.needOn(); return rewards.award(x.person(b.person).id, { points: Number(b.points), activity: b.activity, reason: b.reason }, a.scope.person.id); });
+  app.post("/api/admin/rewards/payouts/:id/paid", async (req) => { needAdmin(req); rewards.needOn(); rewards.markPaid((req.params as any).id); return { ok: true }; });
+  app.post("/api/admin/rewards/payouts/:id/retry", async (req) => { needAdmin(req); rewards.needOn(); return rewards.pay((req.params as any).id); });
 
   // ---- the action log, and tokens ----
   app.get("/api/admin/audit", async (req) => { x.needAdminReader(req); return x.db.prepare("SELECT * FROM audit ORDER BY id DESC LIMIT 200").all(); });

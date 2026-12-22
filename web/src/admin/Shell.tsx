@@ -14,7 +14,7 @@ export const PAGES: { id: Page; label: string; icon: ReactNode }[] = [
   { id: "access", label: "Tokens & screens", icon: <KeyRound size={18} /> },
 ];
 
-export function Shell({ page, onPage, name, who, dark, onTheme, onSignOut, children }: { page: Page; onPage: (p: Page) => void; name: string; who: string; dark: boolean; onTheme: () => void; onSignOut: () => void; children: ReactNode }) {
+export function Shell({ pages, page, onPage, name, who, dark, onTheme, onSignOut, children }: { pages: typeof PAGES; page: Page; onPage: (p: Page) => void; name: string; who: string; dark: boolean; onTheme: () => void; onSignOut: () => void; children: ReactNode }) {
   return (
     <div className="flex min-h-full flex-col md:flex-row">
       <a href="#main" className="skip">Skip to the page</a>
@@ -23,7 +23,7 @@ export function Shell({ page, onPage, name, who, dark, onTheme, onSignOut, child
           {/* On a phone the sidebar's footer is hidden: theme and sign-out live up here. */}
           <div className="ml-auto flex gap-2 md:hidden"><button className="icon-btn h-11 w-11" onClick={onTheme} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}>{dark ? <Sun size={18} /> : <Moon size={18} />}</button><button className="icon-btn h-11 w-11" onClick={onSignOut} aria-label="Sign out"><LogOut size={18} /></button></div></div>
         <nav aria-label="Admin pages" className="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-col md:overflow-visible">
-          {PAGES.map((p) => (
+          {pages.map((p) => (
             <button key={p.id} onClick={() => onPage(p.id)} aria-current={page === p.id ? "page" : undefined} className={cn("flex shrink-0 items-center gap-3 rounded-input px-3 py-2.5 text-left font-medium transition-colors", page === p.id ? "bg-primary-soft text-primary" : "text-muted hover:text-foreground")}>{p.icon}{p.label}</button>
           ))}
         </nav>

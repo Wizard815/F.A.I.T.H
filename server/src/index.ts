@@ -34,7 +34,7 @@ if (!cfg().public_url.startsWith("https://")) app.log.warn("public_url isn't htt
 if (!cfg().people.length) app.log.warn("No people in the config yet. Add your family under people: in faith.yaml.");
 
 presence.start();
-rewards.seed();     // a starter list of jobs and rewards the first time; edit them in the admin page
+if (cfg().rewards.enabled) rewards.seed(); // a starter list of jobs and rewards the first time; edit them in the admin page
 routines.start();   // scheduled skills (checked every 30 seconds)
 board.start();      // the morning brief, for the people in board.brief.people
 health.start();     // every source checked every couple of minutes; the parents hear when one goes down

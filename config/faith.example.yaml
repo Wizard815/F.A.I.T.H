@@ -300,8 +300,9 @@ voice:
 #   max: 32
 #   always: [home_control]
 
-# Points and rewards. Money rewards: manual (recorded as owed) or firefly (a transfer to the kid's card account).
+# Points and rewards: shelved, so off unless enabled: true (docs/rewards.md). Money rewards: manual (recorded as owed) or firefly (a transfer to the kid's card account).
 # rewards:
+#   enabled: true
 #   allowed_points: [0.5, 1, 2]
 #   currency: "$"
 #   payout: firefly

@@ -412,7 +412,7 @@ The cards one by one:
   screen: kitchen                  # optional: cards: [today, meals, shopping]
 - type: custom:faith-chat-card     # talk or type to FAITH, or show it a photo or video
   screen: kitchen
-- type: custom:faith-rewards-card  # points, jobs to claim, rewards; parents give points
+- type: custom:faith-rewards-card  # points, jobs, rewards; needs rewards.enabled (rewards.md)
   screen: kitchen
 - type: custom:faith-wall-card     # the family wall calendar: week, day or month, coloured by person
   screen: kitchen                  # optional: view: week (day, month), title: "..."  (docs/wall.md)

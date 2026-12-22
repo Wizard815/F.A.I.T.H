@@ -28,6 +28,7 @@ before(async () => {
   model = await fakeModel((req) => script(req));
   allg = await fakeMcp([{ name: "allglance_list_chores", readOnly: true, run: () => ({ chores: [{ title: "Bins out", owner: "Robin" }, { title: "Feed the cat", owner: "Robin", done: true }, { title: "Water the plants", owner: "Sam" }] }) }]);
   cfg = parseConfig({
+    rewards: { enabled: true },
     name: "Faith", model: { base_url: model.url },
     people: [{ id: "wizard", name: "Wizard", role: "admin", ha_user_id: "ha-wiz", color: "#7A4E2D" }, { id: "sam", name: "Sam", role: "adult", ha_user_id: "ha-sam" }, { id: "robin", name: "Robin", role: "child", color: "#C08A2E" }],
     connectors: [

@@ -47,7 +47,9 @@ export function parseSkill(text: string, file: string, builtin: boolean): Skill 
 
 export class Skills {
   private cache?: { key: string; list: Skill[]; problems: string[] };
-  constructor(private userDir: () => string, private builtinDir = BUILTIN_DIR, private packs: () => SkillPack[] = () => []) {}
+  constructor(private userDir: () => string, private builtinDir = BUILTIN_DIR, private packs: () => SkillPack[] = () => [],
+    /** Built-in skills to leave out, because what they use is switched off. */
+    private without: () => string[] = () => []) {}
 
   /** SKILL.md files in a pack: the folder itself, or folders below it (a cloned repo's skills/ too). */
   private packFiles(dir: string, depth = 0): string[] {
@@ -79,7 +81,8 @@ export class Skills {
   /** Every skill, re-read when a file changes. */
   all(): { list: Skill[]; problems: string[] } {
     const packs = this.packs().flatMap((p) => this.packFiles(p.dir).map((f) => [f, p] as const));
-    const files = [...this.files(this.builtinDir).map((f) => [f, true] as const), ...packs.map(([f]) => [f, false] as const), ...this.files(this.userDir()).map((f) => [f, false] as const)];
+    const off = this.without().map((n) => join(this.builtinDir, `${n}.md`));
+    const files = [...this.files(this.builtinDir).filter((f) => !off.includes(f)).map((f) => [f, true] as const), ...packs.map(([f]) => [f, false] as const), ...this.files(this.userDir()).map((f) => [f, false] as const)];
     const key = files.map(([f]) => `${f}:${statSync(f).mtimeMs}`).join("|");
     if (this.cache?.key === key) return this.cache;
     const byName = new Map<string, Skill>(), problems: string[] = [];

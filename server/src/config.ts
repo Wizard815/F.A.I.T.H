@@ -270,7 +270,8 @@ export type Config = {
   wyoming?: { port: number; host: string; languages: string[]; allow_from: string[] };
   /** A person's chat, once put away ("new topic" or quiet), is filed in their own wiki folder for Ingest (the wiki's conversation_log). */
   memory: { file_conversations: boolean };
-  rewards: { allowed_points: number[]; currency: string; payout: "manual" | "firefly"; firefly?: { url: string; token_env: string; from_account: string } };
+  /** Points and rewards (docs/rewards.md): shelved, so off unless enabled: true. Off hides them everywhere and keeps what's recorded. */
+  rewards: { enabled: boolean; allowed_points: number[]; currency: string; payout: "manual" | "firefly"; firefly?: { url: string; token_env: string; from_account: string } };
   notifications: { approvals_push: boolean; ntfy?: NtfyConfig };
   /** Checking every source on a schedule and telling the parents when one goes down (health.ts). 0 = off. */
   health: { interval_s: number };
@@ -683,7 +684,7 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
       if (!["manual", "firefly"].includes(payout)) throw new ConfigError("rewards.payout is manual or firefly.");
       if (payout === "firefly" && (!r.firefly?.url || !r.firefly?.from_account)) throw new ConfigError("rewards.payout: firefly needs rewards.firefly.url and rewards.firefly.from_account (the parents' account in Firefly).");
       const allowed = r.allowed_points ? (r.allowed_points as any[]).map(Number).filter((n) => n > 0) : [0.5, 1, 2];
-      return { allowed_points: allowed, currency: str(r.currency, "$"), payout: payout as "manual" | "firefly",
+      return { enabled: bool(r.enabled, false), allowed_points: allowed, currency: str(r.currency, "$"), payout: payout as "manual" | "firefly",
         firefly: r.firefly?.url ? { url: str(r.firefly.url), token_env: str(r.firefly.token_env, "FIREFLY_TOKEN"), from_account: String(r.firefly.from_account) } : undefined };
     })(),
     notifications: { approvals_push: bool(raw.notifications?.approvals_push, true), ntfy: parseNtfy(raw.notifications?.ntfy, people) },

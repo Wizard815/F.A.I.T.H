@@ -28,7 +28,7 @@
 - Mattermost: photos go to the vision model, voice messages through Argos's speech-to-text.
 - Routines that run for each person in their own view and go only to them (a morning brief in each personal chat).
 - Voice ID on HA's voice satellites: FAITH is the pipeline's speech-to-text (Wyoming), so it knows who said what; checked with HA's own Wyoming integration.
-- Points and rewards: 0.5 / 1 / 2 point jobs, rewards, parent approval.
+- Points and rewards: 0.5 / 1 / 2 point jobs, rewards, parent approval. Shelved: off unless `rewards.enabled` ([rewards](rewards.md)).
 - The kid's card: approved money rewards are recorded in Firefly III as transfers to the child's account, with retry and no double recording; the card balance shows on the points card ([rewards](rewards.md)).
 - Voice ID: `voiceid/` service (local, resemblyzer); FAITH keeps voiceprints and names the speaker on a shared screen.
 - Photos and videos from the phone (HA card button, Mattermost): videos become frames plus what their sound says; any change from a photo or video waits for the person's Yes.
