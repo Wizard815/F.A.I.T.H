@@ -3,6 +3,7 @@ import type { Agent } from "../harness/agent.js";
 import type { Registry } from "../connectors/registry.js";
 import type { Caller } from "../scope.js";
 import { AuthError } from "../auth/sessions.js";
+import { anyGlob } from "../config.js";
 
 type Ctx = { agent: Agent; registry: Registry; apiCaller: (req: FastifyRequest) => Caller & { apiKind?: string }; name: () => string };
 
@@ -16,7 +17,7 @@ type Ctx = { agent: Agent; registry: Registry; apiCaller: (req: FastifyRequest) 
  *  - faith_ask hands a whole question to FAITH (its tools, skills, memory).
  *  - The link can only narrow what it offers: `?connectors=faith,wiki` keeps
  *    those sources' tools, `?skip=homeassistant` drops some, `?connectors=none`
- *    leaves faith_ask alone. A client that already has Home Assistant or the
+ *    leaves faith_ask alone, `?skip_tools=wiki_search,ha_*` drops single tools (globs). A client that already has Home Assistant or the
  *    wiki as its own MCP server doesn't need FAITH's copies (README, "FAITH as
  *    an MCP server"). A tool the link leaves out can't be called through it. */
 export function registerMcpRoutes(app: FastifyInstance, x: Ctx) {
@@ -30,15 +31,15 @@ export function registerMcpRoutes(app: FastifyInstance, x: Ctx) {
   };
 
   /** Which sources this link offers; null = all of them. */
-  type Pick = { only: string[] | null; skip: string[] };
+  type Pick = { only: string[] | null; skip: string[]; skipTools: string[] };
   const ids = (v: unknown) => String(v ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
   const pickOf = (req: FastifyRequest): Pick => {
     const q: any = req.query || {};
     const only = q.connectors === undefined ? null : ids(q.connectors).filter((x) => x !== "none");
-    return { only, skip: ids(q.skip) };
+    return { only, skip: ids(q.skip), skipTools: ids(q.skip_tools) };
   };
   const offered = (p: Pick, connector: string) => (!p.only || p.only.includes(connector)) && !p.skip.includes(connector);
-  const toolsFor = async (c: Caller, p: Pick) => (await x.registry.toolsFor(c)).tools.filter((t) => offered(p, t.connector));
+  const toolsFor = async (c: Caller, p: Pick) => (await x.registry.toolsFor(c)).tools.filter((t) => offered(p, t.connector) && !anyGlob(p.skipTools, t.name.toLowerCase()));
 
   const handle = async (c: Caller, m: any, p: Pick): Promise<any> => {
     const ok = (result: unknown) => ({ jsonrpc: "2.0", id: m.id, result });
@@ -64,8 +65,8 @@ export function registerMcpRoutes(app: FastifyInstance, x: Ctx) {
             const r = await x.agent.turn({ caller: c, text: q });
             return ok({ content: [{ type: "text", text: r.text }] });
           }
-          if ((p.only || p.skip.length) && !(await toolsFor(c, p)).some((t) => t.name === name))
-            return ok({ content: [{ type: "text", text: `${name} isn't offered on this FAITH link. Check the link's ?connectors= or ?skip=.` }], isError: true });
+          if ((p.only || p.skip.length || p.skipTools.length) && !(await toolsFor(c, p)).some((t) => t.name === name))
+            return ok({ content: [{ type: "text", text: `${name} isn't offered on this FAITH link. Check the link's ?connectors=, ?skip= or ?skip_tools=.` }], isError: true });
           const r = await x.agent.runTool(c, name, args);
           const out: any = r.out;
           return ok({ content: [{ type: "text", text: text(out) }], ...(out && typeof out === "object" && !Array.isArray(out) ? { structuredContent: out } : {}), isError: !!(out && typeof out === "object" && "error" in out) });

@@ -154,6 +154,7 @@ It offers every tool from every FAITH source, which can be 100 or more. An agent
 - `http://faith:8097/mcp?skip=homeassistant,wiki`: drop those sources' tools.
 - `http://faith:8097/mcp?connectors=faith,allglance`: keep only those sources.
 - `http://faith:8097/mcp?connectors=none`: only `faith_ask`.
+- `http://faith:8097/mcp?skip_tools=wiki_search,wiki_notes_*`: drop single tools (`*` matches anything).
 
 The names are the `id`s under `connectors:` in FAITH's config (FAITH's own tools are `faith`). A tool the link leaves out can't be called through it either.
 

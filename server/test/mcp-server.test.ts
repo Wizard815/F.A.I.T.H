@@ -70,3 +70,12 @@ test("the link can narrow FAITH's tools by source, and a dropped tool can't be c
   assert.match(r.text, /isn't offered on this FAITH link/);
   assert.equal(ha.states["light.kitchen"].state, "on", "nothing ran");
 });
+
+test("the link can drop single tools by name or glob", async () => {
+  const c = new McpClient(url + "?skip_tools=wiki_notes_*", wiz);
+  const names = (await c.tools()).map((t) => t.name);
+  assert.ok(!names.includes("wiki_notes_search") && names.includes("home_control"), names.join(","));
+  const r = await c.call("wiki_notes_search", { q: "gift" });
+  assert.equal(r.isError, true);
+  assert.match(r.text, /isn't offered on this FAITH link/);
+});
