@@ -77,7 +77,7 @@ is its hands, and Argos (local models) is its brain.
 - **Mattermost:** a personal chat each, a family channel, a parents' channel ([docs](docs/mattermost.md)).
 - **FAITH's apps:** the Android app (`android/`, [docs](docs/android.md)), the desktop app (`desktop/`, [docs](docs/desktop.md)) and D.A.S.H the pocket handheld, all on one contract: sign in as one person, ask, speak, say Yes, and an inbox for notifications ([docs/clients.md](docs/clients.md)). Beside Ask, the apps have a **Board**: Pondering Orb's dashboard inside FAITH, with each person's projects, log and morning brief ([docs/dashboard.md](docs/dashboard.md)).
 - **Family projects:** a background project for each person, plus Family and Parents. FAITH works on a job there and reports back, with that project's own tokens ([docs/projects.md](docs/projects.md)).
-- **FAITH's own page** is the admin console: health, people and voices, skills, routines, points and rewards, approvals, tokens.
+- **FAITH's own page** is the family app at `/` (ask, board, projects, inbox; signed in through Authentik or a password) and the admin console at `/admin`, for admins: health, people and voices, skills, routines, points and rewards, approvals, tokens ([web.md](docs/web.md)).
 
 ## Try it without your homelab
 
@@ -127,7 +127,7 @@ The demo prints a pairing code and PINs. A made-up family, wiki, ALLGlance and H
 | `android/` · `desktop/` | FAITH's own apps: [Android](docs/android.md), [desktop](docs/desktop.md) (Windows, macOS, Linux) |
 | `wakeword/` | wake words for HA's satellites: any phrase, as many as you like ([README](wakeword/README.md)) |
 | `config/faith.example.yaml` | every setting, commented |
-| `docs/` | [brand](docs/brand.md) · [rewards](docs/rewards.md) · [architecture](docs/architecture.md) · [small models](docs/lean.md) · [faster answers](docs/speed.md) · [setup](docs/setup.md) · [home assistant](docs/home-assistant.md) · [ESP32 voice nodes](docs/voice-nodes.md) · [hub & sign-in](docs/hub.md) · [mattermost](docs/mattermost.md) · [apps](docs/clients.md) · [tools on another PC](docs/remote.md) · [wall calendar](docs/wall.md) · [approval checker](docs/checker.md) · [goals file](docs/goals.md) · [backup & restore drill](docs/backup.md) · [Immich checklist](docs/immich.md) · [decisions](docs/decisions.md) · [roadmap](docs/roadmap.md) |
+| `docs/` | [brand](docs/brand.md) · [rewards](docs/rewards.md) · [architecture](docs/architecture.md) · [small models](docs/lean.md) · [faster answers](docs/speed.md) · [setup](docs/setup.md) · [home assistant](docs/home-assistant.md) · [ESP32 voice nodes](docs/voice-nodes.md) · [hub & sign-in](docs/hub.md) · [mattermost](docs/mattermost.md) · [apps](docs/clients.md) · [in a browser](docs/web.md) · [tools on another PC](docs/remote.md) · [wall calendar](docs/wall.md) · [approval checker](docs/checker.md) · [goals file](docs/goals.md) · [backup & restore drill](docs/backup.md) · [Immich checklist](docs/immich.md) · [decisions](docs/decisions.md) · [roadmap](docs/roadmap.md) |
 
 ## API
 
