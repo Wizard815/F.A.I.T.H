@@ -58,6 +58,8 @@ The area matters: "turn off the lights" means the lights in the node's room.
 
 The model was trained on computer voices. On voices it never heard, it caught 91 of 108 at 0.85 and about 3 in 4 at 0.97. These were test recordings, not these boards' microphones across a room. The real fix for a voice it misses is 20 to 50 recordings of that person near a node, then training again.
 
+The model in `esphome/models/` was trained with sound collections that allow only non-commercial use. Keep it for the house.
+
 ## What goes wrong
 
 - **It wakes by itself, and FAITH's log never mentions the node.** The second check isn't on. Look at the Voice support entry in HA: it must point to port 10900, not to HA's app. The node's active wake word must be "Hey Faith or Okay Faith".
