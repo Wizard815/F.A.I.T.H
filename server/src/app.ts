@@ -194,7 +194,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
       presence: device && dev?.presence_entity ? presence.state(device.id)?.present ?? null : null,
       passkeys_possible: (() => { try { passkeys.rp(origin(req)); return true; } catch { return false; } })(),
       can_approve: !!c && approvals.canApprove(c),
-      pending_approvals: c ? approvals.pendingCount() : 0,
+      pending_approvals: c ? approvals.pendingCount(c) : 0,
       voice: { speak_replies: cfg().voice.speak_replies },
     };
   });
@@ -347,7 +347,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
   });
 
   // ---------- approvals: changes asked for from the shared view ----------
-  app.get("/api/approvals", async (req) => { const c = need(req); return { can_approve: approvals.canApprove(c), requests: approvals.list() }; });
+  app.get("/api/approvals", async (req) => { const c = need(req); return { can_approve: approvals.canApprove(c), requests: approvals.list(c) }; });
   app.post("/api/approvals/:id", async (req) => {
     const c = need(req);
     auth.touch(c.sessionHash);

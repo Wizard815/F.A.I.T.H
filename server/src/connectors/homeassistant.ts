@@ -40,6 +40,14 @@ export const quickRead = (intent: string) => ASSIST_READS.test(intent) || QUICK_
 export type QuickMatch = { intent: string; args: Record<string, unknown>; targets: string[] };
 const WHERE = ["sensor.*geocoded_location*", "sensor.*_location", "sensor.*_address", "sensor.*_latitude", "sensor.*_longitude", "sensor.*_gps*", "sensor.*_zone"];
 
+/** "Wednesday" for an event's start, so a small model never works a weekday out from a date.
+ *  The date as written is the local one (Home Assistant sends local times with their offset). */
+function dayName(start: string) {
+  const [y, m, d] = String(start).slice(0, 10).split("-").map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return Number.isNaN(t.getTime()) ? undefined : new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long" }).format(t);
+}
+
 export class HomeAssistant implements Connector {
   id: string;
   private areas?: { at: number; map: Map<string, string> };
@@ -267,7 +275,9 @@ export class HomeAssistant implements Connector {
   private async todo(list: string | undefined, caller: Caller) {
     const lists = this.cfg.shopping_lists;
     if (!list) return this.defaultList(caller);
-    const want = list.toLowerCase();
+    const want = list.toLowerCase().trim();
+    // "Grocery list" is what people (and small models) call this screen's own list, not a list's name.
+    if (/^(?:(?:the|my|our) )?(?:grocer(?:y|ies)|shopping|default|main)?(?: ?list)?$/.test(want)) return this.defaultList(caller);
     const hit = lists.find((l) => l === list || l.toLowerCase().includes(want.replace(/\s+/g, "_")));
     if (hit) return hit;
     for (const l of lists) { const s = await this.state(l, caller).catch(() => null); if (String(s?.attributes?.friendly_name || "").toLowerCase().includes(want)) return l; }
@@ -399,7 +409,7 @@ export class HomeAssistant implements Connector {
         run: async (a) => {
           const r = await this.events(String(a?.start || ""), Math.min(42, Math.max(1, Number(a?.days) || 7)), caller);
           const who = (ids: string[]) => ids.map((id) => this.config().people.find((p) => p.id === id)?.name ?? id);
-          return { events: r.events.map((e) => ({ title: e.title, start: e.start, end: e.end, all_day: e.all_day, calendar: e.calendar_name, ...(e.people.length ? { who: who(e.people) } : {}), ...(e.location ? { location: e.location } : {}) })), ...(r.errors.length ? { errors: r.errors } : {}) };
+          return { events: r.events.map((e) => ({ title: e.title, day: dayName(e.start), start: e.start, end: e.end, all_day: e.all_day, calendar: e.calendar_name, ...(e.people.length ? { who: who(e.people) } : {}), ...(e.location ? { location: e.location } : {}) })), ...(r.errors.length ? { errors: r.errors } : {}) };
         } });
       const writable = cals.filter((c) => c.add);
       if (writable.length) {
@@ -486,7 +496,9 @@ export class HomeAssistant implements Connector {
   /** The calendars this viewer may see: every listed one, except private calendars, which only their own person sees (signed in). */
   calendarsFor(caller: Caller): WallCalendar[] {
     const me = caller.scope.kind === "person" ? caller.scope.person.id : undefined;
-    return (this.cfg.calendars || []).filter((c) => !c.private || (!!me && c.person === me));
+    // A shared screen bound to a group with its own calendars shows only those.
+    const own = !me && caller.group ? this.config().groups.find((g) => g.id === caller.group)?.calendars : undefined;
+    return (this.cfg.calendars || []).filter((c) => (!c.private || (!!me && c.person === me)) && (!own || own.includes(c.entity)));
   }
 
   /** Events from the viewer's calendars between two dates (YYYY-MM-DD, `days` long). Who an event is
@@ -531,6 +543,21 @@ export class HomeAssistant implements Connector {
     if (!entity) return [];
     const r = await this.api("POST", "/api/services/todo/get_items?return_response", { entity_id: entity, status: ["needs_action"] }, caller);
     return (r?.service_response?.[entity]?.items || []).map((i: any) => String(i.summary));
+  }
+
+  /** The chores on a group's own to-do lists (groups[].chore_lists), or undefined when it has none.
+   *  A list that can't be read is an error, not an empty one. */
+  async choresFor(caller: Caller): Promise<{ title: string; done: boolean; due?: string; list: string }[] | undefined> {
+    const lists = caller.scope.kind === "household" && caller.group ? this.config().groups.find((g) => g.id === caller.group)?.chore_lists : undefined;
+    if (!lists) return undefined;
+    const got = await Promise.all(lists.map(async (entity) => {
+      const [r, s] = await Promise.all([this.api("POST", "/api/services/todo/get_items?return_response", { entity_id: entity, status: ["needs_action"] }, caller), this.state(entity, caller)]);
+      const name = String(s?.attributes?.friendly_name || entity.slice(5).replace(/_/g, " "));
+      return (r?.service_response?.[entity]?.items || []).map((i: any) => ({ title: String(i.summary), done: i.status === "completed", ...(i.due ? { due: String(i.due) } : {}), list: name }));
+    }));
+    // One chore can be on two lists (Household and Family): show it once, from the first list named.
+    const seen = new Set<string>();
+    return got.flat().filter((c) => { const k = `${c.title.trim().toLowerCase()}|${c.due ?? ""}`; return !seen.has(k) && !!seen.add(k); });
   }
 
   /** A weather entity now and its daily forecast (HA fetches the weather; FAITH only reads HA). */

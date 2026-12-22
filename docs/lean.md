@@ -47,6 +47,9 @@ lean:
 ```
 
 - The small model also hands over when it fails (not loaded, an error).
+- **Some questions skip the small model.** Planning, choosing the best option and writing ("help me plan a party", "what's the best evening for a movie") go straight to the big one, by their words. A small model tends to answer those badly instead of handing them over. A plain change ("add milk") never skips.
+- **"I don't know" goes to the big model.** The small model's first sentence is held back. If it says it doesn't have the information, the big model answers and the person never sees the first try. This costs the big model's time when nobody knows the answer.
+- The small model gets the next seven days with their dates, so it doesn't work out weekdays itself.
 - `ask_bigger_model` takes one of the `max_tools` places.
 - **Never twice for a change.** Once the small model has changed something, or a change waits for a Yes or an approval, it can't hand over. It finishes the job itself.
 - FAITH's log line `turn timing` has `handed_over` with the small model's reason.
@@ -64,6 +67,7 @@ Run it in Argos like any other model, then name it in `lean.model`.
 ## What goes wrong
 
 - **The answer uses the wrong tool or none.** Raise `max_tools` a little (10-12), or put the tool in `lean.always`. With `model.embed_model` set, the shortlist is picked by meaning, which helps a lot more than adding tools.
+- **It says it has no weather.** Set `board.weather_entity` (like `weather.home`): that gives FAITH a small `board_weather` tool. Without it the small model has to read Home Assistant's whole list of devices.
 - **It forgets what was said three questions ago.** That's `history_messages`. Each message costs the small model reading time; 6 is a trade.
 - **The answer is slow anyway.** Check that `lean.model` names a model Argos really serves, and that it isn't swapping models for every request (`parallel`, Argos's groups).
 - **A big job on a small model.** Lean mode doesn't make a small model good at long jobs (a week's meal plan, a receipt with 40 lines). Keep those channels on the big model.

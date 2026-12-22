@@ -98,7 +98,7 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
         teach: { face: faces.enabled() && cfg().hub.devices.find((d) => d.id === w.screen)?.face_camera === "card", voice: voices.enabled() } } : null,
       can_sign_in: !!w.screen && w.shared && !w.hub && allowedOn(w.screen).length > 0,
       pair_needed: !!w.asked && !w.screen && w.shared,
-      can_approve: approvals.canApprove(c), pending_approvals: approvals.pendingCount(),
+      can_approve: approvals.canApprove(c), pending_approvals: approvals.pendingCount(c),
       cards, apps, home: presence.whoIsHome().home.map(pub),
       layout: { can_arrange: !!p && !fixed, available, order: cards.map((k) => k.id), hidden: mine?.hidden ?? [], saved: !!mine },
     };
@@ -269,7 +269,7 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
   });
 
   // ---- approvals (cards, and the Approve / Deny buttons on a phone notification) ----
-  app.post("/api/ha/approvals", async (req) => { const c = who(req).caller; return { can_approve: approvals.canApprove(c), requests: approvals.list() }; });
+  app.post("/api/ha/approvals", async (req) => { const c = who(req).caller; return { can_approve: approvals.canApprove(c), requests: approvals.list(c) }; });
   app.post("/api/ha/approvals/:id", async (req) => {
     const c = who(req).caller;
     if (c.scope.kind !== "person") throw new AuthError(403, "Only a family member can approve: sign in on this screen, or use your own HA account.");

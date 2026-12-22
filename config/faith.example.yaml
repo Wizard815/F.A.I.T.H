@@ -62,6 +62,9 @@ people:
 #   - id: household
 #     name: Household
 #     members: [wizard, partner]
+#     shopping_list: todo.household_groceries                    # "the grocery list" on this group's screens
+#     calendars: [calendar.household]                            # the only calendars its screens show (default: all that aren't private)
+#     chore_lists: [todo.household_chores, todo.family_chores]   # its screens' chores, instead of ALLGlance's
 
 # What each role may do (the table: docs/setup.md, "Who can do what"). admin and parent allow
 # everything their tokens can reach. Each field you set replaces that role's default.

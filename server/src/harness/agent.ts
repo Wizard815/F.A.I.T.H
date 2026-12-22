@@ -8,7 +8,7 @@ import { newId } from "../secrets.js";
 import { scopeKey, speakerLabel, who, type Caller } from "../scope.js";
 import { ModelError, runLoop, type LoopEvent, type Msg, type Timing } from "./llm.js";
 import { clockLine, systemPrompt } from "./prompt.js";
-import { leanOn, leanPrompt, slim } from "./lean.js";
+import { biggerJob, FirstSentence, gaveUp, leanOn, leanPrompt, slim } from "./lean.js";
 import { ToolRouter } from "./router.js";
 import { ModelGate } from "./gate.js";
 import { check, checked } from "./checker.js";
@@ -278,6 +278,11 @@ export class Agent {
   private async turnIn(o: TurnOpts, conv: { id: string; fresh: boolean }, text: string, emit: (e: AgentEvent) => void, full = false): Promise<TurnResult> {
     const cfg = this.cfg(), c = o.caller, began = Date.now();
     if (!full && !o.images?.length && !o.history && !o.heard && !o.readOnly) { const q = await this.quick(c, text, conv, emit); if (q) return q; }
+    // Planning, choosing and writing go straight to the big model (biggerJob): a small one tends to answer them badly.
+    if (!full && leanOn(cfg, c, !!o.images?.length) && cfg.lean.model && cfg.lean.model !== cfg.model.model && cfg.lean.escalate && biggerJob(text) && !wantsRemembering(text, cfg.name)) {
+      this.timed?.({ caller: c.label, channel: c.channel, lean: true, tools: 0, prompt_chars: 0, setup_ms: Date.now() - began, total_ms: Date.now() - began, rounds: [], handed_over: "a bigger job by its words" });
+      return this.turnIn(o, conv, text, emit, true);
+    }
     const set = await this.registry.toolsFor(c);
     if (o.readOnly) set.tools = set.tools.filter((t) => !t.write);
     // A small model (docs/lean.md): short prompt, few tools, short memory. Photos keep the full turn.
@@ -296,7 +301,7 @@ export class Agent {
     // House tags ([plex], #kitchen, {6:30pm}, "dinner"): named for the model, times worked out (docs/tags.md).
     const tagged = await this.tagLine(c, text);
     const extra = [o.extraSystem, tagged, memory && rememberLine(memory.name), goals && `What ${c.scope.kind === "person" ? c.scope.person.name : "they"} is working toward (their own goals file; keep it in mind, don't recite it):\n${goals}`, house && `How the house is set up (from Home Assistant):\n${house}`].filter(Boolean).join("\n\n") || undefined;
-    const promptOpts = { context: context?.text, contextAbout: context?.about, extra, home: this.homeLine?.() };
+    const promptOpts = { context: context?.text, contextAbout: context?.about, extra, home: this.homeLine?.(), bigger: small ? BIGGER : undefined };
     const system = lean ? leanPrompt(cfg, c, promptOpts) : systemPrompt(cfg, c, sources, promptOpts);
     const keepPast = cfg.lean.history_messages;
     const past = o.history ? (lean ? (keepPast ? o.history.slice(-keepPast) : []) : o.history) : this.history(conv.id, lean ? keepPast : undefined);
@@ -316,7 +321,7 @@ export class Agent {
     const handOver = new AbortController();
     const handed = { why: "" };
     const bigger: Tool = { name: BIGGER, connector: "faith", write: false, parameters: { type: "object", properties: { why: { type: "string", description: "A few words: what makes it a bigger job." } } },
-      description: "Hand this question to FAITH's bigger model. Use it for anything more than a quick look-up or a simple change: planning, several steps, writing something long, or when you're not sure. Call it before you change anything.",
+      description: "Hand this question to FAITH's bigger model. Use it for anything more than a quick look-up or a simple change: planning, choosing the best option, several steps, writing something long, when no other tool fits, or when you're not sure. Call it before you change anything.",
       run: async (a: any) => {
         if (seen.acted || pending.length || requests.length) return { error: "You've already started on it here. Finish it yourself." };
         handed.why = String(a?.why || "").slice(0, 200); handOver.abort();
@@ -328,23 +333,32 @@ export class Agent {
     const userMsg: Msg = images.length ? { role: "user", content: [{ type: "text", text: timed }, ...images.map((url) => ({ type: "image_url", image_url: { url } }))] } : { role: "user", content: timed };
     let photos: PhotoRef[] | undefined;
     const shows = (e: AgentEvent) => { if (e.type === "photos") photos = e.items; emit(e); };
+    // The small model's first sentence is held back, so "I don't have that" can still go to the big model.
+    const untouched = () => !(seen.acted || pending.length || requests.length);
+    const held = small ? new FirstSentence((delta) => emit({ type: "text", delta })) : undefined;
+    const giveUp = () => { if (untouched()) { handed.why = "the small model had no answer"; handOver.abort(); } else held?.release(); };
+    const heard = held ? (e: AgentEvent) => { if (e.type !== "text") emit(e); else if (held.add(e.delta)) giveUp(); } : emit;
     const ready = Date.now();
     const run = () => runLoop({
       thinking: cfg.model.thinking,
       baseUrl: cfg.model.base_url, model: images.length && cfg.model.vision_model ? cfg.model.vision_model : lean && cfg.lean.model ? cfg.lean.model : cfg.model.model, key: envValue(cfg.model.api_key_env, this.env), temperature: cfg.model.temperature, timeoutMs: cfg.model.timeout_s * 1000,
       messages: [{ role: "system", content: system }, ...past, userMsg],
       tools: this.wrap(c, fit(small ? [...offered, bigger] : offered), conv.id, pending, requests, shows, seen),
-      callable: offered.length < set.tools.length ? this.wrap(c, fit(set.tools.filter((t) => !offered.includes(t))), conv.id, pending, requests, shows, seen) : undefined, maxRounds: lean ? cfg.lean.max_rounds : cfg.model.max_rounds, onEvent: emit,
+      callable: offered.length < set.tools.length ? this.wrap(c, fit(set.tools.filter((t) => !offered.includes(t))), conv.id, pending, requests, shows, seen) : undefined, maxRounds: lean ? cfg.lean.max_rounds : cfg.model.max_rounds, onEvent: heard,
       signal: small ? (o.signal ? AbortSignal.any([o.signal, handOver.signal]) : handOver.signal) : o.signal,
       gate: this.gate, background: () => !!o.job?.background,
       mustUse: memory ? { tools: [memory.name], nudge: rememberNudge(memory.name) } : undefined,
     });
     let result: Awaited<ReturnType<typeof run>>;
-    try { result = await run(); } catch (e) {
+    try {
+      result = await run();
+      if (held && !held.released && (!result.text || gaveUp(result.text))) giveUp();
+      if (handOver.signal.aborted) throw new ModelError(499, "Handed over.");
+      held?.release();
+    } catch (e) {
       // The small model handed it over, or failed (not loaded, an error) before changing anything: the big model answers.
       const over = handOver.signal.aborted && !o.signal?.aborted;
-      const untouched = !(seen.acted || pending.length || requests.length);
-      if (small && !o.signal?.aborted && untouched) {
+      if (small && !o.signal?.aborted && untouched()) {
         this.timed?.({ caller: c.label, channel: c.channel, lean, tools: offered.length, prompt_chars: system.length, setup_ms: ready - began, total_ms: Date.now() - began, rounds: [],
           handed_over: over ? handed.why || "asked for the bigger model" : `the small model failed: ${(e as Error)?.message || e}` });
         return this.turnIn(o, conv, text, emit, true);

@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { parseConfig, type Config } from "../src/config.js";
 import { buildApp, type App } from "../src/app.js";
 import { BIGGER } from "../src/harness/agent.js";
+import { biggerJob, gaveUp, weekLine } from "../src/harness/lean.js";
+import { words } from "../src/harness/router.js";
 import { fakeMcp, fakeModel } from "./fakes.js";
 
 // A small model first, the big one when it's needed (lean.escalate): the tablets' quick questions
@@ -48,14 +50,14 @@ test("a bigger job: the small model hands it over and the big model answers with
     ? { tool_calls: [{ name: BIGGER, args: { why: "planning a week" } }] }
     : { content: "Here's the week: tacos, soup, pasta." };
   const n = model.calls.length;
-  const r = await A.agent.turn({ ...ha(), text: "plan the week's dinners around what's in the freezer" });
+  const r = await A.agent.turn({ ...ha(), text: "sort out the week's dinners from what's in the freezer" });
   const calls = model.calls.slice(n);
   assert.deepEqual(calls.map((c) => c.model), ["faith-small", "faith-big"]);
   assert.ok(!names(calls[1]).includes(BIGGER), "the big model doesn't hand it back");
   assert.ok(String(calls[1].messages[0].content).length > String(calls[0].messages[0].content).length, "the big model gets the full prompt");
   assert.equal(r.text, "Here's the week: tacos, soup, pasta.");
   const saved = (await A.agent.history(r.conversationId)).map((m) => m.content);
-  assert.deepEqual(saved, ["plan the week's dinners around what's in the freezer", "Here's the week: tacos, soup, pasta."], "the question is kept once");
+  assert.deepEqual(saved, ["sort out the week's dinners from what's in the freezer", "Here's the week: tacos, soup, pasta."], "the question is kept once");
   assert.equal(timed.at(-2).handed_over, "planning a week", "the log says why");
 });
 
@@ -93,4 +95,44 @@ test("other channels, escalate off, or no small model: no hand-over tool", async
     assert.equal(model.calls.at(-1).model, "faith-big");
     assert.ok(!names(model.calls.at(-1)).includes(BIGGER), "lean rules on the big model: nothing to hand over to");
   } finally { cfg = was; }
+});
+
+test("a bigger job by its words goes straight to the big model; a change never does", async () => {
+  script = () => ({ content: "Friday looks good." });
+  const n = model.calls.length;
+  const r = await A.agent.turn({ ...ha(), text: "what's the best evening this week for a movie night?" });
+  assert.deepEqual(model.calls.slice(n).map((c) => c.model), ["faith-big"]);
+  assert.equal(r.text, "Friday looks good.");
+  assert.equal(timed.at(-2).handed_over, "a bigger job by its words");
+  for (const t of ["help me plan a birthday party", "Plan a trip to the lake", "suggest something for dinner", "write a poem for grandma"]) assert.ok(biggerJob(t), t);
+  for (const t of ["add plan a party to my tasks", "what's on the meal plan tonight", "what's the plan today", "turn on the best lamp", "what's on the grocery list", "remind me to write a letter", "what temp is it outside"]) assert.ok(!biggerJob(t), t);
+});
+
+test("the small model gives up: the person sees only the big model's answer", async () => {
+  script = (req) => (req.model === "faith-small" ? { content: "I'm sorry, I don't have any information about that. Anything else?" } : { content: "It's 31 degrees." });
+  const n = model.calls.length, seen: string[] = [];
+  const r = await A.agent.turn({ ...ha(), text: "how chilly is it", onEvent: (e) => { if (e.type === "text") seen.push(e.delta); } });
+  assert.deepEqual(model.calls.slice(n).map((c) => c.model), ["faith-small", "faith-big"]);
+  assert.equal(r.text, "It's 31 degrees.");
+  assert.equal(seen.join(""), "It's 31 degrees.", "the first answer was never shown");
+  assert.equal(timed.at(-2).handed_over, "the small model had no answer");
+  for (const t of ["You don't have anything on the calendar today.", "Milk and trash bags.", "I didn't find any events, so you're free."]) assert.ok(!gaveUp(t), t);
+});
+
+test("giving up after a change stays with the small model: nothing is done twice", async () => {
+  script = (req) => (req.model !== "faith-small" ? { content: "big model" } : lastTool(req) ? { content: "I can't find a note called that. It's added anyway." } : { tool_calls: [{ name: "note_add", args: { text: "eggs" } }] });
+  const n = model.calls.length, seen: string[] = [];
+  const r = await A.agent.turn({ ...ha(), text: "add eggs to the fridge note", onEvent: (e) => { if (e.type === "text") seen.push(e.delta); } });
+  assert.ok(model.calls.slice(n).every((c) => c.model === "faith-small"));
+  assert.match(r.text, /added anyway/);
+  assert.match(seen.join(""), /added anyway/, "and its words still reach the screen");
+});
+
+test("the small model gets the week's dates, and the weather tool for an outside question", () => {
+  const week = weekLine(new Date("2026-12-22T03:00:00Z"), "America/Detroit");
+  assert.match(week, /^today Monday 2026-12-21, tomorrow Tuesday 2026-12-22, Wednesday 2026-12-23,/);
+  assert.match(week, /Monday 2026-12-28$/);
+  const t = (name: string, description: string) => ({ name, description, connector: "x", write: false, parameters: {}, run: async () => ({}) });
+  const q = "what's the temperature outside";
+  assert.ok(words(q, t("board_weather", "The weather outside now and the next days.")) > words(q, t("HassClimateGetTemperature", "Gets the temperature of a thermostat.")));
 });
