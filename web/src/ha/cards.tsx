@@ -475,7 +475,7 @@ export function useChat(api: Api, speak: boolean, lead = "") {
   const state: EmblemState = rec ? "listening" : busy || doing.busy ? "thinking" : talking || (!speak && Date.now() - said < 3000) ? "speaking" : "idle";
   const thinking = `Thinking…${state === "thinking" && doing.busy ? WORKING[doing.rings].replace(", ", " ") : ""}`;
   const fresh = () => { conv.current = null; setLines([]); };
-  return { lines, busy, rec, state, rings: doing.rings, jobs: doing.jobs, thinking, level, send, mic, answer, fresh };
+  return { lines, busy, rec, state, rings: doing.rings, jobs: doing.jobs, out: doing.busy, thinking, level, send, mic, answer, fresh };
 }
 
 /** Photos an answer showed (Immich), fetched through FAITH with the asker's own key.
@@ -563,7 +563,7 @@ function ChatCard({ api, config }: { api: Api; config: CardConfig }) {
   useEffect(() => { end.current?.scrollIntoView({ block: "nearest" }); }, [c.lines]);
   return (
     <ha-card>
-      <div className="head"><Emblem className="emblem" size={56} tone={api.dark ? "dark" : "light"} state={c.state} rings={c.rings} jobs={c.jobs} level={c.level} /><h2>{config.title ?? "Ask FAITH"}</h2>{c.lines.length > 0 && <div className="right"><button className="ghost" onClick={c.fresh}>New</button></div>}</div>
+      <div className="head"><Emblem className="emblem" size={56} tone={api.dark ? "dark" : "light"} state={c.state} rings={c.rings} jobs={c.jobs} busy={c.out} level={c.level} /><h2>{config.title ?? "Ask FAITH"}</h2>{c.lines.length > 0 && <div className="right"><button className="ghost" onClick={c.fresh}>New</button></div>}</div>
       <div className="chat" role="log" aria-live="polite" aria-label="Conversation with FAITH">
         {!c.lines.length && <div className="empty">What's on today? What's for dinner? Add milk to the list. Turn off the lights.</div>}
         {c.lines.map((l, i) => l.confirm || l.waiting ? <Held key={i} l={l} answer={c.answer} /> : (
@@ -628,7 +628,7 @@ export function HubCard({ api, config }: { api: Api; config: CardConfig }) {
         <div className="hello">{greeting(now)}, <em>{me ? me.name : "Everyone"}</em>.</div>
         {(next || !!data?.home?.length) && <div className="meta">{[next ? `Next: ${niceTime(next.time)} ${next.title}` : "", data?.home?.length ? `Home now: ${data.home.map((p) => p.name).join(", ")}` : ""].filter(Boolean).join(" · ")}</div>}
         <button className="orb" onClick={c.mic} disabled={c.busy} aria-label={c.rec ? "Stop and send" : "Talk to FAITH"}>
-          <Emblem size={size} tone={api.dark ? "dark" : "light"} state={c.state} rings={c.rings} jobs={c.jobs} level={c.level} />
+          <Emblem size={size} tone={api.dark ? "dark" : "light"} state={c.state} rings={c.rings} jobs={c.jobs} busy={c.out} level={c.level} />
         </button>
         {hint && <div className="hint">{hint}</div>}
         {heard && !c.rec && <div className="heard">“{heard.text}”</div>}
@@ -696,7 +696,7 @@ function TalkCard({ api, config }: { api: Api; config: CardConfig }) {
   return (
     <ha-card>
       <div ref={ref} className="talk" role="button" tabIndex={0} aria-label="Talk to the house" onClick={tap} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") tap(); }}>
-        <Emblem size={(config as any).size ?? 96} tone={api.dark ? "dark" : "light"} state={doing.busy ? "thinking" : "idle"} rings={doing.rings} jobs={doing.jobs} />
+        <Emblem size={(config as any).size ?? 96} tone={api.dark ? "dark" : "light"} state={doing.busy ? "thinking" : "idle"} rings={doing.rings} jobs={doing.jobs} busy={doing.busy} />
         <div className="talk-quote">{quote}</div>
       </div>
     </ha-card>

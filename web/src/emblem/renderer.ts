@@ -10,7 +10,11 @@
  *    speaking   the core pulses with the voice
  *  The rings say what is doing the work: one is always there (nothing, or an answer
  *  that needed no model), two is the small model, three is the big one. Each task
- *  FAITH sends off lets a bee out: it flies past the rings and comes back. */
+ *  FAITH sends off sends a bee out of the hive and off the screen; they come home with
+ *  the answer (flight.ts). */
+
+import { type Pal, PALETTE, drawBee, rgba } from "./bee";
+import { type Nest, callHome, forget, sendBee } from "./flight";
 
 export type EmblemState = "idle" | "listening" | "thinking" | "speaking";
 export type EmblemTone = "dark" | "light";
@@ -23,8 +27,10 @@ export type EmblemOptions = {
   tone?: EmblemTone;
   /** How many rings: 1, 2 (the small model) or 3 (the big one). */
   rings?: 1 | 2 | 3;
-  /** Tasks sent off so far. Each step up lets a bee out. */
+  /** Tasks sent off so far. Each step up sends a bee off the screen. */
   jobs?: number;
+  /** Still working on the answer: bees stay out until this turns false. */
+  busy?: boolean;
   /** Draw one frame and don't animate (reduced motion, thumbnails). */
   still?: boolean;
 };
@@ -77,24 +83,6 @@ const rotX = ([x, y, z]: V, a: number): V => { const c = Math.cos(a), s = Math.s
 const rotY = ([x, y, z]: V, a: number): V => { const c = Math.cos(a), s = Math.sin(a); return [x * c + z * s, y, -x * s + z * c]; };
 const rotZ = ([x, y, z]: V, a: number): V => { const c = Math.cos(a), s = Math.sin(a); return [x * c - y * s, x * s + y * c, z]; };
 
-const PALETTE = {
-  dark: {
-    edge: [244, 214, 140], edgeBack: [176, 132, 62], face: [226, 178, 88], thread: [238, 206, 140], spark: [255, 236, 180],
-    ringHi: [246, 216, 132], ringLo: [128, 92, 38], glow: [232, 166, 58],
-    bee: [[232, 184, 82], [246, 212, 128], [196, 146, 58]], stripe: [46, 30, 18], head: [52, 34, 20], wing: [255, 242, 214], core: [255, 222, 140],
-  },
-  light: {
-    edge: [112, 74, 20], edgeBack: [168, 130, 76], face: [176, 128, 44], thread: [104, 70, 36], spark: [204, 136, 26],
-    ringHi: [176, 122, 30], ringLo: [138, 104, 60], glow: [222, 170, 80],
-    bee: [[214, 160, 60], [236, 192, 102], [176, 124, 40]], stripe: [52, 34, 20], head: [58, 38, 22], wing: [255, 248, 230], core: [214, 156, 50],
-  },
-} as const;
-type Pal = (typeof PALETTE)["dark"];
-const rgba = (c: readonly number[], a: number) => `rgba(${c[0]},${c[1]},${c[2]},${Math.max(0, Math.min(1, a))})`;
-
-/** A bee's trip out and back, in seconds, and how many may be out at once. */
-const TRIP = 2.6, OUT_AT_ONCE = 4;
-
 const TARGETS: Record<EmblemState, { spin: number; bees: number; rings: number; sparks: number; glow: number; gather: number }> = {
   idle: { spin: 0.16, bees: 1, rings: 1, sparks: 0.3, glow: 0.45, gather: 0 },
   listening: { spin: 0.1, bees: 0.7, rings: 0.6, sparks: 0.2, glow: 0.6, gather: 0.3 },
@@ -102,7 +90,11 @@ const TARGETS: Record<EmblemState, { spin: number; bees: number; rings: number; 
   speaking: { spin: 0.22, bees: 1.2, rings: 1.4, sparks: 0.55, glow: 0.55, gather: 0 },
 };
 
-export class EmblemRenderer {
+const defined = (o: EmblemOptions) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as EmblemOptions;
+/** Emblems on this page that follow the tasks. The biggest one in sight sends the bees, so two cards don't send two. */
+const following = new Set<EmblemRenderer>();
+
+export class EmblemRenderer implements Nest {
   private ctx: CanvasRenderingContext2D;
   private opts: Required<Omit<EmblemOptions, "level">> & Pick<EmblemOptions, "level">;
   private raf = 0;
@@ -112,14 +104,17 @@ export class EmblemRenderer {
   private cur = { ...TARGETS.idle };
   private ro?: ResizeObserver;
   private shown = [1, 0, 0];   // how far in each ring is, 0..1
-  private out: { t: number; ang: number; turn: number }[] = [];
-  private sent = 0;
+  private follows = false;
+  private inside = new Array(BEES).fill(1);                      // how much of each hive bee is home, 0..1
+  private away = new Set<number>();                              // the ones out on a task
+  private at: { x: number; y: number; k: number }[] = [];        // where each hive bee is on the canvas
   private heading: number[] = new Array(BEES).fill(0);
   private w = 0; private h = 0; private dpr = 1;
 
   constructor(private canvas: HTMLCanvasElement, opts: EmblemOptions = {}) {
     this.ctx = canvas.getContext("2d")!;
-    this.opts = { state: "idle", tone: "dark", still: false, rings: 1, jobs: 0, ...opts };
+    this.opts = { state: "idle", tone: "dark", still: false, rings: 1, jobs: 0, busy: false, ...defined(opts) };
+    this.follows = opts.jobs !== undefined;
     this.shown = RINGS.map((_, i) => (i < this.opts.rings ? 1 : 0));
     this.cur = { ...TARGETS[this.opts.state] };
     this.resize();
@@ -128,18 +123,41 @@ export class EmblemRenderer {
   }
 
   set(o: EmblemOptions) {
-    const was = this.opts.still, before = this.opts.jobs;
-    this.opts = { ...this.opts, ...o };
-    for (let i = before; i < this.opts.jobs && this.out.length < OUT_AT_ONCE && !this.opts.still; i++) {
-      // One after another, each its own way (the golden angle keeps them apart).
-      const n = this.sent++;
-      this.out.push({ t: -0.25 * (i - before), ang: -0.9 + n * 2.4, turn: n % 2 ? -1 : 1 });
-    }
-    if (this.opts.still) { cancelAnimationFrame(this.raf); this.raf = 0; this.cur = { ...TARGETS[this.opts.state] }; this.out = []; this.shown = RINGS.map((_, i) => (i < this.opts.rings ? 1 : 0)); this.frame(0); }
+    const was = this.opts.still, before = this.opts.jobs, working = this.opts.busy;
+    this.opts = { ...this.opts, ...defined(o) };
+    if (o.jobs !== undefined) this.follows = true;
+    this.follows && !this.opts.still ? following.add(this) : following.delete(this);
+    if (this.opts.jobs > before && this.sends()) for (let i = before; i < this.opts.jobs; i++) sendBee(this, (i - before) * 0.25);
+    if (!this.opts.busy && (working || this.opts.jobs > before)) callHome(this);
+    if (this.opts.still) { cancelAnimationFrame(this.raf); this.raf = 0; this.cur = { ...TARGETS[this.opts.state] }; forget(this); this.away.clear(); this.inside.fill(1); this.shown = RINGS.map((_, i) => (i < this.opts.rings ? 1 : 0)); this.frame(0); }
     else if (was || !this.raf) this.loop();
   }
 
-  destroy() { cancelAnimationFrame(this.raf); this.raf = 0; this.ro?.disconnect(); }
+  destroy() { cancelAnimationFrame(this.raf); this.raf = 0; this.ro?.disconnect(); following.delete(this); forget(this); }
+
+  // ---- the nest: what the flight needs to know (flight.ts) ----
+  private box() {
+    const r = this.canvas.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    return r.width > 0 && x > 0 && y > 0 && x < innerWidth && y < innerHeight ? r : undefined;
+  }
+  private sends() {
+    const size = (e: EmblemRenderer) => e.box()?.width ?? 0;
+    return size(this) > 0 && ![...following].some((e) => e !== this && size(e) > size(this));
+  }
+  get tone() { return this.opts.tone; }
+  /** A bee from the hive for the next task, or undefined when enough are out. */
+  leave() {
+    const n = this.away.size < BEES - 2 ? BEE.findIndex((_, i) => !this.away.has(i)) : -1;
+    if (n < 0) return undefined;
+    this.away.add(n);
+    return n;
+  }
+  back(n: number) { this.away.delete(n); }
+  /** Where that bee's place is on the screen now, and how big it is there. */
+  place(n: number) {
+    const r = this.box(), p = this.at[n];
+    return r && p ? { x: r.left + (p.x / this.w) * r.width, y: r.top + (p.y / this.h) * r.height, k: (p.k / this.w) * r.width } : undefined;
+  }
 
   private resize() {
     this.dpr = Math.min(2, (typeof devicePixelRatio === "number" && devicePixelRatio) || 1);
@@ -166,8 +184,7 @@ export class EmblemRenderer {
     for (const key of Object.keys(tg) as (keyof typeof tg)[]) this.cur[key] += (tg[key] - this.cur[key]) * k;
     this.t += dt;
     this.shown = this.shown.map((v, i) => { const to = i < this.opts.rings ? 1 : 0; return Math.abs(to - v) < 0.01 ? to : v + (to - v) * Math.min(1, dt * 5); });
-    for (const b of this.out) b.t += dt;
-    this.out = this.out.filter((b) => b.t < TRIP);
+    this.inside = this.inside.map((v, i) => { const to = this.away.has(i) ? 0 : 1; return Math.abs(to - v) < 0.02 ? to : v + (to - v) * Math.min(1, dt * 12); });
     this.acc.spin += this.cur.spin * dt;
     this.acc.bees += this.cur.bees * dt;
     this.acc.rings += this.cur.rings * dt;
@@ -285,21 +302,23 @@ export class EmblemRenderer {
     });
     const core = proj([0, 0, 0]);
     const nodeAt = (n: number, kind: Link["kind"], end: "a" | "b") => (end === "a" && n === CORE ? core : kind === "shell" && end === "b" ? VP[n] : bees[n].p);
-    const threads = LINKS.map((l) => ({ l, A: nodeAt(l.a, l.kind, "a"), B: nodeAt(l.b, l.kind, "b") }));
+    const home = (l: Link) => (l.a === CORE ? 1 : this.inside[l.a]) * (l.kind === "shell" ? 1 : this.inside[l.b]);
+    const threads = LINKS.map((l) => ({ l, on: home(l), A: nodeAt(l.a, l.kind, "a"), B: nodeAt(l.b, l.kind, "b") }));
     const curve = (A: P, B: P) => {
       const len = Math.hypot(B.x - A.x, B.y - A.y);
       return { mx: (A.x + B.x) / 2, my: (A.y + B.y) / 2 + len * 0.12 };
     };
     ctx.lineCap = "round";
-    for (const { l, A, B } of threads) {
+    for (const { l, on, A, B } of threads) {
+      if (!on) continue;
       const { mx, my } = curve(A, B), z = (A.z + B.z) / 2;
-      ctx.strokeStyle = rgba(pal.thread, (l.kind === "core" ? 0.6 : l.kind === "shell" ? 0.35 : 0.5) * (0.5 + 0.5 * depth(z)));
+      ctx.strokeStyle = rgba(pal.thread, (l.kind === "core" ? 0.6 : l.kind === "shell" ? 0.35 : 0.5) * (0.5 + 0.5 * depth(z)) * on);
       ctx.lineWidth = Math.max(this.dpr * 0.6, R * (l.kind === "core" ? 0.009 : 0.0065));
       ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.quadraticCurveTo(mx, my, B.x, B.y); ctx.stroke();
     }
     // sparks travelling along the threads
-    for (const { l, A, B } of threads) {
-      if (l.kind === "shell") continue;
+    for (const { l, on: tied, A, B } of threads) {
+      if (l.kind === "shell" || tied < 1) continue;
       const on = this.cur.sparks;
       if (l.seed > on + 0.15) continue;
       const u = (this.acc.sparks * (0.6 + l.seed) + l.seed * 7) % 1;
@@ -326,7 +345,8 @@ export class EmblemRenderer {
       dh = ((dh + Math.PI) % TAU + TAU) % TAU - Math.PI;
       this.heading[i] += this.opts.still ? dh : dh * 0.15;
       const flap = 0.35 + 0.65 * Math.abs(Math.sin(this.t * 26 + BEE[i].flap));
-      this.bee(b.p.x, b.p.y, R * 0.15 * b.p.s, this.heading[i], flap, 0.55 + 0.45 * depth(b.v[2]), pal);
+      this.at[i] = { x: b.p.x, y: b.p.y, k: R * 0.15 * b.p.s };
+      if (this.inside[i]) drawBee(ctx, b.p.x, b.p.y, R * 0.15 * b.p.s, this.heading[i], flap, (0.55 + 0.45 * depth(b.v[2])) * this.inside[i], pal);
     }
 
     // glassy front faces, then the front edges and corners
@@ -347,23 +367,6 @@ export class EmblemRenderer {
     }
 
     drawRings(true);
-
-    // bees out on a task: from the core, past the rings, round and home again, on a dotted thread
-    for (const o of this.out) {
-      if (o.t < 0) continue;
-      const at = (u: number) => {
-        const r = R * 1.54 * Math.sin(Math.PI * Math.min(1, Math.max(0, u))) ** 0.8, a = o.ang + o.turn * 1.9 * u;
-        return [core.x + r * Math.cos(a), core.y + r * Math.sin(a) * 0.92];
-      };
-      const u = o.t / TRIP, [x, y] = at(u), [nx, ny] = at(u + 0.01), near = Math.sin(Math.PI * u);
-      for (let i = 1; i <= 9; i++) {
-        const v = u - i * 0.022; if (v <= 0) break;
-        const [tx, ty] = at(v);
-        ctx.fillStyle = rgba(pal.spark, 0.75 * (1 - i / 10) * near);
-        ctx.beginPath(); ctx.arc(tx, ty, Math.max(this.dpr, R * 0.02 * (1 - i / 14)), 0, TAU); ctx.fill();
-      }
-      this.bee(x, y, R * (0.13 + 0.09 * near), Math.atan2(ny - y, nx - x), 0.35 + 0.65 * Math.abs(Math.sin(this.t * 30)), Math.min(1, near * 4), pal);
-    }
   }
 
   private hex(x: number, y: number, r: number, rot: number, pal: Pal) {
@@ -375,39 +378,5 @@ export class EmblemRenderer {
     }
     ctx.strokeStyle = rgba(pal.spark, 0.9); ctx.lineWidth = r * 0.12;
     ctx.beginPath(); pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py))); ctx.closePath(); ctx.stroke();
-  }
-
-  /** One low-poly bee seen from above, facing +x in its own space. */
-  private bee(x: number, y: number, k: number, ang: number, flap: number, alpha: number, pal: Pal) {
-    const { ctx } = this;
-    ctx.save();
-    ctx.translate(x, y); ctx.rotate(ang); ctx.scale(k, k);
-    ctx.globalAlpha = alpha;
-    const poly = (pts: number[][]) => { ctx.beginPath(); pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py))); ctx.closePath(); };
-    // stinger
-    ctx.fillStyle = rgba(pal.head, 1); poly([[-1.02, -0.08], [-1.28, 0], [-1.02, 0.08]]); ctx.fill();
-    // abdomen and thorax as facets
-    const body = [[-1.05, 0], [-0.78, -0.4], [-0.2, -0.5], [0.28, -0.36], [0.46, 0], [0.28, 0.36], [-0.2, 0.5], [-0.78, 0.4]];
-    const c = [-0.3, 0];
-    for (let i = 0; i < body.length; i++) { ctx.fillStyle = rgba(pal.bee[i % 3], 1); poly([c, body[i], body[(i + 1) % body.length]]); ctx.fill(); }
-    ctx.save(); poly(body); ctx.clip();
-    ctx.fillStyle = rgba(pal.stripe, 0.92);
-    poly([[-0.26, -0.6], [-0.44, -0.6], [-0.5, 0.6], [-0.32, 0.6]]); ctx.fill();
-    poly([[-0.64, -0.6], [-0.8, -0.6], [-0.86, 0.6], [-0.7, 0.6]]); ctx.fill();
-    ctx.restore();
-    // head, eyes, feelers
-    ctx.fillStyle = rgba(pal.head, 1); poly([[0.42, 0], [0.58, -0.27], [0.86, -0.2], [0.95, 0], [0.86, 0.2], [0.58, 0.27]]); ctx.fill();
-    ctx.fillStyle = rgba(pal.bee[1], 0.9); poly([[0.7, -0.2], [0.84, -0.14], [0.74, -0.08]]); ctx.fill(); poly([[0.7, 0.2], [0.84, 0.14], [0.74, 0.08]]); ctx.fill();
-    ctx.strokeStyle = rgba(pal.head, 1); ctx.lineWidth = 0.06; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(0.9, -0.1); ctx.lineTo(1.08, -0.2); ctx.lineTo(1.2, -0.4); ctx.moveTo(0.9, 0.1); ctx.lineTo(1.08, 0.2); ctx.lineTo(1.2, 0.4); ctx.stroke();
-    // wings (the span beats)
-    for (const side of [-1, 1]) {
-      const f = side * flap;
-      const wing = [[0.22, 0.16 * side], [0.05, 1.08 * f], [-0.5, 0.92 * f], [-0.22, 0.24 * side]];
-      ctx.fillStyle = rgba(pal.wing, 0.38); poly(wing); ctx.fill();
-      ctx.strokeStyle = rgba(pal.bee[1], 0.85); ctx.lineWidth = 0.04; ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(0.05, 0.2 * side); ctx.lineTo(-0.22, 0.95 * f); ctx.stroke();
-    }
-    ctx.restore();
   }
 }

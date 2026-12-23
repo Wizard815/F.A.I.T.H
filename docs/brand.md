@@ -19,7 +19,13 @@ Open [`brand/emblem.html`](brand/emblem.html) in a browser to see it move. Rebui
 
 **The rings show what is doing the work.** One ring is always there: FAITH is ready, or answered from the data without a model. Two rings mean the small model is working, three the big one. They stay about 4 seconds after the answer.
 
-**A bee flies out for each task FAITH sends off** (looking something up, adding to a list, handing over to the big model), and comes home.
+**A bee leaves the hive and flies off the screen for each task FAITH sends off** (looking something up, adding to a list, handing over to the big model). It comes back in when the answer is ready.
+
+- Each bee flies its own way, at one speed that suits the screen, so a far edge takes longer than a near one.
+- Out of sight it keeps circling the screen. After a quick answer it comes back in near where it left; after a slow one, further round.
+- When more are out, the nearest wait for the furthest, so they land one right after the other.
+- With two emblems on a page, only the bigger one sends bees.
+- The sums are in `web/src/emblem/flight-math.ts` (tested in `server/test/flight.test.ts`); `flight.ts` draws them on a see-through layer that never takes a touch and is gone when no bee is in sight.
 
 - Every FAITH emblem in Home Assistant follows its own screen, also for a question asked with the wake word. FAITH tells the card only the numbers (`POST /api/ha/activity`), never what was asked.
 - The rings and the bee need FAITH and its Home Assistant integration 0.6.1 together. With an older one there's one ring and no bee.

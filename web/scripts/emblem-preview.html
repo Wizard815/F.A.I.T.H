@@ -44,7 +44,7 @@
     <div>
       <div class="eyebrow">Family Agent for Intelligent Tasks &amp; Help</div>
       <h1>FAITH keeps <em>the hive</em>.</h1>
-      <p class="lede">A d20 holds a small hive of low-poly bees, each tied to the others and to a glowing core by thread. Two gold rings turn around it. The bees are the family and the apps FAITH connects; the threads are how they reach each other; the rings keep watch.</p>
+      <p class="lede">A d20 holds a small hive of low-poly bees, each tied to the others and to a glowing core by thread. One to three gold rings turn around it. The bees are the family and the apps FAITH connects; the threads are how they reach each other; the rings keep watch.</p>
       <div class="states" id="states"></div>
     </div>
   </section>
@@ -72,7 +72,7 @@
 <script>
   const { EmblemRenderer } = FaithEmblem;
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const big = new EmblemRenderer(document.getElementById("big"), { state: "idle", still });
+  const big = new EmblemRenderer(document.getElementById("big"), { state: "idle", jobs: 0, still });
   const STATES = [["idle", "Idle", "a slow turn, a few sparks"], ["listening", "Listening", "the hive draws in"], ["thinking", "Thinking", "rings spin up, sparks race"], ["speaking", "Speaking", "the core pulses"]];
   const bar = document.getElementById("states");
   for (const [id, label] of STATES) {
@@ -96,7 +96,8 @@
   }
   let sent = 0;
   for (const [n, label] of [[1, "1 ring"], [2, "2 rings"], [3, "3 rings"]]) { const b = document.createElement("button"); b.textContent = label; b.onclick = () => big.set({ rings: n }); bar.append(b); }
-  { const b = document.createElement("button"); b.textContent = "Send a bee"; b.onclick = () => big.set({ jobs: ++sent }); bar.append(b); }
+  { const b = document.createElement("button"); b.textContent = "Send a bee"; b.onclick = () => big.set({ jobs: ++sent, busy: true }); bar.append(b); }
+  { const b = document.createElement("button"); b.textContent = "Answer"; b.onclick = () => big.set({ busy: false }); bar.append(b); }
   const SW = [["Espresso", "#18110C", "night background"], ["Walnut", "#241A13", "night cards"], ["Saddle", "#5C4030", "lines, quiet text"], ["Bronze", "#9A6B1F", "accent on paper"], ["Gold", "#DEB25A", "the accent"], ["Honey", "#F4D68C", "highlights, sparks"], ["Parchment", "#F6EFE4", "day background"], ["Cream", "#F5ECDC", "night text"]];
   for (const [n, c, use] of SW) { const d = document.createElement("div"); d.className = "sw"; d.innerHTML = `<i style="background:${c}"></i><div><b>${n}</b><br><small>${c} · ${use}</small></div>`; document.getElementById("swatches").append(d); }
 </script>

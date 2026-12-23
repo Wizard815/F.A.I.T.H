@@ -106,7 +106,7 @@ function PanelBody({ api, c, data, now, ask }: { api: Api; c: Chat; data: View |
     <>
       <div className="hub-mid">
         <button className="orb" onClick={c.mic} disabled={c.busy} aria-label={c.rec ? "Stop and send" : "Talk to FAITH"}>
-          <Emblem size={200} tone={api.dark ? "dark" : "light"} state={c.state} rings={c.rings} jobs={c.jobs} level={c.level} />
+          <Emblem size={200} tone={api.dark ? "dark" : "light"} state={c.state} rings={c.rings} jobs={c.jobs} busy={c.out} level={c.level} />
         </button>
         {hint && <div className="hint">{hint}</div>}
         {heard && !c.rec && <div className="heard">“{heard.text}”</div>}
@@ -142,7 +142,7 @@ function DashBody({ api, c, data, reload }: { api: Api; c: Chat; data: View | nu
   return (
     <div className="home-dash">
       <section className="home-box home-chat" aria-label="Ask FAITH">
-        <div className="row-between"><h3><Emblem size={36} tone={api.dark ? "dark" : "light"} state={c.state} rings={c.rings} jobs={c.jobs} level={c.level} />Ask FAITH</h3>{c.lines.length > 0 && <button className="ghost" onClick={c.fresh}>New</button>}</div>
+        <div className="row-between"><h3><Emblem size={36} tone={api.dark ? "dark" : "light"} state={c.state} rings={c.rings} jobs={c.jobs} busy={c.out} level={c.level} />Ask FAITH</h3>{c.lines.length > 0 && <button className="ghost" onClick={c.fresh}>New</button>}</div>
         <div className="chat" role="log" aria-live="polite" aria-label="Conversation with FAITH">
           {!c.lines.length && <div className="empty">What's on today? What's for dinner? Add milk to the list.</div>}
           {c.lines.slice(-12).map((l, i) => l.confirm || l.waiting ? <Held key={i} l={l} answer={c.answer} /> : (
