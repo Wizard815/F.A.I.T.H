@@ -509,6 +509,7 @@ export class Agent {
     const setups: SetupSaid[] = []; let settled = false, unfinished = false;
     const watch = (ts: ReturnType<Agent["wrap"]>) => ts.map((w) => w.name !== SETUP ? w : { ...w, run: async (given: any) => {
       const args = { ...given, device: inTheirWords(given?.device, theirs, lastSaid) };
+      if (!/\b(?:call|named?|rename|label)/i.test(theirs)) delete args.name;   // the small model made up "Kitchen Plug"
       const out: any = await w.run(args).catch((e) => ({ error: String(e?.message || e) })), said = setupSaid(out);
       if (said.say) { setups.push(said); unfinished ||= out?.ok !== true; this.noteSetup(conv.id, args, said); }
       return out;

@@ -235,6 +235,14 @@ test("two lamps fit and the model names one itself: the person is asked", () => 
   assert.deepEqual(house.devices.map((d: any) => d.room), ["b4", null]);
 }, () => ({ tool_calls: [{ name: "home_setup_device", args: { device: "Hue color lamp", room: "bedroom 4" } }] })));
 
+test("a new name only when they gave one", () => leanly(async (B) => {
+  house.devices = [dev("p", "TP-Link HS110", "switch.plug")];
+  const r = await B.agent.turn({ caller: own(), text: "we got a tp-link plug today, could you sort it out for the garage" });
+  assert.equal(r.text, "TP-Link HS110 is in Garage now, and voice can use it.");
+  await B.agent.turn({ caller: own(), text: "sort out the tp-link plug for the garage, its name should be Garage Plug" });
+  assert.equal(house.devices[0].name, "Garage Plug");
+}, () => ({ tool_calls: [{ name: "home_setup_device", args: { device: "tp-link plug", room: "garage", name: "Garage Plug" } }] })));
+
 test("what counts as said plainly", () => {
   assert.deepEqual(plainSetup("Hey Faith, can you set up the new smart plug in the garage please?"), { device: "the new smart plug", room: "the garage" });
   for (const t of ["add the new light to bedroom 4 and turn it on", "add a new light bulb to the shopping list", "set up a new alarm for 7", "put the new fan party on the calendar", "turn on the new light", "I bought a new lamp and it is ugly", "add the new light to bedroom 4 when I get home"]) assert.equal(plainSetup(t), undefined, t);
