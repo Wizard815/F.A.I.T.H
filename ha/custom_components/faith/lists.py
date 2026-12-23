@@ -33,4 +33,10 @@ def async_register(hass: HomeAssistant, client: FaithClient) -> CALLBACK_TYPE:
             return f"FAITH isn't answering right now, so the list hasn't changed. {err}"
         return str(r.get("speech") or "") or "I don't have an answer for that."
 
-    return conversation.get_agent_manager(hass).register_trigger(sentences=SENTENCES, trigger_callback=_to_faith)
+    manager = conversation.get_agent_manager(hass)
+    try:
+        return manager.register_trigger(sentences=SENTENCES, trigger_callback=_to_faith)  # HA 2026.12
+    except TypeError:
+        from homeassistant.components.conversation.trigger import TriggerDetails  # before it (seen in 2026.2)
+
+        return manager.register_trigger(TriggerDetails(SENTENCES, _to_faith))

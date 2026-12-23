@@ -242,7 +242,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: FaithConfigEntry) -> boo
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     from .lists import async_register as register_lists  # imports this module
 
-    entry.async_on_unload(register_lists(hass, client))
+    try:
+        entry.async_on_unload(register_lists(hass, client))
+    except Exception:  # noqa: BLE001 - HA's own code, which changes: the rest of FAITH mustn't go down with it
+        _LOGGER.exception("Grocery list sentences stay with Home Assistant")
     return True
 
 
