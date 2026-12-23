@@ -304,6 +304,12 @@ export class HomeAssistant implements Connector {
     return this.cfg.shopping_lists.filter((l) => l === mine.shopping_list || mine.also_lists?.includes(l) || !groups.some((g) => g !== mine && g.shopping_list === l));
   }
 
+  /** The other lists this screen may use, besides the one "the grocery list" means here. */
+  async otherLists(caller: Caller): Promise<{ id: string; name: string }[]> {
+    const own = await this.defaultList(caller);
+    return this.listsFor(caller).filter((l) => l !== own).map((id) => ({ id, name: `${id.replace(/^todo\./, "").replace(/_?(?:groceries|grocery|shopping)(?:_list)?$/, "").replace(/_/g, " ")} grocery list`.trim() }));
+  }
+
   /** To-do lists that are another group's own (its groceries, chores or own_lists) and that this screen isn't given:
    *  HA's own list tools would open them by name, so they're stopped here. */
   private othersLists(caller: Caller): string[] {

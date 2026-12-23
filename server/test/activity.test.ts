@@ -45,6 +45,14 @@ test("a list asked for by name is that list, where the screen may use it", async
   assert.doesNotMatch(t.description, /household/, "and isn't told about it");
 });
 
+test("things to take off that are only on the other list this screen may use", async () => {
+  const calls = model.calls.length;
+  assert.equal((await ask("household", "Can you remove the milk and trash bags from the grocery list?")).text, "I've asked for an OK to take Milk and Trash bags off the family grocery list.");
+  assert.equal((await ask("household", "remove the bread from the grocery list")).text, "I don't see bread on the grocery list.");
+  assert.equal((await ask("household", "remove the milk from the household grocery list")).text, "I don't see milk on the household grocery list.", "the list was named: no other one is tried");
+  assert.equal(model.calls.length, calls);
+});
+
 test("money on a shared screen: it says to sign in, and no model guesses", async () => {
   const before = model.calls.length;
   for (const q of ["What subscriptions do I have upcoming this week?", "Check the Money tab, there should be subscriptions upcoming this week or next week."]) assert.match((await ask("household", q)).text, /can't show money on a shared screen\. Sign in/);

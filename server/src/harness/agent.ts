@@ -266,7 +266,8 @@ export class Agent {
   private async changeList(c: Caller, text: string, ch: ListChange, tools: Tool[], conv: { id: string }, emit: (e: AgentEvent) => void): Promise<TurnResult | null> {
     const own = (n: string) => tools.find((t) => t.name === n && t.connector === this.registry.ha?.id), read = own("shopping_list"), act = own(ch.op === "add" ? "shopping_add" : "shopping_done");
     if (!read || !act) return null;
-    const pending: TurnResult["pending"] = [], requests: TurnResult["requests"] = [], where = ch.list ? { list: ch.list } : {}, name = `${ch.list ? `${ch.list} ` : ""}grocery list`;
+    const pending: TurnResult["pending"] = [], requests: TurnResult["requests"] = [];
+    let where: { list?: string } = ch.list ? { list: ch.list } : {}, name = `${ch.list ? `${ch.list} ` : ""}grocery list`;
     const [look, run] = this.wrap(c, [read, act], conv.id, pending, requests, emit);
     let items = ch.items, missing: string[] = [];
     const out: any = await look.run(where).catch(() => undefined);
@@ -276,6 +277,15 @@ export class Agent {
       const p = pickItems(ch, on);
       if (!p) return null;
       items = p.hits; missing = p.missing;
+      // None of it on this screen's own list, all of it on the one other list it may use: that one was meant.
+      if (!items.length && !ch.list) {
+        const at: { id: string; name: string; hits: string[] }[] = [];
+        for (const l of await this.registry.ha!.otherLists(c)) {
+          const o: any = await look.run({ list: l.id }).catch(() => undefined), q = Array.isArray(o?.items) ? pickItems(ch, o.items.map((i: any) => String(i.item))) : undefined;
+          if (q?.hits.length && !q.missing.length) at.push({ ...l, hits: q.hits });
+        }
+        if (at.length === 1) { items = at[0].hits; missing = []; where = { list: at[0].id }; name = at[0].name; }
+      }
     }
     const did: string[] = [], failed: string[] = [];
     for (const item of items) {

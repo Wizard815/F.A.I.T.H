@@ -1,0 +1,36 @@
+"""Changes to a grocery list go to FAITH, not to Home Assistant's own list sentences.
+
+Home Assistant takes "the milk and trash bags" as one thing, says "Sorry, I couldn't
+understand that" when it isn't on the list, and never hands the question on once a sentence of
+its own matched (2026-12-22, HA 2026.12.2). Its "grocery list" is also whichever list has that
+alias, on every screen. FAITH takes each thing by itself, on the list that belongs to the screen."""
+
+from __future__ import annotations
+
+from homeassistant.components import conversation
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+
+from . import FaithClient, FaithError
+
+_ASK = "[(so|and|then|also|please)] [(can|could|will|would) you] [please]"
+_LIST = "[(the|my|our)] [{faith_whose}] (grocery list|groceries list|shopping list|groceries) [please]"
+SENTENCES = [
+    f"{_ASK} (add|put) {{faith_items}} (to|on|onto) {_LIST}",
+    f"{_ASK} (remove|delete|take|erase) [off] {{faith_items}} (from|off|off of) {_LIST}",
+    f"{_ASK} (cross|check|tick|mark) [off] {{faith_items}} (from|off|on|off of|off on) {_LIST}",
+]
+
+
+@callback
+def async_register(hass: HomeAssistant, client: FaithClient) -> CALLBACK_TYPE:
+    """Register the sentences. They run before Home Assistant's own, in every voice assistant."""
+
+    async def _to_faith(user_input: conversation.ConversationInput, _result: object) -> str:
+        try:
+            r = await client.converse(user_input.text, user_input.conversation_id, user_input.language, user_input.context.user_id,
+                                      user_input.device_id, getattr(user_input, "satellite_id", None))
+        except FaithError as err:
+            return f"FAITH isn't answering right now, so the list hasn't changed. {err}"
+        return str(r.get("speech") or "") or "I don't have an answer for that."
+
+    return conversation.get_agent_manager(hass).register_trigger(sentences=SENTENCES, trigger_callback=_to_faith)

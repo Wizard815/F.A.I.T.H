@@ -292,6 +292,7 @@ With `assist_api: true`, FAITH first asks HA's own sentence matcher (the built-i
 - Anything else goes to the model as before: a request HA doesn't understand, two requests in one sentence, a lock.
 - Turn it off with `fast_path: false` on the `homeassistant` connector.
 - Don't turn on HA's own "Prefer handling commands locally" in the voice assistant's settings. It runs commands before FAITH sees them, so it skips FAITH's voice ID and rules. FAITH's fast path is the same speed and keeps them.
+- Changes to a grocery list always go to FAITH, with that setting on or off (integration 0.6.2, `lists.py`). HA's own sentence takes "the milk and trash bags" as one thing, and doesn't hand the question on when that isn't on the list. If FAITH is down, HA says so and the list stays as it was.
 
 ## Cameras
 

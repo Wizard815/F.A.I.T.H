@@ -240,6 +240,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: FaithConfigEntry) -> boo
     panel_url = entry.data.get(CONF_PANEL_URL) or entry.data[CONF_URL].rstrip("/") + "/admin"
     frontend.async_register_built_in_panel(hass, "iframe", sidebar_title="FAITH Admin", sidebar_icon="mdi:home-heart", frontend_url_path=PANEL_PATH, config={"url": panel_url}, require_admin=True, update=True)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    from .lists import async_register as register_lists  # imports this module
+
+    entry.async_on_unload(register_lists(hass, client))
     return True
 
 
