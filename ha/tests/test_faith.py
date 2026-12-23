@@ -156,6 +156,10 @@ async def test_grocery_list_changes_go_to_faith_before_has_own_sentences(hass: H
     sent = aioclient_mock.mock_calls[-1][2]
     assert sent["text"] == asked
     assert sent["user_id"] == "ha-kiosk", "FAITH knows which screen asked"
+    for said in ("add vacuum to the household tasks list", "check off vacuum on the to-do list", "remove vacuum from the chores"):
+        before = len(aioclient_mock.mock_calls)
+        await conversation.async_converse(hass, said, None, Context(), language="en", agent_id="conversation.home_assistant")
+        assert len(aioclient_mock.mock_calls) == before + 1, said
     n = len(aioclient_mock.mock_calls)
     await conversation.async_converse(hass, "turn off the kitchen light", None, Context(), language="en", agent_id="conversation.home_assistant")
     assert len(aioclient_mock.mock_calls) == n, "anything else stays with Home Assistant"

@@ -224,8 +224,9 @@ export type HubDevice = {
  *  Any other group's own list is refused there.
  *  calendars: the only calendars that screen shows (from the homeassistant connector's calendars), a private one too if it's named.
  *  chore_lists: todo.* lists that screen shows as its chores, instead of ALLGlance's.
+ *  task_list: the todo.* list "the task list", "the to-do list" or "the chores" means on its screens (its own, like own_lists).
  *  own_lists: other todo.* lists (the couple's tasks) that no other group's screen may open. */
-export type Group = { id: string; name: string; members: string[]; guest?: boolean; shopping_list?: string; also_lists?: string[]; own_lists?: string[]; calendars?: string[]; chore_lists?: string[] };
+export type Group = { id: string; name: string; members: string[]; guest?: boolean; shopping_list?: string; also_lists?: string[]; own_lists?: string[]; task_list?: string; calendars?: string[]; chore_lists?: string[] };
 
 export type Card = { id: string; title: string; tool?: string; args?: Record<string, unknown>; who: "anyone" | "person" | "household"; people?: string[]; roles?: PolicyName[]; builtin?: "today" | "chores" | "meals" | "shopping" | "home" | "approvals" };
 
@@ -582,7 +583,9 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
     if (badChore) throw new ConfigError(`groups.${id}.chore_lists: "${badChore}" isn't a to-do list (todo.family_chores).`);
     const owns = list(g.own_lists), badOwn = owns.find((e) => !/^todo\.[a-z0-9_]+$/.test(e));
     if (badOwn) throw new ConfigError(`groups.${id}.own_lists: "${badOwn}" isn't a to-do list (todo.household_tasks).`);
-    return { id, name: str(g.name, id), members, ...(guest ? { guest } : {}), ...(shop ? { shopping_list: shop } : {}), ...(also.length ? { also_lists: also } : {}), ...(owns.length ? { own_lists: owns } : {}), ...(cals ? { calendars: cals } : {}), ...(chores ? { chore_lists: chores } : {}) };
+    const task = g.task_list != null ? str(g.task_list).trim() : undefined;
+    if (task !== undefined && !/^todo\.[a-z0-9_]+$/.test(task)) throw new ConfigError(`groups.${id}.task_list: "${task}" isn't a to-do list (todo.household_tasks).`);
+    return { id, name: str(g.name, id), members, ...(guest ? { guest } : {}), ...(shop ? { shopping_list: shop } : {}), ...(also.length ? { also_lists: also } : {}), ...(owns.length ? { own_lists: owns } : {}), ...(task ? { task_list: task } : {}), ...(cals ? { calendars: cals } : {}), ...(chores ? { chore_lists: chores } : {}) };
   });
   const dupG = groups.map((g) => g.id).find((id, i, a) => a.indexOf(id) !== i);
   if (dupG) throw new ConfigError(`Two groups have the id "${dupG}".`);

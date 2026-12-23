@@ -243,15 +243,17 @@ export class Agent {
     this.lastAsk.delete(conv.id);
     const said = this.db.prepare("SELECT content, created_at FROM messages WHERE conversation_id = ? AND role = 'user' ORDER BY id DESC LIMIT 1").get(conv.id) as { content: string; created_at: number } | undefined;
     const before = kept && kept.text === said?.content && Date.now() - kept.at < 5 * 60_000 ? kept.ask : said && Date.now() - said.created_at < 5 * 60_000 ? askedBefore(said.content, today) : undefined;
-    const ask = directAsk(text, today, before), t = ask && tools.find((x) => x.name === ask.tool && !x.write && (x.connector === this.registry.ha?.id || x.connector === "board"));
+    // A bare "what's next?" in the middle of something else (a recipe) isn't about the calendar.
+    const midway = !before && said && Date.now() - said.created_at < 5 * 60_000 && /^\W*what(?:['’]s| is) next\W*$/i.test(text);
+    const ask = midway ? undefined : directAsk(text, today, before), t = ask && tools.find((x) => x.name === ask.tool && !x.write && (x.connector === this.registry.ha?.id || x.connector === "board"));
     if (!ask || !t) return null;
     const pending: TurnResult["pending"] = [], requests: TurnResult["requests"] = [];
     const [w] = this.wrap(c, [t], conv.id, pending, requests, () => {});
     let why = "";
     const out: any = await w.run(ask.args).catch((e) => { why = String(e?.message || e); return undefined; });
     // A list this screen can't open: say so. A model read out another list and called it that one.
-    const noList = ask.kind === "groceries" && ask.name && /^No shopping list called/.test(why || String(out?.error || ""));
-    const reply = noList ? `I can't open a ${ask.name} grocery list on this screen.` : directSay(ask, out, today, c.channel === "voice");
+    const noList = (ask.kind === "groceries" || ask.kind === "tasks") && ask.name && /^No (?:shopping|task) list called/.test(why || String(out?.error || ""));
+    const reply = noList ? `I can't open a ${ask.name} ${ask.kind === "tasks" ? "task" : "grocery"} list on this screen.` : directSay(ask, out, today, c.channel === "voice");
     if (!reply) return null;
     if (this.lastAsk.size > 200) this.lastAsk.clear();
     this.lastAsk.set(conv.id, { ask: settledOn(ask, out, today), at: Date.now(), text });
@@ -264,13 +266,20 @@ export class Agent {
   /** "Take the milk and trash bags off the grocery list": looked up on the list and done, through wrap like
    *  any change (approval, action log). Nothing is touched unless every name is clear. */
   private async changeList(c: Caller, text: string, ch: ListChange, tools: Tool[], conv: { id: string }, emit: (e: AgentEvent) => void): Promise<TurnResult | null> {
-    const own = (n: string) => tools.find((t) => t.name === n && t.connector === this.registry.ha?.id), read = own("shopping_list"), act = own(ch.op === "add" ? "shopping_add" : "shopping_done");
+    const own = (n: string) => tools.find((t) => t.name === n && t.connector === this.registry.ha?.id), set = ch.tasks ? "task" : "shopping", read = own(`${set}_list`), act = own(`${set}_${ch.op}`);
     if (!read || !act) return null;
     const pending: TurnResult["pending"] = [], requests: TurnResult["requests"] = [];
-    let where: { list?: string } = ch.list ? { list: ch.list } : {}, name = `${ch.list ? `${ch.list} ` : ""}grocery list`;
+    let where: { list?: string } = ch.list ? { list: ch.list } : {}, name = ch.tasks ? `${(ch.list ?? "").replace(/ ?\S+$/, "")} task list`.trim() : `${ch.list ? `${ch.list} ` : ""}grocery list`;
     const [look, run] = this.wrap(c, [read, act], conv.id, pending, requests, emit);
     let items = ch.items, missing: string[] = [];
-    const out: any = await look.run(where).catch(() => undefined);
+    let why = "";
+    const out: any = await look.run(where).catch((e) => { why = String(e?.message || e); return undefined; });
+    if (ch.tasks && /^No task list called/.test(why)) {
+      const no = `I can't open a ${name} on this screen.`;
+      this.save(conv.id, "user", text); this.save(conv.id, "assistant", no);
+      emit({ type: "text", delta: no });
+      return { conversationId: conv.id, text: no, toolsUsed: [], pending, requests, quick: true };
+    }
     if (!Array.isArray(out?.items)) return null;
     const on = out.items.map((i: any) => String(i.item));
     if (ch.op === "done") {
@@ -278,9 +287,9 @@ export class Agent {
       if (!p) return null;
       items = p.hits; missing = p.missing;
       // None of it on this screen's own list, all of it on the one other list it may use: that one was meant.
-      if (!items.length && !ch.list) {
+      if (!items.length && !ch.list && !ch.tasks) {
         const at: { id: string; name: string; hits: string[] }[] = [];
-        for (const l of await this.registry.ha!.otherLists(c)) {
+        for (const l of this.registry.ha!.otherLists(c)) {
           const o: any = await look.run({ list: l.id }).catch(() => undefined), q = Array.isArray(o?.items) ? pickItems(ch, o.items.map((i: any) => String(i.item))) : undefined;
           if (q?.hits.length && !q.missing.length) at.push({ ...l, hits: q.hits });
         }

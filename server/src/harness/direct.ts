@@ -5,6 +5,8 @@
 
 export type Direct =
   | { kind: "groceries"; tool: "shopping_list"; args: Record<string, unknown>; name?: string }
+  | { kind: "tasks"; tool: "task_list"; args: Record<string, unknown>; name?: string }
+  | { kind: "next"; tool: "calendar_events"; args: { start: string; days: number } }
   | { kind: "item"; tool: "shopping_list"; args: Record<string, unknown>; words: string[]; said: string }
   | { kind: "weather"; tool: "board_weather"; args: Record<string, unknown>; day?: string; about?: "rain" | "coat" }
   | { kind: "days"; tool: "calendar_events"; args: { start: string; days: number }; label: string; calendar?: string }
@@ -49,7 +51,7 @@ function span(phrase: string, today: string): { start: string; days: number; lab
   }
   if (!p || p === "today" || p === "tonight" || p === "now") return one(today);
   if (p === "tomorrow") return one(plus(today, 1));
-  if (p === "this week") return { start: today, days: 7, label: "in the next 7 days" };
+  if (p === "this week" || p === "week") return { start: today, days: 7, label: "in the next 7 days" };
   const next = p.match(/^next (\d{1,2}|two|three|four|few) (days|weeks)$/);
   if (next) {
     const n = ({ two: 2, three: 3, four: 4, few: 3 } as Record<string, number>)[next[1]] ?? Number(next[1]), days = next[2] === "weeks" ? n * 7 : n;
@@ -115,17 +117,22 @@ const wordsOf = (t: string) => t.toLowerCase().replace(/[\u2018\u2019]/g, "'").r
 
 /** What a plain question asks for, or undefined when a model should answer it. `today` is YYYY-MM-DD at home.
  *  `last`: the look-up just before it in this chat, for "and the day after?" and "what about Friday?". */
+const TASKS = "(?:tasks?|to-? ?dos?|chores?)";
 export function directAsk(text: string, today: string, last?: Direct): Direct | undefined {
   const q = text.toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ").trim()
     .replace(/^(?:hey|ok|okay|hi) \w+[,.!]? /, "").replace(/^(?:so|um|please),? /, "").replace(/[?.!]+$/, "").replace(/,? please$/, "").trim();
   if (q.length > 90) return undefined;
-  if (/^(?:what(?:'s| is| do we have| do we need)|show me|read(?: me)?|tell me(?: what's| what is)?)(?: on| in)? (?:the |our )?(?:grocery|groceries|shopping)(?: list)?(?: right now)?$/.test(q)
+  if (/^(?:what(?:'s| is| do we have| do we need)|show(?: me)?|check|read(?: me)?|tell me(?: what's| what is)?|(?:is there |do we have )?anything)(?: on| in)? (?:the |our )?(?:grocery|groceries|shopping)(?: list)?(?: right now)?$/.test(q)
     || /^what (?:groceries do we need|do we need (?:to (?:buy|get)|(?:from|at) the (?:grocery )?store)|are we out of|should (?:i|we) (?:buy|get|pick up) (?:from|at) the (?:grocery )?store)$/.test(q)
     || /^(?:do (?:we|i|you) need |is there |are we out of |need )?(?:anything|any groceries|something)(?: we need)?(?: to (?:buy|get))?(?: (?:from|at) the (?:grocery )?store| on the (?:grocery|shopping) list)$/.test(q)
     || /^(?:do we need (?:any )?groceries|are we out of anything)$/.test(q)) return { kind: "groceries", tool: "shopping_list", args: {} };
   // A list by its name: "what is in the family groceries?". The tool decides whether this screen may see it.
-  const named = q.match(/^(?:what(?:'s| is| do we have)|show me|read(?: me)?|tell me what's)(?: on| in)? (?:the |our )?([a-z]+)(?:'s)? (?:grocery|groceries|shopping)(?: list)?(?: right now)?$/);
+  const named = q.match(/^(?:what(?:'s| is| do we have)|show(?: me)?|check|read(?: me)?|tell me what's|(?:is there |do we have )?anything)(?: on| in)? (?:the |our )?([a-z]+)(?:'s)? (?:grocery|groceries|shopping)(?: list)?(?: right now)?$/);
   if (named && !SMALL.has(named[1])) return { kind: "groceries", tool: "shopping_list", args: { list: named[1] }, name: named[1] };
+  // The task list, this screen's own or one by its name. "My to-do list" is somebody's own: a model asks whose.
+  const task = q.match(new RegExp(`^(?:what(?:'s| is| are| do we have)|show(?: me)?|check|read(?: me)?|tell me(?: what's| what is)?|(?:is there |are there |do we have )?any(?:thing)?)(?: left)?(?: on| in)? (?:(?:the|our) )?(?:([a-z]+)(?:'s)? )?(${TASKS})(?: list)?(?: (?:left(?: today)?|today|right now|(?:left )?to do|(?:do we|are|we) (?:have )?(?:left|(?:left )?to do)))?$`))
+    ?? q.match(new RegExp(`^(?:what|which|how many) ()(${TASKS}) (?:are (?:there|left)|do we have|are (?:there|still) (?:left|to do)|are still left|do we (?:still )?(?:have|need) (?:left|to do)|are on the list|need(?:s)? (?:doing|to be done))(?: left| to do| today)?$`));
+  if (task && task[1] !== "my" && !(task[1] && SMALL.has(task[1]))) return { kind: "tasks", tool: "task_list", args: task[1] || /^chore/.test(task[2]) ? { list: `${task[1] ? `${task[1]} ` : ""}${task[2]}` } : {}, ...(task[1] ? { name: task[1] } : {}) };
   const item = q.match(/^(?:is|are|do we have) (?:there )?(?:any )?(.+?) (?:already )?on (?:the|our) (?:grocery |shopping )?list$/) ?? q.match(/^do we need (?:any |more |any more )?(?!to\b|an? )(.+)$/);
   if (item && !/\b(?:and|or|anything|something|on|for|to|at)\b/.test(item[1])) {
     const words = wordsOf(item[1]).filter((w) => !SMALL.has(w));
@@ -141,18 +148,24 @@ export function directAsk(text: string, today: string, last?: Direct): Direct | 
   const coat = q.match(/^(?:do (?:i|we) need|should (?:i|we) (?:take|bring|wear|grab)) a (?:jacket|coat|sweater)(?: (.+))?$/);
   if (coat) return wx(coat[1]?.replace(/^(?:outside|out)\s*/, ""), "coat");
   const fore = q.match(/^(?:what(?:'s| is| will)|how(?:'s| is))(?: (?:it )?(?:going to|gonna) be)? the (?:weather|forecast)(?: (?:going to |gonna )?be)?(?: like| look(?:ing)? like)? (.+)$/);
+  const poss = q.match(/^(?:what(?:'s| is)|how(?:'s| is)) (.+?)'s (?:weather|forecast)(?: (?:going to |gonna )?(?:be |look(?:ing)? )?(?:like)?)?$/) ?? q.match(/^how (?:cold|hot|warm) (?:(?:is it (?:going to|gonna)|will it) (?:be|get)) (.+)$/);
+  if (poss && !/^(?:outside|out|right now|now|today|outdoors)/.test(poss[1])) return wx(poss[1]);
   if (fore && !/^(?:outside|out|right now|now|today|outdoors)/.test(fore[1])) return wx(fore[1]);
-  if (/^(?:what(?:'s| is) the (?:temperature|temp|weather)(?: like)?|what temp(?:erature)? is it|how (?:cold|hot|warm) is it|how(?:'s| is) the weather)(?: outside| outdoors| out| out there)?(?: right now| now| today)?$/.test(q)
+  if (/^(?:what(?:'s| is) the (?:temperature|temp|weather)(?: like)?|what temp(?:erature)? is it|how (?:cold|hot|warm)(?: is it)?|how(?:'s| is) the weather)(?: outside| outdoors| out| out there)?(?: right now| now| today)?$/.test(q)
     // "What's the temperature" alone may mean the thermostat.
-    && (/outside|outdoors|out\b/.test(q) || /weather/.test(q))) return { kind: "weather", tool: "board_weather", args: {} };
-  const cal = q.match(/^(?:what(?:'s| is)|show me|read me|tell me what's) (?:on|in) (?:the |our )?(?:([a-z]+) )?calendar(?: (.+))?$/);
+    && (/outside|outdoors|out\b|^how (?:cold|hot|warm) is it/.test(q) || /weather/.test(q))) return { kind: "weather", tool: "board_weather", args: {} };
+  // "What's next on the calendar?": the one thing.
+  if (/^what(?:'s| is| do we have)(?: (?:up|coming up))? next(?: up)?(?: (?:on|in) (?:the|our) (?:calendar|schedule)| for us)?$/.test(q)) return { kind: "next", tool: "calendar_events", args: { start: today, days: 42 } };
+  const cal = q.match(/^(?:what(?:'s| is)(?: (?:happening|going on|coming up|planned))?|what do (?:we|i) have(?: coming up| planned)?|show(?: me)?|check|read(?: me)?|tell me what's|(?:is there |do we have )?anything(?: coming up)?)(?: on| in)? (?:the |our )?(?:([a-z]+) )?(?:calendar|schedule|agenda)(?: (.+))?$/);
   if (cal && cal[1] !== "my") { const s = span(cal[2] ?? "this week", today); return s && { kind: "days", tool: "calendar_events", args: { start: s.start, days: s.days }, label: s.label, ...(cal[1] ? { calendar: cal[1] } : {}) }; }
+  const up = q.match(/^(?:what(?:'s| is)|what do (?:we|i) have|(?:is there |do we have )?anything) coming up(?: (.+))?$/), soon = up && (!up[1] || !/^after /.test(up[1])) && span(up[1] ?? "this week", today);
+  if (soon) return { kind: "days", tool: "calendar_events", args: { start: soon.start, days: soon.days }, label: soon.label };
   // "What's coming up after Christmas?": the week from the day after it.
   const after = q.match(/^(?:what(?:'s| is)|(?:do we have |is there )?anything) (?:coming up |happening |going on |planned |on )?after (.+)$/), base = after && span(after[1], today);
   if (base?.days === 1) return { kind: "days", tool: "calendar_events", args: { start: plus(base.start, 1), days: 7 }, label: `in the week after ${sayDay(base.start, today)}` };
   const looks = q.match(/^what does (.+?) look like(?: for us)?$/), ahead = looks && span(looks[1], today);
   if (ahead) return { kind: "days", tool: "calendar_events", args: { start: ahead.start, days: ahead.days }, label: ahead.label };
-  const on = q.match(/^(?:what(?:'s| is) (?:happening|going on|planned|on)|what do we have(?: going on| planned)?|what are we doing|(?:do we have |is there |is |have we got |are we doing )?anything(?: happening| going on| planned| on the calendar| scheduled)?|are we (?:busy|free)|do we have plans|any plans) (.+)$/);
+  const on = q.match(/^(?:what(?:'s| is) (?:happening|going on|planned|on)|what do (?:we|i) have(?: going on| planned)?|what are we doing|(?:do we have |is there |is |have we got |are we doing )?anything(?: happening| going on| planned| on the calendar| scheduled)?|are we (?:busy|free)|do we have plans|any plans) (.+)$/);
   if (on) { const s = span(on[1], today); return s && { kind: "days", tool: "calendar_events", args: { start: s.start, days: s.days }, label: s.label }; }
   // "And the day after?", "what about Friday?": the look-up before, for another day.
   const more = q.match(/^(?:and|what about|how about|and what about) (.+)$/);
@@ -194,12 +207,30 @@ const at = (e: Ev) => {
 
 /** Putting things on the grocery list or taking them off, in so many words. `whole` is what was named as one
  *  thing ("mac and cheese"), `items` the same split up. Undefined for anything a model should read. */
-export type ListChange = { op: "add" | "done"; whole: string; items: string[]; list?: string };
+export type ListChange = { op: "add" | "done"; whole: string; items: string[]; list?: string; tasks?: boolean };
 const PAIRS = /\b(?:mac(?:aroni)? and cheese|half and half|salt and (?:pepper|vinegar)|peanut butter and jelly|pork and beans|cookies and cream|surf and turf|head and shoulders|arm and hammer|m and ms?|a and w)\b/;
 export function listChange(text: string): ListChange | undefined {
   const q = text.toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ").trim().replace(/^(?:hey|ok|okay|hi) \w+[,.!]? /, "").replace(/[?.!]+$/, "")
     .replace(/,? (?:please|for me|thanks)$/, "").replace(/^(?:(?:so|um|please|and|then|also),? )+/, "").replace(/^(?:(?:can|could|will|would) you |i need you to |go ahead and )(?:please )?/, "").trim();
   if (q.length > 140) return undefined;
+  // "We need milk", "we're out of eggs": short things only; "we need to talk" isn't one.
+  const need = q.match(/^we(?:'re| are) (?:all |almost |nearly |running |completely )*(?:out of|low on) (.+)$/) ?? q.match(/^we need (?:to (?:buy|get|pick up) )?(?!to\b)(.+?)(?: (?:from|at) the (?:grocery )?store)?$/);
+  if (need) {
+    const items = PAIRS.test(need[1]) ? (need[1].replace(PAIRS, "").trim() ? [] : [need[1]]) : need[1].split(/,? and |, ?/).map((s) => s.replace(/^(?:and |the |some |any |a |an |more )+/, "").trim()).filter(Boolean);
+    return items.length && items.length <= 8 && !items.some((i) => i.split(" ").length > 3) && !/\b(?:to|on|off|in|at|by|for|from|with|you|your|it|this|that|them|those|these|we|i|help|plans?|talk|time|date|rain|heat|light|lights|idea|reminder|appointment|new|if|when|before|after|everything|anything|something|nothing|list|budget|money|gas|sleep|luck|town|office|state|work|school)\b/.test(need[1]) ? { op: "add", whole: items.join(" and "), items } : undefined;
+  }
+  const t = q.match(new RegExp(`^(add|put|remove|delete|erase|take|cross|check|tick|mark) (?:off )?(.+?) (to|on|onto|from|off(?: of)?) (?:the |our )?(?:(?!my )([a-z]+)(?:'s)? )?(${TASKS})(?: list)?$`));
+  if (t) {
+    if (t[4] && SMALL.has(t[4])) return undefined;
+    const add = /^(?:add|put)$/.test(t[1]), onto = /^(?:to|on|onto)$/.test(t[3]);
+    if (add ? !onto : onto && !/^(?:cross|check|tick|mark)$/.test(t[1])) return undefined;
+    // A task is a sentence of its own ("wash and fold the towels"): added whole, never split.
+    const whole = (add ? t[2] : t[2].replace(/^(?:the |a |an )/, "").replace(/ off$/, "").replace(/ (?:as )?(?:done|completed?|finished)$/, "")).trim();
+    if (!whole || whole.split(" ").length > 12 || /^(?:it|this|that|them|those|these|something|everything|all|both|a task|a chore)\b|\b(?:list|add|remove|instead)\b/.test(whole)) return undefined;
+    const at = text.replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ").toLowerCase().indexOf(whole), said = at < 0 ? whole : text.replace(/\s+/g, " ").slice(at, at + whole.length);
+    const list = t[4] || /^chore/.test(t[5]) ? `${t[4] ? `${t[4]} ` : ""}${t[5]}` : undefined;
+    return { op: add ? "add" : "done", whole, items: add ? [cap(said)] : whole.split(/,? and |, ?/).map((s) => s.replace(/^(?:the |a |an )/, "").trim()).filter(Boolean), tasks: true, ...(list ? { list } : {}) };
+  }
   const m = q.match(/^(add|put|remove|delete|erase|take|cross|check|tick|mark) (?:off )?(.+?) (to|on|onto|from|off(?: of)?) (?:the |our |my )?(?:([a-z]+)(?:'s)? )?(?:grocery|groceries|shopping)(?: list)?$/);
   if (!m || (m[4] && SMALL.has(m[4]))) return undefined;
   const op = /^(?:add|put)$/.test(m[1]) ? "add" : "done", onto = /^(?:to|on|onto)$/.test(m[3]);
@@ -230,11 +261,16 @@ export const sayList = (xs: string[]) => join(xs);
 /** Read aloud, a long list of events is half a minute: the first few, and how many more. */
 const ALOUD = 5;
 /** The answer in words, or undefined when the data doesn't settle it (a model answers then). */
-export function directSay(a: Direct, out: any, today: string, aloud = false): string | undefined {
+export function directSay(a: Direct, out: any, today: string, aloud = false, now = Date.now()): string | undefined {
   if (!out || typeof out !== "object" || out.error || (Array.isArray(out.errors) && out.errors.length)) return undefined;
   if (a.kind === "groceries") {
     if (!Array.isArray(out.items)) return undefined;
     const items = out.items.map((i: any) => String(i.item)), max = 15, which = `${a.name ? `${a.name} ` : ""}grocery list`;
+    return !items.length ? `The ${which} is empty.` : items.length > max ? `There are ${items.length} things on the ${which}: ${items.slice(0, max).join(", ")}, and ${items.length - max} more.` : `On the ${which}: ${join(items)}.`;
+  }
+  if (a.kind === "tasks") {
+    if (!Array.isArray(out.items)) return undefined;
+    const items = out.items.map((i: any) => String(i.item)), max = 10, which = `${a.name ? `${a.name} ` : ""}task list`;
     return !items.length ? `The ${which} is empty.` : items.length > max ? `There are ${items.length} things on the ${which}: ${items.slice(0, max).join(", ")}, and ${items.length - max} more.` : `On the ${which}: ${join(items)}.`;
   }
   if (a.kind === "item") {
@@ -266,6 +302,12 @@ export function directSay(a: Direct, out: any, today: string, aloud = false): st
   }
   if (!Array.isArray(out.events)) return undefined;
   let events: Ev[] = out.events;
+  if (a.kind === "next") {
+    const ahead = events.filter((e) => (e.all_day ? e.start.slice(0, 10) > today : Date.parse(e.start) > now)).sort((x, y) => x.start.localeCompare(y.start)), first = ahead.filter((e) => e.start === ahead[0].start);
+    if (!first.length) return "Nothing's coming up on the calendar in the next six weeks.";
+    const day = sayDay(first[0].start.slice(0, 10), today);
+    return first.length > 5 ? undefined : `Next up is ${join(first.map((e) => e.title))}, ${/^to/.test(day) ? "" : "on "}${day}${at(first[0])}.`;
+  }
   if (a.kind === "when") {
     const hits = events.filter((e) => { const t = new Set(wordsOf(e.title)); return a.words.every((w) => t.has(w)); }).sort((x, y) => x.start.localeCompare(y.start));
     const first = [...new Map([...hits].reverse().map((e) => [e.title.trim().toLowerCase(), e])).values()].sort((x, y) => x.start.localeCompare(y.start));

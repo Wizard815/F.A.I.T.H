@@ -304,10 +304,11 @@ export class HomeAssistant implements Connector {
     return this.cfg.shopping_lists.filter((l) => l === mine.shopping_list || mine.also_lists?.includes(l) || !groups.some((g) => g !== mine && g.shopping_list === l));
   }
 
-  /** The other lists this screen may use, besides the one "the grocery list" means here. */
-  async otherLists(caller: Caller): Promise<{ id: string; name: string }[]> {
-    const own = await this.defaultList(caller);
-    return this.listsFor(caller).filter((l) => l !== own).map((id) => ({ id, name: `${id.replace(/^todo\./, "").replace(/_?(?:groceries|grocery|shopping)(?:_list)?$/, "").replace(/_/g, " ")} grocery list`.trim() }));
+  /** The other grocery lists this screen was given (also_lists), besides the one "the grocery list" means here.
+   *  A list no group names can be opened by its name, but isn't guessed at: it may be a copy (Mealie's). */
+  otherLists(caller: Caller): { id: string; name: string }[] {
+    const own = this.defaultList(caller), mine = caller.scope.kind === "household" && caller.group ? this.config().groups.find((g) => g.id === caller.group) : undefined;
+    return this.listsFor(caller).filter((l) => l !== own && (!mine || mine.also_lists?.includes(l))).map((id) => ({ id, name: `${id.replace(/^todo\./, "").replace(/_?(?:groceries|grocery|shopping)(?:_list)?$/, "").replace(/_/g, " ")} grocery list`.trim() }));
   }
 
   /** To-do lists that are another group's own (its groceries, chores or own_lists) and that this screen isn't given:
@@ -315,8 +316,8 @@ export class HomeAssistant implements Connector {
   private othersLists(caller: Caller): string[] {
     const groups = this.config().groups, mine = caller.scope.kind === "household" && caller.group ? groups.find((g) => g.id === caller.group) : undefined;
     if (!mine) return [];
-    const own = [mine.shopping_list, ...(mine.also_lists ?? []), ...(mine.chore_lists ?? []), ...(mine.own_lists ?? [])];
-    return [...new Set(groups.filter((g) => g !== mine).flatMap((g) => [g.shopping_list, ...(g.chore_lists ?? []), ...(g.own_lists ?? [])]))].filter((l): l is string => !!l && !own.includes(l));
+    const own = [mine.shopping_list, ...(mine.also_lists ?? []), ...(mine.chore_lists ?? []), ...(mine.own_lists ?? []), mine.task_list];
+    return [...new Set(groups.filter((g) => g !== mine).flatMap((g) => [g.shopping_list, ...(g.chore_lists ?? []), ...(g.own_lists ?? []), g.task_list]))].filter((l): l is string => !!l && !own.includes(l));
   }
   /** The name of another group's list in a question from this screen ("household tasks"), if it's one the screen may not open. */
   shutList(caller: Caller, text: string): string | undefined {
@@ -341,6 +342,26 @@ export class HomeAssistant implements Connector {
     if (hit) return hit;
     for (const l of lists) { const s = await this.state(l, caller).catch(() => null); if (String(s?.attributes?.friendly_name || "").toLowerCase().includes(want)) return l; }
     throw new ToolError(`No shopping list called "${list}". Lists: ${lists.join(", ")}.`);
+  }
+
+  /** The task lists this caller may use, the one "the task list" means first: a group's screen its own group's,
+   *  a person those of the groups they're in. None on a screen without a group. */
+  private taskLists(caller: Caller): string[] {
+    const s = caller.scope, groups = this.config().groups, mine = s.kind === "person" ? groups.filter((g) => g.members.includes(s.person.id)) : s.kind === "household" && caller.group ? groups.filter((g) => g.id === caller.group) : [];
+    const lists = [...mine.map((g) => g.task_list), ...mine.flatMap((g) => [...(g.own_lists ?? []), ...(g.chore_lists ?? [])])];
+    return mine.some((g) => g.task_list) ? [...new Set(lists)].filter((l): l is string => !!l && !this.cfg.shopping_lists.includes(l)) : [];
+  }
+  /** The task list these words mean: "household tasks", "family", "chores"; nothing said: this screen's own. */
+  private taskList(said: string | undefined, caller: Caller): string {
+    const lists = this.taskLists(caller), flat = (v: string) => v.toLowerCase().replace(/^todo\./, "").replace(/['’]s\b/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+    const want = flat(said ?? "").replace(/^(?:the|our|my) /, "").replace(/ list$/, ""), called = lists.map((id) => ({ id, names: [flat(id), flat(this.names.get(id) ?? "")] }));
+    const exact = called.find((l) => l.names.includes(want));
+    if (exact) return exact.id;
+    const whose = want.replace(/ ?\b(?:tasks?|to ?dos?|chores?)$/, "").trim();
+    if (!whose) return (/^chores?$/.test(want) && called.find((l) => l.names.some((n) => /\bchores?\b/.test(n)))?.id) || lists[0];
+    const hit = called.find((l) => l.names.some((n) => ` ${n} `.includes(` ${whose} `)));
+    if (!hit) throw new ToolError(`No task list called "${said}". Lists: ${lists.join(", ")}.`);
+    return hit.id;
   }
 
   async tools(caller: Caller): Promise<Tool[]> {
@@ -457,6 +478,33 @@ export class HomeAssistant implements Connector {
         parameters: { type: "object", properties: { item: { type: "string" }, list: { type: "string" } }, required: ["item"], additionalProperties: false },
         run: async (a) => {
           const entity = await this.todo(a?.list, caller);
+          await this.api("POST", "/api/services/todo/update_item", { entity_id: entity, item: String(a?.item || ""), status: "completed" }, caller);
+          return { ok: true, list: entity, done: a?.item };
+        } });
+    }
+
+    const tasks = this.taskLists(caller);
+    if (tasks.length) {
+      const list = { type: "string", description: "only when a list is named" };
+      add({ name: "task_list", write: false, description: `What's still to do on a task list (chores, to-dos) in Home Assistant. Lists: ${tasks.join(", ")}; the default here is ${tasks[0]}.`,
+        parameters: { type: "object", properties: { list }, additionalProperties: false },
+        run: async (a) => {
+          const entity = this.taskList(a?.list, caller);
+          const r = await this.api("POST", "/api/services/todo/get_items?return_response", { entity_id: entity, status: ["needs_action"] }, caller);
+          return { list: entity, items: ((r?.service_response?.[entity]?.items || []) as any[]).filter((i) => i.status !== "completed").map((i) => ({ item: i.summary, ...(i.due ? { due: i.due } : {}) })) };
+        } });
+      add({ name: "task_add", write: true, explain: (a) => `add ${a?.item} to the task list`, description: "Add one task to a task list (chores, to-dos). Not for groceries.",
+        parameters: { type: "object", properties: { item: { type: "string" }, list }, required: ["item"], additionalProperties: false },
+        run: async (a) => {
+          const item = String(a?.item || "").trim(); if (!item) return { error: "item is empty" };
+          const entity = this.taskList(a?.list, caller);
+          await this.api("POST", "/api/services/todo/add_item", { entity_id: entity, item }, caller);
+          return { ok: true, list: entity, added: item };
+        } });
+      add({ name: "task_done", write: true, explain: (a) => `tick ${a?.item} off the task list`, description: "Tick a task off a task list. Use its name as task_list gives it.",
+        parameters: { type: "object", properties: { item: { type: "string" }, list }, required: ["item"], additionalProperties: false },
+        run: async (a) => {
+          const entity = this.taskList(a?.list, caller);
           await this.api("POST", "/api/services/todo/update_item", { entity_id: entity, item: String(a?.item || ""), status: "completed" }, caller);
           return { ok: true, list: entity, done: a?.item };
         } });
