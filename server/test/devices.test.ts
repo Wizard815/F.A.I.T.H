@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { parseConfig } from "../src/config.js";
 import { buildApp, type App } from "../src/app.js";
 import type { Caller } from "../src/scope.js";
-import { wantsSetup } from "../src/connectors/devices.js";
+import { asksMore, asksWaiting, inTheirWords, pickedOption, plainSetup, wantsSetup } from "../src/connectors/devices.js";
+import { claimsChange } from "../src/harness/lean.js";
 import { fakeHa, fakeModel } from "./fakes.js";
 
 // "Add the new light to bedroom 4": a device voice can't see yet gets its room and is allowed for voice.
@@ -56,7 +57,7 @@ test("asked in so many words: the model is held to the set-up tool, and lists st
   let n = 0;
   script = (req) => { n++; return n === 1 ? { content: "Done, it's added." } : req.messages.some((m: any) => m.role === "tool") ? { content: "It's in Bedroom 4 now." } : { tool_calls: [{ name: "home_setup_device", args: { device: "new light", room: "bedroom 4" } }] }; };
   await A.agent.turn({ caller: own(), text: "add the new light to bedroom 4" });
-  assert.match(model.calls.at(-2).messages.at(-1).content, /nothing was set up yet/);
+  assert.match(model.calls.at(-1).messages.at(-1).content, /nothing was set up yet/);
   assert.equal(house.devices[0].room, "b4");
 });
 
@@ -158,4 +159,94 @@ test("a ticket is FAITH's own, for Home Assistant only, once", async () => {
   assert.equal(stolen, undefined, "another kind of token gets nothing");
   assert.equal(twice, undefined);
   assert.equal(await claim("made-up"), undefined);
+});
+
+// The small way (lean): plain requests need no model, and FAITH's own words say what happened.
+const leanly = async (fn: (B: App, calls: () => number) => Promise<void>, answer: (req: any) => any = () => ({ content: "Done." })) => {
+  const cfg = parseConfig({ model: { base_url: model.url, model: "big" }, lean: { channels: ["ha", "voice"], model: "small" },
+    people: [{ id: "wizard", name: "Wizard", role: "admin" }, { id: "sam", name: "Sam", role: "parent" }], groups: [{ id: "family", name: "Family", guest: true }],
+    connectors: [{ id: "homeassistant", type: "homeassistant", url: ha.url, token_env: "HA", assist_api: true }] }, {});
+  const B = await buildApp({ config: () => cfg, dataFile: ":memory:", env: { HA: "ha" } }), key = B.auth.addToken("ha", "ha-lean");
+  house.claim = async (ticket: string) => { const r = await B.app.inject({ method: "POST", url: "/api/ha/devices/ticket", headers: { authorization: `Bearer ${key}` }, payload: { ticket } }); return r.statusCode === 200 ? r.json() : undefined; };
+  script = answer;
+  const from = model.calls.length;
+  try { await fn(B, () => model.calls.length - from); } finally { house.claim = (t: string) => claim(t); await B.app.close(); }
+};
+const room = (i = 0) => house.devices[i].room;
+
+test("said plainly: no model, the right room and name, and what happened in FAITH's own words", () => leanly(async (B, calls) => {
+  const say = async (text: string, c = own()) => (await B.agent.turn({ caller: c, text })).text;
+  assert.equal(await say("add the new light to bedroom 4"), "Hue color lamp is in Bedroom 4 now, and voice can use it.");
+  assert.equal(room(), "b4");
+  house.devices = [dev("n", "Hue color lamp", "light.hue")];
+  assert.equal(await say("put the new lamp in bedroom four and call it reading lamp"), "Reading lamp is in Bedroom 4 now, and voice can use it.");
+  assert.deepEqual([room(), house.devices[0].name], ["b4", "Reading lamp"]);
+  house.devices = [dev("p", "TP-Link HS110", "switch.plug")];
+  assert.match(await say("I just plugged in a new smart plug, it goes in the garage"), /^TP-Link HS110 is in Garage now/);
+  assert.equal(room(), "gar");
+  assert.equal(await say("add the new light to bedroom 4"), "I don't see that one in Home Assistant yet. It has to join there first.");
+  house.devices = [dev("l", "Side door", "lock.side")];
+  const r = await B.agent.turn({ caller: own(), text: "add the new lock to the garage" });
+  assert.equal(r.pending.length, 1);
+  assert.match(r.text, /needs your Yes first.*Nothing has changed yet/);
+  assert.match(await say("add the new lock to the garage", porch(0)), /needs a Yes on your own phone.*Nothing has changed/);
+  assert.match(await say("add the new lock to the garage", porch(1)), /Only an admin/);
+  assert.equal(room(), null);
+  assert.equal(await say("what new devices aren't set up?"), "One device isn't set up: Side door (no room yet, voice can't use it).");
+  assert.equal(calls(), 0, "no model");
+}));
+
+test("which one, which room: asked by name, and the answer does it", () => leanly(async (B, calls) => {
+  house.devices = [dev("a", "Hue color lamp", "light.hue"), dev("b", "Ikea bulb", "light.ikea")];
+  const say = async (text: string, conversationId?: string) => B.agent.turn({ caller: own(), text, conversationId });
+  const q = await say("add the new light to bedroom 4");
+  assert.equal(q.text, "Which one do you mean: Hue color lamp or Ikea bulb?");
+  assert.equal((await say("the ikea one", q.conversationId)).text, "Ikea bulb is in Bedroom 4 now, and voice can use it.");
+  assert.deepEqual(house.devices.map((d: any) => d.room), [null, "b4"]);
+  const w = await say("set up the new light");
+  assert.equal(w.text, "Which room does Hue color lamp go in?");
+  await say("bedroom two", w.conversationId);
+  assert.deepEqual(house.devices.map((d: any) => d.room), ["b2", "b4"]);
+  assert.equal(calls(), 0, "no model");
+}));
+
+test("the model's own words never stand in for what happened", () => leanly(async (B) => {
+  house.devices = [dev("a", "Hue color lamp", "light.hue"), dev("b", "Ikea bulb", "light.ikea")];
+  const r = await B.agent.turn({ caller: own(), text: "could the new light we got yesterday be put to use over in bedroom 4" });
+  assert.equal(r.text, "Which one do you mean: Hue color lamp or Ikea bulb?");
+  assert.deepEqual(house.devices.map((d: any) => d.room), [null, null]);
+}, () => ({ content: "Done. It's in bedroom 4.", tool_calls: [{ name: "home_setup_device", args: { device: "new light", room: "bedroom 4" } }] })));
+
+test("Home Assistant does less than asked: she says so", () => leanly(async (B) => {
+  const real = house.claim;
+  house.claim = async (t: string) => { const job = await real(t); return job && { ...job, room: undefined, voice: {} }; };
+  assert.equal((await B.agent.turn({ caller: own(), text: "add the new light to bedroom 4" })).text, "Home Assistant didn't do all of that for Hue color lamp: it's not in a room and voice can't use it.");
+  house.claim = async () => undefined;
+  assert.match((await B.agent.turn({ caller: own(), text: "add the new light to bedroom 4" })).text, /^I couldn't set that up\./);
+}));
+
+test("two lamps fit and the model names one itself: the person is asked", () => leanly(async (B) => {
+  house.devices = [dev("a", "Hue color lamp", "light.hue"), dev("b", "Ikea bulb", "light.ikea")];
+  const q = await B.agent.turn({ caller: own(), text: "could the new lamp be put to use over in bedroom 4" });
+  assert.equal(q.text, "Which one do you mean: Hue color lamp or Ikea bulb?");
+  assert.deepEqual(house.devices.map((d: any) => d.room), [null, null]);
+  // Choosing in other words: the name was on offer, so the model may use it.
+  await B.agent.turn({ caller: own(), text: "the first of those two would be great, thank you so much", conversationId: q.conversationId });
+  assert.deepEqual(house.devices.map((d: any) => d.room), ["b4", null]);
+}, () => ({ tool_calls: [{ name: "home_setup_device", args: { device: "Hue color lamp", room: "bedroom 4" } }] })));
+
+test("what counts as said plainly", () => {
+  assert.deepEqual(plainSetup("Hey Faith, can you set up the new smart plug in the garage please?"), { device: "the new smart plug", room: "the garage" });
+  for (const t of ["add the new light to bedroom 4 and turn it on", "add a new light bulb to the shopping list", "set up a new alarm for 7", "put the new fan party on the calendar", "turn on the new light", "I bought a new lamp and it is ugly", "add the new light to bedroom 4 when I get home"]) assert.equal(plainSetup(t), undefined, t);
+  assert.equal(inTheirWords("TP-Link HS110", "we got a tp-link plug today"), "tp link");
+  assert.equal(inTheirWords("Signify thing", "set up what I bought"), "new device");
+  assert.ok(wantsSetup("the hue bulb I just screwed in should live in bedroom 4, get it working please"));
+  assert.ok(!wantsSetup("I just plugged in my phone, is the light on?"));
+  assert.ok(asksMore("add the new light to bedroom 4 and turn it on"));
+  assert.ok(!asksMore("put the new lamp in bedroom 4 and call it reading lamp"));
+  assert.equal(pickedOption("yes", ["Porch light"]), "Porch light");
+  for (const t of ["what's the weather?", "bedroom", "yes"]) assert.equal(pickedOption(t, ["Bedroom 4", "Bedroom 2"]), undefined, t);
+  assert.ok(asksWaiting("what new devices do we have that aren't set up?"));
+  assert.ok(!asksWaiting("what new devices should I buy?"));
+  assert.ok(claimsChange("Done. I have added it."), "\"Done\" with nothing done goes to the bigger model");
 });

@@ -49,6 +49,8 @@ export type LoopOpts = {
   /** The turn isn't done until one of these tools ran ("remember ..." needs a save): if the model stops
    *  without one, it is told `nudge` once and goes on. */
   mustUse?: { tools: string[]; nudge: string };
+  /** Asked after each round of tools: words to end the turn with, in place of the model's own. `alone`: drop what it said before. */
+  settled?: () => { text: string; alone: boolean } | undefined;
   /** Out of steps: one more call that may not use a tool, so what was found still gets said. */
   lastWord?: boolean;
 };
@@ -165,6 +167,12 @@ export async function runLoop(o: LoopOpts): Promise<{ text: string; toolsUsed: s
       const content = (typeof out === "string" ? out : JSON.stringify(out)).slice(0, 20000);
       msgs.push({ role: "tool", tool_call_id: c.id, content });
       if (ok) offerNamed(content);
+    }
+    const end = o.settled?.();
+    if (end) {
+      const sep = said && !end.alone ? "\n\n" : "";
+      emit({ type: "text", delta: sep + end.text });
+      return { text: end.alone ? end.text : (full + sep + end.text).trim(), toolsUsed: used, timings };
     }
     if (said) { full += "\n\n"; emit({ type: "text", delta: "\n\n" }); }
   }

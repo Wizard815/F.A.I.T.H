@@ -89,7 +89,7 @@ const PROMISE = /^\W*(?:(?:sure|okay|ok|certainly|of course)[,.!]?\s+)?(?:i will
 /** "I'll check the list for you", said instead of checking. Only a problem when no tool ran. */
 export const onlyPromised = (answer: string) => PROMISE.test(answer.replace(/[\u2018\u2019]/g, "'"));
 
-const CLAIM = /\b(?:i(?:'ve| have)?(?: just| also)? (?:added|put|removed|deleted|ticked|marked|created|scheduled|set|turned|sent|booked|moved|updated)|(?:has|have) been (?:added|removed|created|scheduled|sent|updated|marked)|(?:is|are) now on (?:the|your) (?:\w+ )?list)\b/i;
+const CLAIM = /^\W*(?:done|all (?:done|set))\b|\b(?:i(?:'ve| have)?(?: just| also)? (?:added|put|removed|deleted|ticked|marked|created|scheduled|set|turned|sent|booked|moved|updated)|(?:has|have) been (?:added|removed|set up|created|scheduled|sent|updated|marked)|(?:is|are) now on (?:the|your) (?:\w+ )?list)\b/i;
 /** The answer says something was changed. True or not is for the caller, who knows whether a tool did it. */
 export const claimsChange = (answer: string) => CLAIM.test(answer.replace(/[\u2018\u2019]/g, "'"));
 export const CLAIM_NUDGE = "No tool changed anything just now, so nothing was done. If I asked for a change, call the right tool for it now. If I didn't, answer again without saying you changed something.";

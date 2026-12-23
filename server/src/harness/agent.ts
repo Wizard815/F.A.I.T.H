@@ -16,7 +16,7 @@ import { ToolRouter } from "./router.js";
 import { ModelGate } from "./gate.js";
 import { check, checked } from "./checker.js";
 import { findTags, HOUSE_APPS, houseZone, mergeTagLists, parseTagList, tagNote } from "../tags.js";
-import { NEW_DEVICES, SETUP, setupLine, setupNudge, wantsSetup } from "../connectors/devices.js";
+import { asksMore, asksWaiting, inTheirWords, NEW_DEVICES, pickedOption, plainSetup, SETUP, setupLine, setupNudge, setupSaid, waitingSaid, wantsSetup, type SetupSaid } from "../connectors/devices.js";
 import { memoryTool, rememberLine, rememberNudge, wantsRemembering } from "./remember.js";
 
 export type AgentEvent = LoopEvent | { type: "confirm"; id: string; summary: string } | { type: "approval"; id: string; summary: string } | { type: "conversation"; id: string }
@@ -236,6 +236,8 @@ export class Agent {
       emit({ type: "text", delta: reply });
       return { conversationId: conv.id, text: reply, toolsUsed: [], pending: [], requests: [], quick: true };
     }
+    const device = await this.setUp(c, text, tools, conv, emit);
+    if (device) return device;
     const change = listChange(text), changed = change && await this.changeList(c, text, change, tools, conv, emit);
     if (changed) return changed;
     const today = homeDay();
@@ -258,6 +260,34 @@ export class Agent {
     if (!reply) return null;
     if (this.lastAsk.size > 200) this.lastAsk.clear();
     this.lastAsk.set(conv.id, { ask: settledOn(ask, out, today), at: Date.now(), text });
+    emit({ type: "tool", name: t.name });
+    this.save(conv.id, "user", text);
+    this.save(conv.id, "assistant", reply);
+    emit({ type: "text", delta: reply });
+    return { conversationId: conv.id, text: reply, toolsUsed: [t.name], pending, requests, quick: true };
+  }
+  private setupAsked = new Map<string, { args: any; said: SetupSaid; at: number }>();
+  /** Keep what a set-up still needs ("which room?"), for the next thing they say. */
+  private noteSetup(convId: string, args: any, said: SetupSaid) {
+    if (this.setupAsked.size > 200) this.setupAsked.clear();
+    if (said.need && said.options?.length) this.setupAsked.set(convId, { args, said, at: Date.now() }); else this.setupAsked.delete(convId);
+  }
+  /** "Add the new light to bedroom 4", said plainly, and the answer to "which one?": the set-up tool through wrap
+   *  (its Yes, the action log), and FAITH's own words about what happened. A small model got the room or name wrong,
+   *  or said it was done when it wasn't. */
+  private async setUp(c: Caller, text: string, tools: Tool[], conv: { id: string }, emit: (e: AgentEvent) => void): Promise<TurnResult | null> {
+    const open = this.setupAsked.get(conv.id);
+    this.setupAsked.delete(conv.id);
+    const plain = plainSetup(text), picked = !plain && open && Date.now() - open.at < 2 * 60_000 ? pickedOption(text, open.said.options!) : undefined;
+    const waiting = !plain && !picked && asksWaiting(text), args = plain ?? (picked ? { ...open!.args, [open!.said.need!]: picked } : {});
+    const t = plain || picked || waiting ? tools.find((x) => x.name === (waiting ? NEW_DEVICES : SETUP) && x.connector === this.registry.ha?.id) : undefined;
+    if (!t) return null;
+    const pending: TurnResult["pending"] = [], requests: TurnResult["requests"] = [];
+    const [w] = this.wrap(c, [t], conv.id, pending, requests, emit);
+    const out: any = await w.run(args).catch((e) => ({ error: String(e?.message || e) }));
+    const said = waiting ? undefined : setupSaid(out), reply = said?.say ?? waitingSaid(out);
+    if (!reply) return null;
+    if (said) this.noteSetup(conv.id, args, said);
     emit({ type: "tool", name: t.name });
     this.save(conv.id, "user", text);
     this.save(conv.id, "assistant", reply);
@@ -474,14 +504,31 @@ export class Agent {
     const held = lean ? new FirstSentence((delta) => emit({ type: "text", delta }), () => looked || !mustLook, () => !untouched()) : undefined;
     const giveUp = () => { if (small && untouched()) { handed.why = "the small model had no answer"; handOver.abort(); } else held?.release(); };
     const heard = held ? (e: AgentEvent) => { if (e.type === "tool") looked = true; if (e.type !== "text") emit(e); else if (held.add(e.delta)) giveUp(); } : emit;
+    // A set-up the model did: FAITH says what happened, from the result, and the turn ends there unless more was asked.
+    const theirs = [...said.slice(-2), text].join("\n"), lastSaid = String([...past].reverse().find((m) => m.role === "assistant" && typeof m.content === "string")?.content ?? "");
+    const setups: SetupSaid[] = []; let settled = false, unfinished = false;
+    const watch = (ts: ReturnType<Agent["wrap"]>) => ts.map((w) => w.name !== SETUP ? w : { ...w, run: async (given: any) => {
+      const args = { ...given, device: inTheirWords(given?.device, theirs, lastSaid) };
+      const out: any = await w.run(args).catch((e) => ({ error: String(e?.message || e) })), said = setupSaid(out);
+      if (said.say) { setups.push(said); unfinished ||= out?.ok !== true; this.noteSetup(conv.id, args, said); }
+      return out;
+    } });
+    const settle = () => {
+      if (!setups.length || (asksMore(text) && !unfinished)) return undefined;
+      settled = true;
+      const alone = !!held && !held.released, say = [...new Set(setups.map((s) => s.say))].join(" ");
+      if (alone) { held!.drop(); held!.release(); }
+      return { text: say, alone };
+    };
     o.act?.level(lean && cfg.lean.model && cfg.lean.model !== cfg.model.model ? 2 : 3);
     const ready = Date.now();
     const run = (again: Msg[] = []) => runLoop({
       thinking: cfg.model.thinking,
       baseUrl: cfg.model.base_url, model: images.length && cfg.model.vision_model ? cfg.model.vision_model : lean && cfg.lean.model ? cfg.lean.model : cfg.model.model, key: envValue(cfg.model.api_key_env, this.env), temperature: cfg.model.temperature, timeoutMs: cfg.model.timeout_s * 1000,
       messages: [{ role: "system", content: system }, ...past, userMsg, ...again],
-      tools: this.wrap(c, fit(small ? [...offered, bigger] : offered), conv.id, pending, requests, shows, seen),
-      callable: offered.length < set.tools.length ? this.wrap(c, fit(set.tools.filter((t) => !offered.includes(t))), conv.id, pending, requests, shows, seen) : undefined, maxRounds: lean ? cfg.lean.max_rounds : cfg.model.max_rounds, onEvent: heard,
+      tools: watch(this.wrap(c, fit(small ? [...offered, bigger] : offered), conv.id, pending, requests, shows, seen)),
+      settled: settle,
+      callable: offered.length < set.tools.length ? watch(this.wrap(c, fit(set.tools.filter((t) => !offered.includes(t))), conv.id, pending, requests, shows, seen)) : undefined, maxRounds: lean ? cfg.lean.max_rounds : cfg.model.max_rounds, onEvent: heard,
       signal: small ? (o.signal ? AbortSignal.any([o.signal, handOver.signal]) : handOver.signal) : o.signal,
       gate: this.gate, background: () => !!o.job?.background,
       lastWord: lean && !small,
@@ -492,7 +539,7 @@ export class Agent {
       result = await run();
       const last = result.text.split("\n\n").at(-1)!;
       // "I've added it" with nothing added: the small model hands over; one that can't is told, once.
-      const unbacked = claimsChange(result.text) && untouched();
+      const unbacked = !settled && claimsChange(result.text) && untouched();
       if (held && !held.released && unbacked) {
         if (small) giveUp();
         else { held.drop(); result = await run([{ role: "assistant", content: result.text }, { role: "user", content: CLAIM_NUDGE }]);
