@@ -10,7 +10,7 @@ export type Act = { level(l: Level): void; job(): void; end(): void };
 
 /** The view a turn belongs to: the wall screen it was asked on (by voice or by touch), else the person. */
 export function activityKey(c: Caller): string | undefined {
-  if (c.channel !== "ha") return undefined;
+  if (c.channel !== "ha" && c.channel !== "voice") return undefined;   // "voice": asked through HA's Assist (a wake word)
   if (c.deviceId?.startsWith("ha:")) return `screen:${c.deviceId.slice(3)}`;
   return c.scope.kind === "person" ? `person:${c.scope.person.id}` : undefined;
 }

@@ -696,7 +696,7 @@ function TalkCard({ api, config }: { api: Api; config: CardConfig }) {
   return (
     <ha-card>
       <div ref={ref} className="talk" role="button" tabIndex={0} aria-label="Talk to the house" onClick={tap} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") tap(); }}>
-        <Emblem size={(config as any).size ?? 72} tone={api.dark ? "dark" : "light"} state={doing.busy ? "thinking" : "idle"} rings={doing.rings} jobs={doing.jobs} />
+        <Emblem size={(config as any).size ?? 96} tone={api.dark ? "dark" : "light"} state={doing.busy ? "thinking" : "idle"} rings={doing.rings} jobs={doing.jobs} />
         <div className="talk-quote">{quote}</div>
       </div>
     </ha-card>

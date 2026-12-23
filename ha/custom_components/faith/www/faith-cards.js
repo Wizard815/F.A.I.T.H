@@ -7748,7 +7748,7 @@ function tp({ api: c, config: a }) {
   return /* @__PURE__ */ l.jsx("ha-card", { children: /* @__PURE__ */ l.jsxs("div", { ref: v, className: "talk", role: "button", tabIndex: 0, "aria-label": "Talk to the house", onClick: f, onKeyDown: (x) => {
     (x.key === "Enter" || x.key === " ") && f();
   }, children: [
-    /* @__PURE__ */ l.jsx(nr, { size: a.size ?? 72, tone: c.dark ? "dark" : "light", state: d.busy ? "thinking" : "idle", rings: d.rings, jobs: d.jobs }),
+    /* @__PURE__ */ l.jsx(nr, { size: a.size ?? 96, tone: c.dark ? "dark" : "light", state: d.busy ? "thinking" : "idle", rings: d.rings, jobs: d.jobs }),
     /* @__PURE__ */ l.jsx("div", { className: "talk-quote", children: o })
   ] }) });
 }

@@ -39,7 +39,7 @@ test("a list asked for by name is that list, where the screen may use it", async
   assert.equal((await ask("household", "what's on the grocery list")).text, "The grocery list is empty.", "its own, without a name");
   read.length = 0;
   script = () => ({ content: "That list isn't on this screen." });
-  await ask("family", "what's in the household groceries");
+  assert.equal((await ask("family", "what's in the household groceries")).text, "I can't open a household grocery list on this screen.");
   assert.deepEqual(read, [], "the Family tablet never reads the couple's list");
   const t = (await A.registry.toolsFor(screen("family"))).tools.find((x) => x.name === "shopping_list")!;
   assert.doesNotMatch(t.description, /household/, "and isn't told about it");
@@ -60,7 +60,7 @@ test("the rings follow the model at work, and every task sent off is a bee", asy
   await ask("household", "how do bees find their way home");
   assert.deepEqual([...new Set(levels)], [2, 3], "small first, then the big one");
   assert.deepEqual([doing().busy, doing().level], [false, 1], "back to one ring");
-  assert.ok(doing().jobs > start);
+  assert.equal(doing().jobs, start + 1, "one bee for the hand-over");
   const n = doing().jobs;
   await ask("household", "what's on the grocery list");
   assert.equal(doing().jobs, n + 1, "a look-up without a model is a task too");
@@ -80,6 +80,10 @@ test("the card hears at once, only about its own screen, and nothing about what 
   assert.equal((await held).json().busy, true);
   assert.ok(Date.now() - t0 < 5000);
   assert.equal((await at("kiosk2", "family")).json().version, other.version, "the other tablet saw nothing");
+  // A wake word question reaches FAITH through HA's Assist, as the tablet's own account.
+  const v = (await at("kiosk1", "household")).json().version;
+  await post("/api/ha/conversation", { text: "tell me about owls", user_id: "kiosk1" });
+  assert.ok((await at("kiosk1", "household")).json().version > v, "spoken questions move the rings too");
   assert.equal((await post("/api/ha/activity", {})).statusCode, 200);
   assert.equal((await post("/api/ha/activity", { user_id: "kiosk2" })).json().version, other.version, "the tablet's own account is enough");
   assert.equal((await A.app.inject({ method: "POST", url: "/api/ha/activity", payload: {} })).statusCode, 401);

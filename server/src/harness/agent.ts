@@ -235,7 +235,11 @@ export class Agent {
     if (!ask || !t) return null;
     const pending: TurnResult["pending"] = [], requests: TurnResult["requests"] = [];
     const [w] = this.wrap(c, [t], conv.id, pending, requests, () => {});
-    const out = await w.run(ask.args).catch(() => undefined), reply = directSay(ask, out, today);
+    let why = "";
+    const out: any = await w.run(ask.args).catch((e) => { why = String(e?.message || e); return undefined; });
+    // A list this screen can't open: say so. A model read out another list and called it that one.
+    const noList = ask.kind === "groceries" && ask.name && /^No shopping list called/.test(why || String(out?.error || ""));
+    const reply = noList ? `I can't open a ${ask.name} grocery list on this screen.` : directSay(ask, out, today);
     if (!reply) return null;
     if (this.lastAsk.size > 200) this.lastAsk.clear();
     this.lastAsk.set(conv.id, { ask: settledOn(ask, out, today), at: Date.now(), text });
@@ -278,7 +282,7 @@ export class Agent {
     const conv = this.conversation(c, o.conversationId, o.extId, o.freshAfterMs);
     const act = this.activity?.begin(c);
     // Each tool FAITH uses is a task sent off: a bee leaves the hive.
-    const emit = (e: AgentEvent) => { if (e.type === "tool") act?.job(); o.onEvent?.(e); };
+    const emit = (e: AgentEvent) => { if (e.type === "tool" && e.name !== BIGGER) act?.job(); o.onEvent?.(e); };
     emit({ type: "conversation", id: conv.id });
     // One turn at a time per conversation: a second message waits for the first's answer, and sees it.
     // A big job lets go when it goes to the background, so quick questions aren't stuck behind it.
@@ -326,6 +330,7 @@ export class Agent {
     // Planning, choosing and writing go straight to the big model (biggerJob): a small one tends to answer them badly.
     if (!full && leanOn(cfg, c, !!o.images?.length) && cfg.lean.model && cfg.lean.model !== cfg.model.model && cfg.lean.escalate && biggerJob(text) && !wantsRemembering(text, cfg.name)) {
       this.timed?.({ caller: c.label, channel: c.channel, lean: true, tools: 0, prompt_chars: 0, setup_ms: Date.now() - began, total_ms: Date.now() - began, rounds: [], handed_over: "a bigger job by its words" });
+      o.act?.job();   // sent to the big model: a task too
       return this.turnIn(o, conv, text, emit, true);
     }
     const set = await this.registry.toolsFor(c);
@@ -425,6 +430,7 @@ export class Agent {
       if (small && !o.signal?.aborted && untouched()) {
         this.timed?.({ caller: c.label, channel: c.channel, lean, tools: offered.length, prompt_chars: system.length, setup_ms: ready - began, total_ms: Date.now() - began, rounds: [],
           handed_over: over ? handed.why || "asked for the bigger model" : `the small model failed: ${(e as Error)?.message || e}` });
+        o.act?.job();
         return this.turnIn(o, conv, text, emit, true);
       }
       if (over) throw new ModelError(502, "FAITH's quick model started on that and then stopped. Ask again.");

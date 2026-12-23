@@ -221,8 +221,19 @@ export class HomeAssistant implements Connector {
         } : undefined,
         strict: write ? async (a: any) => { const r = risky(await targetsOf(t.name, a)); return r.length ? r.some((e) => !safer(t.name, e)) : unknownRisk(a); } : undefined,
         run: async (a: any) => {
+          const others = this.othersLists(caller);
+          if (others.length && /todo_{1,2}get_items$|^(?:[a-z0-9_]+__)?HassShoppingListLastItems$/.test(t.name)) {
+            // Only a list it knows by name, and not another group's. Anything unclear stays shut.
+            let l = this.listNamed(a);
+            if (!l) { // names not learned yet since the start, or a list made since
+              for (const x of (await this.api("GET", "/api/states", undefined, caller)) as State[]) if (x.attributes?.friendly_name) this.names.set(x.entity_id, x.attributes.friendly_name);
+              l = this.listNamed(a);
+            }
+            if (!l || others.includes(l)) return { error: "That list can't be opened on this screen. Don't read out another list instead." };
+          }
           if (write) {
             const ts = await targetsOf(t.name, a);
+            if (ts.some((e) => others.includes(e))) return { error: "That list can't be changed from this screen." };
             const no = ts.filter((e) => !this.controllable(caller, e));
             if (no.length) return { error: `You can't control ${no.map((e) => this.names.get(e) || e).join(", ")} from here.` };
           }
@@ -288,6 +299,21 @@ export class HomeAssistant implements Connector {
     const groups = this.config().groups, mine = caller?.scope.kind === "household" && caller.group ? groups.find((g) => g.id === caller.group) : undefined;
     if (!mine) return this.cfg.shopping_lists;
     return this.cfg.shopping_lists.filter((l) => l === mine.shopping_list || mine.also_lists?.includes(l) || !groups.some((g) => g !== mine && g.shopping_list === l));
+  }
+
+  /** To-do lists that are another group's own (its groceries or chores) and that this screen isn't given:
+   *  HA's own list tools would open them by name, so they're stopped here. */
+  private othersLists(caller: Caller): string[] {
+    const groups = this.config().groups, mine = caller.scope.kind === "household" && caller.group ? groups.find((g) => g.id === caller.group) : undefined;
+    if (!mine) return [];
+    const own = [mine.shopping_list, ...(mine.also_lists ?? []), ...(mine.chore_lists ?? [])];
+    return [...new Set(groups.filter((g) => g !== mine).flatMap((g) => [g.shopping_list, ...(g.chore_lists ?? [])]))].filter((l): l is string => !!l && !own.includes(l));
+  }
+  /** The to-do list HA would open for these words: an exact name or id, or undefined (an alias, a guess). */
+  private listNamed(a: any): string | undefined {
+    const flat = (v: unknown) => String(v ?? "").toLowerCase().replace(/^todo\./, "").replace(/[^a-z0-9]+/g, " ").trim();
+    const said = Object.values(a ?? {}).filter((v) => typeof v === "string").map(flat);
+    return [...new Set([...this.names.keys(), ...this.cfg.shopping_lists])].filter((e) => e.startsWith("todo.")).find((e) => said.includes(flat(e)) || said.includes(flat(this.names.get(e) || "-")));
   }
 
   private async todo(list: string | undefined, caller: Caller) {
