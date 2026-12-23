@@ -107,7 +107,9 @@ The model in `esphome/models/` was trained with sound collections that allow onl
 - **Two nodes hear you.** HA keeps the first one and drops the other, if both wake within two seconds. The one it keeps may not be the closest.
 - **A wall tablet answers too.** HA's rule may not cover the tablets, because they check the wake word their own way. Don't put a node in the same room as a tablet, or turn off wake word listening on that tablet.
 - **The Waveshare board starts with no microphone and dark lights** after it was unplugged. Some boards do this. Press its reset button.
-- **The node can't join Wi-Fi.** These boards only use 2.4 GHz.
+- **The node can't join Wi-Fi.** These boards only use 2.4 GHz. A hidden Wi-Fi name works.
+- **The node is on another network than Home Assistant (an IoT VLAN), and HA doesn't find it.** Discovery doesn't cross networks. Give the node a fixed address, and add it in HA by hand: Add integration → ESPHome → that address. HA must reach it on TCP 6053, and 3232 for updates.
+- **It hears you, but doesn't answer aloud, from another network.** It fetches the answer from HA on TCP 8123: allow that. HA's local address (Settings → System → Network) must be one the node can reach: an IP, not `homeassistant.local`.
 - **Port 10900 has no password.** HA's protocol has none, and the audio isn't encrypted. Keep it on your home network, and never publish it to the internet.
 - **HA changes the protocol.** This is a Labs feature and may change. HA then says "unsupported version", and wakes count without the check.
 
