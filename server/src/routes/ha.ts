@@ -288,6 +288,14 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
     return approvals.decide(c, id, !!(req.body as any)?.approve);
   });
 
+  // ---- setting up a new device: the integration asks what a ticket is for (connectors/devices.ts) ----
+  app.post("/api/ha/devices/ticket", async (req) => {
+    if (x.apiCaller(req).apiKind !== "ha") throw new AuthError(403, "Use a Home Assistant token (`faith token add ha <name>`).");
+    const job = x.registry.ha?.setup.claim(String((req.body as any)?.ticket || ""));
+    if (!job) throw new AuthError(403, "FAITH didn't ask for that, or it was too long ago. Ask FAITH again.");
+    return job;
+  });
+
   // ---- points and rewards ----
   app.post("/api/ha/rewards", async (req) => {
     const c = who(req).caller, p = c.scope.kind === "person" ? c.scope.person : undefined;

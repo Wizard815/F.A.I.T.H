@@ -16,6 +16,7 @@ import { ToolRouter } from "./router.js";
 import { ModelGate } from "./gate.js";
 import { check, checked } from "./checker.js";
 import { findTags, HOUSE_APPS, houseZone, mergeTagLists, parseTagList, tagNote } from "../tags.js";
+import { NEW_DEVICES, SETUP, setupLine, setupNudge, wantsSetup } from "../connectors/devices.js";
 import { memoryTool, rememberLine, rememberNudge, wantsRemembering } from "./remember.js";
 
 export type AgentEvent = LoopEvent | { type: "confirm"; id: string; summary: string } | { type: "approval"; id: string; summary: string } | { type: "conversation"; id: string }
@@ -423,7 +424,11 @@ export class Agent {
     // Their goals file, only in their own view: never a shared screen, a group chat or a speaker on one.
     const goals = c.scope.kind === "person" && !c.audience && !c.speaker ? this.goalsLine?.(c.scope.person.id) : undefined;
     // House tags ([plex], #kitchen, {6:30pm}, "dinner"): named for the model, times worked out (docs/tags.md).
-    const tagged = await this.tagLine(c, text);
+    // "Add the new light to bedroom 4": the same for the set-up tool, or a small model tries the grocery list.
+    const setup = !memory && !o.readOnly && wantsSetup(text) ? set.tools.find((t) => t.name === SETUP) : undefined;
+    // The set-up tool finds the device itself. With the list in front of it, a model picks one when it should ask.
+    if (setup) set.tools = set.tools.filter((t) => t.name !== NEW_DEVICES);
+    const tagged = [await this.tagLine(c, text), setup && setupLine].filter(Boolean).join("\n\n") || undefined;
     // The tablets' questions ("when is trash day?"): what's coming up on the calendars this view may see is already there.
     const soon = leanOn(cfg, c, !!o.images?.length) && set.tools.some((t) => t.name === "calendar_events" && t.connector === this.registry.ha?.id) ? await this.comingUp(c) : undefined;
     const extra = [o.extraSystem, soon, tagged, memory && rememberLine(memory.name), goals && `What ${c.scope.kind === "person" ? c.scope.person.name : "they"} is working toward (their own goals file; keep it in mind, don't recite it):\n${goals}`, house && `How the house is set up (from Home Assistant):\n${house}`].filter(Boolean).join("\n\n") || undefined;
@@ -436,7 +441,8 @@ export class Agent {
     const before = [...past].reverse().find((m) => m.role === "user");
     // The hand-over tool takes one of the small model's lean.max_tools places.
     const picked = await this.router.pick(lean ? withoutTwins(set.tools, text) : set.tools, `${typeof before?.content === "string" ? before.content : ""}\n${text}`, lean, small ? 1 : 0);
-    const offered = memory && !picked.includes(memory) ? [...picked, memory] : picked;
+    const must = memory ?? setup;
+    const offered = must && !picked.includes(must) ? [...picked, must] : picked;
     const fit = (ts: Tool[]) => (lean ? ts.map((t) => slim(t, cfg.lean.describe_chars)) : ts);
     // A photo goes to the vision model (Argos serves it) as an image part.
     // Up to 8: a video sends 6 frames.
@@ -479,7 +485,7 @@ export class Agent {
       signal: small ? (o.signal ? AbortSignal.any([o.signal, handOver.signal]) : handOver.signal) : o.signal,
       gate: this.gate, background: () => !!o.job?.background,
       lastWord: lean && !small,
-      mustUse: memory ? { tools: [memory.name], nudge: rememberNudge(memory.name) } : undefined,
+      mustUse: must ? { tools: [must.name], nudge: memory ? rememberNudge(must.name) : setupNudge } : undefined,
     });
     let result: Awaited<ReturnType<typeof run>>;
     try {
