@@ -229,6 +229,9 @@ export class HomeAssistant implements Connector {
               for (const x of (await this.api("GET", "/api/states", undefined, caller)) as State[]) if (x.attributes?.friendly_name) this.names.set(x.entity_id, x.attributes.friendly_name);
               l = this.listNamed(a);
             }
+            // Another of HA's names for a list ("groceries"): HA says which one it is. More than one stays shut.
+            const said = Object.values(a ?? {}).find((v) => typeof v === "string"), any = d.tools.find((x: any) => /^(?:[a-z0-9_]+__)?HassTurnOn$/.test(x.name));
+            if (!l && said && any) { const ts = await targetsOf(any.name, { name: said, domain: ["todo"] }).catch(() => []); if (ts.length === 1) l = ts[0]; }
             if (!l || others.includes(l)) return { error: "That list can't be opened on this screen. Don't read out another list instead." };
           }
           if (write) {
@@ -301,13 +304,13 @@ export class HomeAssistant implements Connector {
     return this.cfg.shopping_lists.filter((l) => l === mine.shopping_list || mine.also_lists?.includes(l) || !groups.some((g) => g !== mine && g.shopping_list === l));
   }
 
-  /** To-do lists that are another group's own (its groceries or chores) and that this screen isn't given:
+  /** To-do lists that are another group's own (its groceries, chores or own_lists) and that this screen isn't given:
    *  HA's own list tools would open them by name, so they're stopped here. */
   private othersLists(caller: Caller): string[] {
     const groups = this.config().groups, mine = caller.scope.kind === "household" && caller.group ? groups.find((g) => g.id === caller.group) : undefined;
     if (!mine) return [];
-    const own = [mine.shopping_list, ...(mine.also_lists ?? []), ...(mine.chore_lists ?? [])];
-    return [...new Set(groups.filter((g) => g !== mine).flatMap((g) => [g.shopping_list, ...(g.chore_lists ?? [])]))].filter((l): l is string => !!l && !own.includes(l));
+    const own = [mine.shopping_list, ...(mine.also_lists ?? []), ...(mine.chore_lists ?? []), ...(mine.own_lists ?? [])];
+    return [...new Set(groups.filter((g) => g !== mine).flatMap((g) => [g.shopping_list, ...(g.chore_lists ?? []), ...(g.own_lists ?? [])]))].filter((l): l is string => !!l && !own.includes(l));
   }
   /** The to-do list HA would open for these words: an exact name or id, or undefined (an alias, a guess). */
   private listNamed(a: any): string | undefined {

@@ -91,7 +91,7 @@ export async function fakeHa(states: Record<string, { state: string; attributes?
     // The FAITH integration's door to HA's Assist API (assist.py): describe, targets, call.
     if (u.pathname === "/api/faith/assist") {
       const name = (e: string) => states[e]?.attributes?.friendly_name || e;
-      const match = (a: any) => Object.keys(states).filter((e) => (a?.name && name(e).toLowerCase() === String(a.name).toLowerCase()) || (a?.domain && [].concat(a.domain).includes(e.split(".")[0] as never) && !a?.name));
+      const match = (a: any) => Object.keys(states).filter((e) => (a?.name && [name(e), ...((states[e]?.attributes as any)?.fake_aliases ?? [])].some((n) => n.toLowerCase() === String(a.name).toLowerCase())) || (a?.domain && [].concat(a.domain).includes(e.split(".")[0] as never) && !a?.name));
       if (b?.action === "describe") return json({ prompt: `Static Context: An overview of the areas and the devices in this smart home:\n${Object.keys(states).map((e) => `- names: ${name(e)}\n  domain: ${e.split(".")[0]}`).join("\n")}`,
         tools: [...["HassTurnOn", "HassTurnOff", "GetLiveContext"].map((name) => ({ name })), ...(opts.assistTools ?? [])].map((t) => ({ ...t, description: `${t.name} tool`, parameters: { type: "object", properties: { name: { type: "string" }, domain: { type: "array", items: { type: "string" } } } } })) });
       // HA's own sentence matcher (the fast path): a few English sentences, like HA's built-in agent.
