@@ -20,6 +20,7 @@ import { groupOf, policyOf, type Caller } from "../scope.js";
 import { NoteError, type Notes } from "../notes.js";
 import { outside } from "../fence.js";
 import type { Whiteboards } from "../whiteboard.js";
+import type { Activity } from "../activity.js";
 
 export type HaCtx = {
   cfg: () => Config; db: Db; env: NodeJS.ProcessEnv; auth: Auth; agent: Agent; approvals: Approvals; registry: Registry; rewards: Rewards;
@@ -27,6 +28,7 @@ export type HaCtx = {
   /** The browser's own caller (session and paired-screen cookies), for FAITH's web app on a shared screen. */
   caller?: (req: FastifyRequest) => Caller | null | undefined;
   whiteboards?: Whiteboards;
+  activity?: Activity;
 };
 
 const SCREEN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
@@ -102,6 +104,15 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
       cards, apps, home: presence.whoIsHome().home.map(pub),
       layout: { can_arrange: !!p && !fixed, available, order: cards.map((k) => k.id), hidden: mine?.hidden ?? [], saved: !!mine },
     };
+  });
+  // What FAITH is doing on this screen, for the emblem (activity.ts). Held open until something changes.
+  app.post("/api/ha/activity", async (req, reply) => {
+    const b: any = req.body || {}, gone = new AbortController();
+    // The tablet's app knows its HA account but not its screen's name: the account is enough (hub.devices[].ha_user_id).
+    if (!b.screen && b.user_id) { const d = cfg().hub.devices.find((x) => x.ha_user_id === String(b.user_id)); if (d) b.screen = d.id; }
+    const c = who(req).caller;
+    reply.raw.on("close", () => gone.abort());
+    return x.activity!.wait(c, typeof b.since === "number" ? b.since : undefined, 20_000, gone.signal);
   });
   // ---- the family whiteboard (faith-home-card); whiteboard.ts picks the board from the screen or person ----
   app.post("/api/ha/whiteboard", async (req) => {

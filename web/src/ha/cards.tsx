@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client";
 import css from "./cards.css?inline";
 import { DATA_CHANGED, hubSession, makeApi, noticeChange, setDeviceToken, setHubSession, type Api, type CardConfig, type Hass } from "./bridge";
-import { Emblem, type EmblemState } from "../emblem/Emblem";
+import { Emblem, WORKING, type EmblemState } from "../emblem/Emblem";
 import { WallCard } from "./wall";
 import { HomeCard } from "./home";
 
@@ -381,6 +381,39 @@ const FRIENDLY: [RegExp, string][] = [[/get_day|tasks|calendar_events/, "Checked
   [/home_/, "The house"], [/memory_|context_for|wiki|notes/, "The wiki"], [/points|reward/, "Points"], [/skill_load/, "Used a skill"], [/message_send/, "Sent a message"], [/hermes|studio/, "Hermes"], [/coinpile/, "Money"], [/^photos_/, "Photos"]];
 export const friendly = (t: string) => FRIENDLY.find(([r]) => r.test(t))?.[1] ?? t.replace(/_/g, " ");
 
+type Doing = { version: number; busy: boolean; level: 1 | 2 | 3; jobs: number };
+/** What FAITH is doing on this screen, whoever asked and however (a wake word too): rings and bees for the emblem.
+ *  FAITH holds each request open until something changes. The rings stay a moment after the answer. */
+export function useDoing(api: Api) {
+  const [busy, setBusy] = useState(false), [rings, setRings] = useState<1 | 2 | 3>(1), [jobs, setJobs] = useState(0);
+  useEffect(() => {
+    let live = true, base: number | undefined, since: number | undefined, rest: ReturnType<typeof setTimeout> | undefined, wake: (() => void) | undefined;
+    const sleep = (ms: number) => new Promise<void>((r) => { const t = setTimeout(r, ms); wake = () => { clearTimeout(t); r(); }; });
+    const seen = () => { if (!document.hidden) wake?.(); };
+    document.addEventListener("visibilitychange", seen);
+    (async () => {
+      while (live) {
+        if (document.hidden) { base = since = undefined; await sleep(60_000); continue; }
+        try {
+          const d = await api.call<Doing>("/api/ha/activity", since === undefined ? {} : { since });
+          if (!live) return;
+          if (!d.version) { await sleep(60_000); continue; }   // a view with nothing to follow
+          // Bees fly for what happens from now on, not for what happened before the page opened (or FAITH restarted).
+          if (base === undefined || d.jobs < base) base = d.jobs;
+          since = d.version; setBusy(d.busy); setJobs(d.jobs - base);
+          clearTimeout(rest);
+          if (d.busy) setRings(d.level); else rest = setTimeout(() => setRings(1), 4000);
+        } catch (e: any) {
+          if (!live || /can't call|not found/i.test(e?.message ?? "")) return;   // an older FAITH or integration: one ring, as ever
+          setBusy(false); setRings(1); base = since = undefined; await sleep(15_000);
+        }
+      }
+    })();
+    return () => { live = false; clearTimeout(rest); wake?.(); document.removeEventListener("visibilitychange", seen); };
+  }, [api]);
+  return { busy, rings, jobs };
+}
+
 let audioCtx: AudioContext | undefined;
 const ac = () => (audioCtx ??= new AudioContext());
 const meter = (an: AnalyserNode) => { const a = new Uint8Array(an.fftSize); an.getByteTimeDomainData(a); let s = 0; for (const v of a) s += ((v - 128) / 128) ** 2; return Math.min(1, Math.sqrt(s / a.length) * 4); };
@@ -438,9 +471,11 @@ export function useChat(api: Api, speak: boolean, lead = "") {
   };
   const answer = (id: string, approve: boolean) => api.call(`/api/ha/confirm/${id}`, { approve }).then((r: any) => setLines((l) => l.map((x) => (x.confirm?.id === id ? { ...x, confirm: { ...x.confirm, done: r.text } } : x)))).catch((e) => setLines((l) => [...l, { text: e.message }]));
   const level = useCallback(() => (an.current ? meter(an.current) : undefined), []);
-  const state: EmblemState = rec ? "listening" : busy ? "thinking" : talking || (!speak && Date.now() - said < 3000) ? "speaking" : "idle";
+  const doing = useDoing(api);
+  const state: EmblemState = rec ? "listening" : busy || doing.busy ? "thinking" : talking || (!speak && Date.now() - said < 3000) ? "speaking" : "idle";
+  const thinking = `Thinking…${state === "thinking" && doing.busy ? WORKING[doing.rings].replace(", ", " ") : ""}`;
   const fresh = () => { conv.current = null; setLines([]); };
-  return { lines, busy, rec, state, level, send, mic, answer, fresh };
+  return { lines, busy, rec, state, rings: doing.rings, jobs: doing.jobs, thinking, level, send, mic, answer, fresh };
 }
 
 /** Photos an answer showed (Immich), fetched through FAITH with the asker's own key.
@@ -528,7 +563,7 @@ function ChatCard({ api, config }: { api: Api; config: CardConfig }) {
   useEffect(() => { end.current?.scrollIntoView({ block: "nearest" }); }, [c.lines]);
   return (
     <ha-card>
-      <div className="head"><Emblem className="emblem" size={56} tone={api.dark ? "dark" : "light"} state={c.state} level={c.level} /><h2>{config.title ?? "Ask FAITH"}</h2>{c.lines.length > 0 && <div className="right"><button className="ghost" onClick={c.fresh}>New</button></div>}</div>
+      <div className="head"><Emblem className="emblem" size={56} tone={api.dark ? "dark" : "light"} state={c.state} rings={c.rings} jobs={c.jobs} level={c.level} /><h2>{config.title ?? "Ask FAITH"}</h2>{c.lines.length > 0 && <div className="right"><button className="ghost" onClick={c.fresh}>New</button></div>}</div>
       <div className="chat" role="log" aria-live="polite" aria-label="Conversation with FAITH">
         {!c.lines.length && <div className="empty">What's on today? What's for dinner? Add milk to the list. Turn off the lights.</div>}
         {c.lines.map((l, i) => l.confirm || l.waiting ? <Held key={i} l={l} answer={c.answer} /> : (
@@ -571,7 +606,7 @@ export function HubCard({ api, config }: { api: Api; config: CardConfig }) {
   const held = c.lines.filter((l) => (l.confirm && !l.confirm.done) || l.waiting).slice(-2);
   const next = data?.cards.flatMap((k) => (k.kind === "schedule" ? k.items ?? [] : [])).find((i) => !i.done && upcoming(i.time, now));
   const size = Number(config.size) || 300;
-  const hint = c.rec ? "Listening… tap FAITH to send" : c.busy ? "Thinking…" : c.state === "speaking" ? "" : "Tap FAITH to talk";
+  const hint = c.rec ? "Listening… tap FAITH to send" : c.state === "thinking" ? c.thinking : c.state === "speaking" ? "" : "Tap FAITH to talk";
 
   return (
     <ha-card class="hub">
@@ -593,7 +628,7 @@ export function HubCard({ api, config }: { api: Api; config: CardConfig }) {
         <div className="hello">{greeting(now)}, <em>{me ? me.name : "Everyone"}</em>.</div>
         {(next || !!data?.home?.length) && <div className="meta">{[next ? `Next: ${niceTime(next.time)} ${next.title}` : "", data?.home?.length ? `Home now: ${data.home.map((p) => p.name).join(", ")}` : ""].filter(Boolean).join(" · ")}</div>}
         <button className="orb" onClick={c.mic} disabled={c.busy} aria-label={c.rec ? "Stop and send" : "Talk to FAITH"}>
-          <Emblem size={size} tone={api.dark ? "dark" : "light"} state={c.state} level={c.level} />
+          <Emblem size={size} tone={api.dark ? "dark" : "light"} state={c.state} rings={c.rings} jobs={c.jobs} level={c.level} />
         </button>
         {hint && <div className="hint">{hint}</div>}
         {heard && !c.rec && <div className="heard">“{heard.text}”</div>}
@@ -655,13 +690,13 @@ function RewardsCard({ api, config }: { api: Api; config: CardConfig }) {
 const TALK_LINES = ["Ask me anything about home.", "What's for dinner? Just ask.", "Need something added to the list?", "Ask what's coming up this week.", "I can check if Plex is up.", "Tap and talk. I'm listening.", "Ask about the weather today."];
 function TalkCard({ api, config }: { api: Api; config: CardConfig }) {
   const quote = (config as any).quote ?? TALK_LINES[Math.floor(Date.now() / 86_400_000) % TALK_LINES.length];
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLDivElement>(null), doing = useDoing(api);
   const tap = () => ref.current?.dispatchEvent(new CustomEvent("hass-action", { bubbles: true, composed: true,
     detail: { config: { tap_action: { action: "assist", pipeline_id: (config as any).pipeline_id, start_listening: true } }, action: "tap" } }));
   return (
     <ha-card>
       <div ref={ref} className="talk" role="button" tabIndex={0} aria-label="Talk to the house" onClick={tap} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") tap(); }}>
-        <Emblem size={(config as any).size ?? 72} tone={api.dark ? "dark" : "light"} state="idle" />
+        <Emblem size={(config as any).size ?? 72} tone={api.dark ? "dark" : "light"} state={doing.busy ? "thinking" : "idle"} rings={doing.rings} jobs={doing.jobs} />
         <div className="talk-quote">{quote}</div>
       </div>
     </ha-card>

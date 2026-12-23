@@ -17,7 +17,7 @@ const raw = (groups: any[]) => ({
     calendars: [{ entity: "calendar.household", name: "Household", private: true, person: "wizard" }, { entity: "calendar.family", name: "Family" }] }],
 });
 const GROUPS = [
-  { id: "household", members: ["wizard"], shopping_list: "todo.household_groceries", calendars: ["calendar.household", "calendar.family"], chore_lists: ["todo.household_chores", "todo.family_chores"] },
+  { id: "household", members: ["wizard"], shopping_list: "todo.household_groceries", also_lists: ["todo.family_groceries"], calendars: ["calendar.household", "calendar.family"], chore_lists: ["todo.household_chores", "todo.family_chores"] },
   { id: "family", members: ["wizard"], shopping_list: "todo.family_groceries", calendars: ["calendar.family"], chore_lists: ["todo.family_chores"] },
 ];
 const screen = (group?: string): Caller => ({ scope: { kind: "household" }, channel: "ha", deviceId: `ha:${group ?? "hall"}`, group, label: `household on ${group ?? "hall"}` });
@@ -74,7 +74,7 @@ test("\"grocery list\" means the screen's own list, whatever the model writes in
     assert.equal((r.out as any).list, "todo.household_groceries", list);
   }
   const named = await A.agent.runTool(screen("household"), "shopping_list", { list: "family groceries" });
-  assert.equal((named.out as any).list, "todo.family_groceries", "a real name still picks that list");
+  assert.equal((named.out as any).list, "todo.family_groceries", "a real name still picks that list, where also_lists allows it");
 });
 
 test("a lean question gets what's coming up on the screen's own calendars, both models", async () => {

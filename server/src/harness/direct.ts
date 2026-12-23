@@ -4,7 +4,7 @@
  *  seconds or more. Only plain questions match; anything with more to it goes to a model. */
 
 export type Direct =
-  | { kind: "groceries"; tool: "shopping_list"; args: Record<string, unknown> }
+  | { kind: "groceries"; tool: "shopping_list"; args: Record<string, unknown>; name?: string }
   | { kind: "item"; tool: "shopping_list"; args: Record<string, unknown>; words: string[]; said: string }
   | { kind: "weather"; tool: "board_weather"; args: Record<string, unknown>; day?: string; about?: "rain" | "coat" }
   | { kind: "days"; tool: "calendar_events"; args: { start: string; days: number }; label: string; calendar?: string }
@@ -105,6 +105,10 @@ export function askedBefore(text: string, today: string): Direct | undefined {
     : { kind: "days", tool: "calendar_events", args: { start: s.start, days: s.days }, label: s.label };
 }
 
+/** Asking to see money: accounts, spending, subscriptions, bills. Not "add pay the bills to the list". */
+export const asksMoney = (text: string) => /\b(?:subscriptions?|money tab|bank (?:account|balance)|account balances?|budgets?|transactions?|coinpile|firefly|credit card|(?:how much|what) (?:money|did (?:we|i) spend|have (?:we|i) spent|do (?:we|i) owe)|bills? (?:are |is )?(?:due|upcoming|coming)|(?:upcoming|unpaid) bills)\b/i.test(text)
+  && !/^\W*(?:please )?(?:add|put|remind|remember|note|create|schedule|cancel)\b/i.test(text);
+
 const SMALL = new Set("the a an our my next is day days it on in for of to event s".split(" "));
 const stem = (w: string) => w.replace(/(?:ing|es|s)$/, "");
 const wordsOf = (t: string) => t.toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/'s\b/g, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(stem);
@@ -119,6 +123,9 @@ export function directAsk(text: string, today: string, last?: Direct): Direct | 
     || /^what (?:groceries do we need|do we need (?:to (?:buy|get)|(?:from|at) the (?:grocery )?store)|are we out of|should (?:i|we) (?:buy|get|pick up) (?:from|at) the (?:grocery )?store)$/.test(q)
     || /^(?:do (?:we|i|you) need |is there |are we out of |need )?(?:anything|any groceries|something)(?: we need)?(?: to (?:buy|get))?(?: (?:from|at) the (?:grocery )?store| on the (?:grocery|shopping) list)$/.test(q)
     || /^(?:do we need (?:any )?groceries|are we out of anything)$/.test(q)) return { kind: "groceries", tool: "shopping_list", args: {} };
+  // A list by its name: "what is in the family groceries?". The tool decides whether this screen may see it.
+  const named = q.match(/^(?:what(?:'s| is| do we have)|show me|read(?: me)?|tell me what's)(?: on| in)? (?:the |our )?([a-z]+)(?:'s)? (?:grocery|groceries|shopping)(?: list)?(?: right now)?$/);
+  if (named && !SMALL.has(named[1])) return { kind: "groceries", tool: "shopping_list", args: { list: named[1] }, name: named[1] };
   const item = q.match(/^(?:is|are|do we have) (?:there )?(?:any )?(.+?) (?:already )?on (?:the|our) (?:grocery |shopping )?list$/) ?? q.match(/^do we need (?:any |more |any more )?(?!to\b|an? )(.+)$/);
   if (item && !/\b(?:and|or|anything|something|on|for|to|at)\b/.test(item[1])) {
     const words = wordsOf(item[1]).filter((w) => !SMALL.has(w));
@@ -188,8 +195,8 @@ export function directSay(a: Direct, out: any, today: string): string | undefine
   if (!out || typeof out !== "object" || out.error || (Array.isArray(out.errors) && out.errors.length)) return undefined;
   if (a.kind === "groceries") {
     if (!Array.isArray(out.items)) return undefined;
-    const items = out.items.map((i: any) => String(i.item)), max = 15;
-    return !items.length ? "The grocery list is empty." : items.length > max ? `There are ${items.length} things on the grocery list: ${items.slice(0, max).join(", ")}, and ${items.length - max} more.` : `On the grocery list: ${join(items)}.`;
+    const items = out.items.map((i: any) => String(i.item)), max = 15, which = `${a.name ? `${a.name} ` : ""}grocery list`;
+    return !items.length ? `The ${which} is empty.` : items.length > max ? `There are ${items.length} things on the ${which}: ${items.slice(0, max).join(", ")}, and ${items.length - max} more.` : `On the ${which}: ${join(items)}.`;
   }
   if (a.kind === "item") {
     if (!Array.isArray(out.items)) return undefined;

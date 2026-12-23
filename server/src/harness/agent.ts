@@ -7,9 +7,10 @@ import { quickRead } from "../connectors/homeassistant.js";
 import { newId } from "../secrets.js";
 import { scopeKey, speakerLabel, who, type Caller } from "../scope.js";
 import { ModelError, runLoop, type LoopEvent, type Msg, type Timing } from "./llm.js";
-import { askedBefore, dateNote, directAsk, directSay, settledOn, type Direct } from "./direct.js";
+import { askedBefore, asksMoney, dateNote, directAsk, directSay, settledOn, type Direct } from "./direct.js";
 import { clockLine, systemPrompt } from "./prompt.js";
 import { biggerJob, claimsChange, CLAIM_NUDGE, FirstSentence, gaveUp, onlyPromised, withoutTwins, leanOn, leanPrompt, slim } from "./lean.js";
+import type { Act, Activity } from "../activity.js";
 import { ToolRouter } from "./router.js";
 import { ModelGate } from "./gate.js";
 import { check, checked } from "./checker.js";
@@ -24,7 +25,9 @@ export type TurnOpts = { caller: Caller; text: string; images?: string[]; conver
   /** The text was heard (an Omi recording), not said to FAITH: every change waits for the person's own Yes. */
   heard?: boolean;
   /** Reading only (the morning brief): the model gets no tool that changes anything. */
-  readOnly?: boolean };
+  readOnly?: boolean;
+  /** This turn on the emblem (activity.ts); set by turn(). */
+  act?: Act };
 /** The small model's way to hand a question to the big one (lean.escalate). */
 export const BIGGER = "ask_bigger_model";
 export const LATER = "This one's a bigger job. I'll send you the answer when it's done.";
@@ -35,6 +38,8 @@ export type TurnResult = { conversationId: string; text: string; toolsUsed: stri
   quick?: boolean };
 
 const NOT_DONE = "I didn't manage to do that, so nothing has changed. Try saying it another way.";
+const MONEY = /^(?:coinpile|firefly)_/;
+const SIGN_IN = "I can't show money on a shared screen. Sign in to FAITH on this screen and ask there, or ask me on your own phone.";
 /** Today at home, YYYY-MM-DD. */
 const homeDay = () => new Intl.DateTimeFormat("en-CA", { timeZone: houseZone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const PENDING_TTL = 10 * 60_000;
@@ -49,6 +54,8 @@ export class Agent {
   timed?: (t: { caller: string; channel: string; lean: boolean; tools: number; prompt_chars: number; setup_ms: number; total_ms: number; rounds: Timing[]; handed_over?: string }) => void;
   /** The person's own goals file, short (set by app.ts). */
   goalsLine?: (personId: string) => string | undefined;
+  /** What the emblem shows while a turn runs (set by app.ts). */
+  activity?: Activity;
   constructor(private db: Db, private cfg: () => Config, private registry: Registry, private env: NodeJS.ProcessEnv = process.env, private approvals?: Approvals) {
     this.router = new ToolRouter(cfg, env, (m) => console.warn(m));
   }
@@ -265,16 +272,19 @@ export class Agent {
   }
 
   async turn(o: TurnOpts): Promise<TurnResult> {
-    const cfg = this.cfg(), c = o.caller, emit = o.onEvent ?? (() => {});
+    const c = o.caller;
     const text = String(o.text || "").trim();
     if (!text) throw new ModelError(400, "Say something first.");
     const conv = this.conversation(c, o.conversationId, o.extId, o.freshAfterMs);
+    const act = this.activity?.begin(c);
+    // Each tool FAITH uses is a task sent off: a bee leaves the hive.
+    const emit = (e: AgentEvent) => { if (e.type === "tool") act?.job(); o.onEvent?.(e); };
     emit({ type: "conversation", id: conv.id });
     // One turn at a time per conversation: a second message waits for the first's answer, and sees it.
     // A big job lets go when it goes to the background, so quick questions aren't stuck behind it.
     const release = await this.lockConversation(conv.id);
     if (o.job) o.job.release = release;
-    try { return await this.turnIn(o, conv, text, emit); } finally { release(); }
+    try { return await this.turnIn({ ...o, act }, conv, text, emit); } finally { release(); act?.end(); }
   }
 
   /** The tags in what they said, as a line for the prompt; undefined when there are none.
@@ -307,6 +317,12 @@ export class Agent {
   private async turnIn(o: TurnOpts, conv: { id: string; fresh: boolean }, text: string, emit: (e: AgentEvent) => void, full = false): Promise<TurnResult> {
     const cfg = this.cfg(), c = o.caller, began = Date.now();
     if (!full && !o.images?.length && !o.history && !o.heard && !o.readOnly) { const q = await this.quick(c, text, conv, emit); if (q) return q; }
+    // Money on a shared screen: say why there's none to see, instead of a model finding "no subscriptions" on the calendar.
+    if (!full && !o.images?.length && !o.heard && leanOn(cfg, c) && c.scope.kind === "household" && asksMoney(text) && this.registry.hasMoney() && !(await this.registry.toolsFor(c)).tools.some((t) => MONEY.test(t.name))) {
+      this.save(conv.id, "user", text); this.save(conv.id, "assistant", SIGN_IN);
+      emit({ type: "text", delta: SIGN_IN });
+      return { conversationId: conv.id, text: SIGN_IN, toolsUsed: [], pending: [], requests: [], quick: true };
+    }
     // Planning, choosing and writing go straight to the big model (biggerJob): a small one tends to answer them badly.
     if (!full && leanOn(cfg, c, !!o.images?.length) && cfg.lean.model && cfg.lean.model !== cfg.model.model && cfg.lean.escalate && biggerJob(text) && !wantsRemembering(text, cfg.name)) {
       this.timed?.({ caller: c.label, channel: c.channel, lean: true, tools: 0, prompt_chars: 0, setup_ms: Date.now() - began, total_ms: Date.now() - began, rounds: [], handed_over: "a bigger job by its words" });
@@ -374,6 +390,7 @@ export class Agent {
     const held = lean ? new FirstSentence((delta) => emit({ type: "text", delta }), () => looked || !mustLook, () => !untouched()) : undefined;
     const giveUp = () => { if (small && untouched()) { handed.why = "the small model had no answer"; handOver.abort(); } else held?.release(); };
     const heard = held ? (e: AgentEvent) => { if (e.type === "tool") looked = true; if (e.type !== "text") emit(e); else if (held.add(e.delta)) giveUp(); } : emit;
+    o.act?.level(lean && cfg.lean.model && cfg.lean.model !== cfg.model.model ? 2 : 3);
     const ready = Date.now();
     const run = (again: Msg[] = []) => runLoop({
       thinking: cfg.model.thinking,

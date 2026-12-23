@@ -283,8 +283,15 @@ export class HomeAssistant implements Connector {
     return own && this.cfg.shopping_lists.includes(own) ? own : this.cfg.shopping_lists[0];
   }
 
+  /** The lists this caller may use: on a group's screen, never another group's own list unless also_lists names it. */
+  private listsFor(caller?: Caller) {
+    const groups = this.config().groups, mine = caller?.scope.kind === "household" && caller.group ? groups.find((g) => g.id === caller.group) : undefined;
+    if (!mine) return this.cfg.shopping_lists;
+    return this.cfg.shopping_lists.filter((l) => l === mine.shopping_list || mine.also_lists?.includes(l) || !groups.some((g) => g !== mine && g.shopping_list === l));
+  }
+
   private async todo(list: string | undefined, caller: Caller) {
-    const lists = this.cfg.shopping_lists;
+    const lists = this.listsFor(caller);
     if (!list) return this.defaultList(caller);
     const want = list.toLowerCase().trim();
     // "Grocery list" is what people (and small models) call this screen's own list, not a list's name.
@@ -387,7 +394,7 @@ export class HomeAssistant implements Connector {
     }
 
     if (this.cfg.shopping_lists.length) {
-      add({ name: "shopping_list", write: false, description: `Items on a shopping list (Mealie, through Home Assistant). Lists: ${this.cfg.shopping_lists.join(", ")}; the default here is ${this.defaultList(caller)}.`,
+      add({ name: "shopping_list", write: false, description: `Items on a shopping list (Mealie, through Home Assistant). Lists: ${this.listsFor(caller).join(", ")}; the default here is ${this.defaultList(caller)}.`,
         parameters: { type: "object", properties: { list: { type: "string" }, include_done: { type: "boolean", description: "Only when asked what was already bought." } }, additionalProperties: false },
         run: async (a) => {
           const entity = await this.todo(a?.list, caller);

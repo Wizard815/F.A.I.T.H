@@ -52,6 +52,8 @@ lean:
 - **"I don't know" goes to the big model.** The small model's first sentence is held back. If it says it doesn't have the information, the big model answers and the person never sees the first try. This costs the big model's time when nobody knows the answer.
 - Running out of steps, or "I'll check that for you" without checking, goes to the big model too.
 - On the lean channels both models get the next two weeks of the calendars that view may see, a line a day. "When is trash day?" then needs no tool.
+- **Money on a shared screen** gets "sign in to FAITH" straight away. Without that, a model looked at the tasks and said there were no subscriptions.
+- **A list by its name** ("what's in the family groceries?") is that list. A group's screen can only open another group's own list when `groups[].also_lists` names it.
 - **"I've added it" has to be true.** If no tool changed anything, the small model's claim is held back and the big model takes over. With `escalate: false`, the model is told once and then FAITH says plainly that nothing changed. Out of steps, it gets one last call without tools to say what it found.
 - The small model gets the next seven days with their dates, so it doesn't work out weekdays itself.
 - `ask_bigger_model` takes one of the `max_tools` places.

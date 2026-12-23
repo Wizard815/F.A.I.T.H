@@ -220,9 +220,11 @@ export type HubDevice = {
  *  (group_token_env; never the household's), and no changes. */
 /** shopping_list: this group's own list (a todo.* in the homeassistant connector's shopping_lists). On a
  *  screen bound to the group, "the grocery list" means it (Kiosk 1 = Household groceries, not Mealie's).
+ *  also_lists: other groups' lists this screen may use when they're asked for by name ("the family groceries" on Kiosk 1).
+ *  Any other group's own list is refused there.
  *  calendars: the only calendars that screen shows (from the homeassistant connector's calendars), a private one too if it's named.
  *  chore_lists: todo.* lists that screen shows as its chores, instead of ALLGlance's. */
-export type Group = { id: string; name: string; members: string[]; guest?: boolean; shopping_list?: string; calendars?: string[]; chore_lists?: string[] };
+export type Group = { id: string; name: string; members: string[]; guest?: boolean; shopping_list?: string; also_lists?: string[]; calendars?: string[]; chore_lists?: string[] };
 
 export type Card = { id: string; title: string; tool?: string; args?: Record<string, unknown>; who: "anyone" | "person" | "household"; people?: string[]; roles?: PolicyName[]; builtin?: "today" | "chores" | "meals" | "shopping" | "home" | "approvals" };
 
@@ -570,12 +572,14 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
       const lists = (connectors.find((c) => c.type === "homeassistant") as any)?.shopping_lists ?? [];
       if (!lists.includes(shop)) throw new ConfigError(`groups.${id}.shopping_list: "${shop}" isn't in the homeassistant connector's shopping_lists (${lists.join(", ") || "none"}). Add it there too.`);
     }
+    const also = list(g.also_lists), shops = (connectors.find((c) => c.type === "homeassistant") as any)?.shopping_lists ?? [], noList = also.find((e) => !shops.includes(e));
+    if (noList) throw new ConfigError(`groups.${id}.also_lists: "${noList}" isn't in the homeassistant connector's shopping_lists (${shops.join(", ") || "none"}). Add it there too.`);
     const cals = g.calendars != null ? list(g.calendars) : undefined, known = ((connectors.find((c) => c.type === "homeassistant") as any)?.calendars ?? []).map((c: WallCalendar) => c.entity);
     const noCal = cals?.find((e) => !known.includes(e));
     if (noCal) throw new ConfigError(`groups.${id}.calendars: "${noCal}" isn't in the homeassistant connector's calendars (${known.join(", ") || "none"}). Add it there too.`);
     const chores = g.chore_lists != null ? list(g.chore_lists) : undefined, badChore = chores?.find((e) => !/^todo\.[a-z0-9_]+$/.test(e));
     if (badChore) throw new ConfigError(`groups.${id}.chore_lists: "${badChore}" isn't a to-do list (todo.family_chores).`);
-    return { id, name: str(g.name, id), members, ...(guest ? { guest } : {}), ...(shop ? { shopping_list: shop } : {}), ...(cals ? { calendars: cals } : {}), ...(chores ? { chore_lists: chores } : {}) };
+    return { id, name: str(g.name, id), members, ...(guest ? { guest } : {}), ...(shop ? { shopping_list: shop } : {}), ...(also.length ? { also_lists: also } : {}), ...(cals ? { calendars: cals } : {}), ...(chores ? { chore_lists: chores } : {}) };
   });
   const dupG = groups.map((g) => g.id).find((id, i, a) => a.indexOf(id) !== i);
   if (dupG) throw new ConfigError(`Two groups have the id "${dupG}".`);

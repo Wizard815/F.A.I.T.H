@@ -112,11 +112,11 @@ export class WyomingStt {
     }
   }
 
-  /** The words, and (when voice ID is on) who said them. */
+  /** The words, and (once someone has taught FAITH their voice) who said them. */
   async hear(audio: Buffer, from?: string) {
     const [text, print] = await Promise.all([
       transcribe(this.d.cfg(), this.d.env, audio, "audio/wav").catch((e) => { this.d.log.warn({ err: e.message }, "wyoming: speech-to-text failed"); return ""; }),
-      this.d.voices.enabled() ? this.d.voices.voiceprint(audio, "audio/wav").catch(() => undefined) : Promise.resolve(undefined),
+      this.d.voices.taught() ? this.d.voices.voiceprint(audio, "audio/wav").catch(() => undefined) : Promise.resolve(undefined),
     ]);
     // Keep the voiceprint, not a name: the camera next to the satellite may still have a say (voice.ts decide).
     if (text && print) this.d.voices.remember(text, print.embedding, print.ai);
