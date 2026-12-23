@@ -27,7 +27,7 @@ export function sayDay(day: string, today: string) {
 
 /** The days a phrase means: "today", "friday", "this week", "christmas", "december 28". */
 function span(phrase: string, today: string): { start: string; days: number; label: string } | undefined {
-  const p = phrase.trim().replace(/^(?:on|for|over|during|at|by)\s+/, "").replace(/^the\s+/, "").replace(/^(?:this )?coming\s+/, "").replace(/\s+(?:morning|afternoon|evening|night)$/, "");
+  const p = phrase.trim().replace(/^(?:on|for|over|during|at|by)\s+/, "").replace(/^the\s+/, "").replace(/^(?:this )?coming\s+(?=week$)/, "this ").replace(/^(?:this )?coming\s+/, "").replace(/\s+(?:morning|afternoon|evening|night)$/, "");
   const one = (start: string) => ({ start, days: 1, label: sayDay(start, today) });
   if (p === "day after tomorrow") return one(plus(today, 2));
   // "The day after Christmas", "the day before the 28th", "a week from Wednesday".
@@ -140,7 +140,7 @@ export function directAsk(text: string, today: string, last?: Direct): Direct | 
   if (rain) return wx(rain[1], "rain");
   const coat = q.match(/^(?:do (?:i|we) need|should (?:i|we) (?:take|bring|wear|grab)) a (?:jacket|coat|sweater)(?: (.+))?$/);
   if (coat) return wx(coat[1]?.replace(/^(?:outside|out)\s*/, ""), "coat");
-  const fore = q.match(/^(?:what(?:'s| is| will)|how(?:'s| is)) the (?:weather|forecast)(?: be)?(?: like| look(?:ing)? like)? (.+)$/);
+  const fore = q.match(/^(?:what(?:'s| is| will)|how(?:'s| is))(?: (?:it )?(?:going to|gonna) be)? the (?:weather|forecast)(?: (?:going to |gonna )?be)?(?: like| look(?:ing)? like)? (.+)$/);
   if (fore && !/^(?:outside|out|right now|now|today|outdoors)/.test(fore[1])) return wx(fore[1]);
   if (/^(?:what(?:'s| is) the (?:temperature|temp|weather)(?: like)?|what temp(?:erature)? is it|how (?:cold|hot|warm) is it|how(?:'s| is) the weather)(?: outside| outdoors| out| out there)?(?: right now| now| today)?$/.test(q)
     // "What's the temperature" alone may mean the thermostat.
@@ -162,6 +162,8 @@ export function directAsk(text: string, today: string, last?: Direct): Direct | 
     if (!s) return undefined;
     return last.kind === "weather" ? (s.days === 1 ? { ...last, day: s.start } : undefined) : { ...last, args: { start: s.start, days: s.days }, label: s.label };
   }
+  // "What about this coming week?" out of the blue: several days can only be the calendar.
+  if (more && !last) { const s = span(more[1], today); if (s && s.days > 1) return { kind: "days", tool: "calendar_events", args: { start: s.start, days: s.days }, label: s.label }; }
   const when = q.match(/^(?:when(?:'s| is)|what day is) (.+)$/)
     ?? (/\b(?:trash|garbage|recycling|bins?)\b/.test(q) ? q.match(/^(?:when|what day) (?:does|do|is|should) (?:we |i |the )?(?:(?:take|put|roll) (?:out )?(?:the )?)?((?:trash|garbage|recycling|bins?)(?: cans?)?)(?: (?:go|get|be) .*| out| come| picked up| day)?$/) : null);
   if (when && !/\b(?:dinner|lunch|breakfast|home|best|good|due|over|open|close|you|i|he|she|they|and|or|after|before|if)\b/.test(when[1])) {
@@ -190,8 +192,45 @@ const at = (e: Ev) => {
   return ` at ${h % 12 || 12}${m[2] === "00" ? "" : ":" + m[2]} ${h < 12 ? "AM" : "PM"}`;
 };
 
+/** Putting things on the grocery list or taking them off, in so many words. `whole` is what was named as one
+ *  thing ("mac and cheese"), `items` the same split up. Undefined for anything a model should read. */
+export type ListChange = { op: "add" | "done"; whole: string; items: string[]; list?: string };
+const PAIRS = /\b(?:mac(?:aroni)? and cheese|half and half|salt and (?:pepper|vinegar)|peanut butter and jelly|pork and beans|cookies and cream|surf and turf|head and shoulders|arm and hammer|m and ms?|a and w)\b/;
+export function listChange(text: string): ListChange | undefined {
+  const q = text.toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ").trim().replace(/^(?:hey|ok|okay|hi) \w+[,.!]? /, "").replace(/[?.!]+$/, "")
+    .replace(/,? (?:please|for me|thanks)$/, "").replace(/^(?:(?:so|um|please|and|then|also),? )+/, "").replace(/^(?:(?:can|could|will|would) you |i need you to |go ahead and )(?:please )?/, "").trim();
+  if (q.length > 140) return undefined;
+  const m = q.match(/^(add|put|remove|delete|erase|take|cross|check|tick|mark) (?:off )?(.+?) (to|on|onto|from|off(?: of)?) (?:the |our |my )?(?:([a-z]+)(?:'s)? )?(?:grocery|groceries|shopping)(?: list)?$/);
+  if (!m || (m[4] && SMALL.has(m[4]))) return undefined;
+  const op = /^(?:add|put)$/.test(m[1]) ? "add" : "done", onto = /^(?:to|on|onto)$/.test(m[3]);
+  if (op === "add" ? !onto : onto && !/^(?:cross|check|tick|mark)$/.test(m[1])) return undefined;
+  const clean = (s: string) => s.replace(/^(?:and |the |some |any |a |an |more )+/, "").replace(/ off$/, "").trim(), whole = clean(m[2]);
+  // "Everything", "it", "the last two", or a sentence in there: a model reads it.
+  if (!whole || /\b(?:everything|all|both|it|them|that|those|these|last|first|other|rest|same|except|but|if|when|then|we|i|you|what|whatever|remove|add|instead)\b/.test(whole)) return undefined;
+  const items = PAIRS.test(whole) ? (whole.replace(PAIRS, "") ? [] : [whole]) : whole.split(/,? and |, ?/).map(clean).filter(Boolean);
+  if (!items.length || items.length > 8 || items.some((i) => i.split(" ").length > 4)) return undefined;
+  return { op, whole, items, ...(m[4] ? { list: m[4] } : {}) };
+}
+/** Which things on the list were meant, and which aren't there. Undefined when one name fits several. */
+export function pickItems(c: ListChange, on: string[]): { hits: string[]; missing: string[] } | undefined {
+  const find = (said: string) => {
+    const same = on.filter((o) => o.trim().toLowerCase() === said);
+    if (same.length) return [same[0]];
+    const want = wordsOf(said).filter((w) => !SMALL.has(w));
+    return want.length ? [...new Set(on.filter((o) => { const h = new Set(wordsOf(o)); return want.every((w) => h.has(w)); }))] : [];
+  };
+  const one = find(c.whole);
+  if (one.length === 1) return { hits: one, missing: [] };
+  const hits: string[] = [], missing: string[] = [];
+  for (const i of c.items) { const f = find(i); if (f.length > 1) return undefined; if (f[0]) hits.push(f[0]); else missing.push(i); }
+  return { hits: [...new Set(hits)], missing };
+}
+export const sayList = (xs: string[]) => join(xs);
+
+/** Read aloud, a long list of events is half a minute: the first few, and how many more. */
+const ALOUD = 5;
 /** The answer in words, or undefined when the data doesn't settle it (a model answers then). */
-export function directSay(a: Direct, out: any, today: string): string | undefined {
+export function directSay(a: Direct, out: any, today: string, aloud = false): string | undefined {
   if (!out || typeof out !== "object" || out.error || (Array.isArray(out.errors) && out.errors.length)) return undefined;
   if (a.kind === "groceries") {
     if (!Array.isArray(out.items)) return undefined;
@@ -244,10 +283,11 @@ export function directSay(a: Direct, out: any, today: string): string | undefine
   const one = a.args.days === 1;
   if (!events.length) return `Nothing's on the calendar ${one && !/^to/.test(a.label) ? "on " : ""}${a.label}.`;
   const by = new Map<string, string[]>();
-  for (const e of [...events].sort((x, y) => x.start.localeCompare(y.start))) {
+  const all = [...events].sort((x, y) => x.start.localeCompare(y.start)), told = aloud && all.length > ALOUD + 1 ? all.slice(0, ALOUD) : all;
+  for (const e of told) {
     const day = e.start.slice(0, 10) < a.args.start ? a.args.start : e.start.slice(0, 10);
     by.set(day, [...(by.get(day) ?? []), `${e.title}${at(e)}`]);
   }
   if (events.length > 20) return undefined;
-  return [...by].map(([d, t]) => `${cap(sayDay(d, today))}: ${join(t)}.`).join(" ");
+  return [...by].map(([d, t]) => `${cap(sayDay(d, today))}: ${join(t)}.`).join(" ") + (told.length < all.length ? ` And ${all.length - told.length} more after that.` : "");
 }

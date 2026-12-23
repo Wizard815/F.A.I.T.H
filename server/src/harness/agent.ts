@@ -7,10 +7,11 @@ import { quickRead } from "../connectors/homeassistant.js";
 import { newId } from "../secrets.js";
 import { scopeKey, speakerLabel, who, type Caller } from "../scope.js";
 import { ModelError, runLoop, type LoopEvent, type Msg, type Timing } from "./llm.js";
-import { askedBefore, asksMoney, dateNote, directAsk, directSay, settledOn, type Direct } from "./direct.js";
+import { askedBefore, asksMoney, dateNote, directAsk, directSay, listChange, pickItems, sayList, settledOn, type Direct, type ListChange } from "./direct.js";
 import { clockLine, systemPrompt } from "./prompt.js";
 import { biggerJob, claimsChange, CLAIM_NUDGE, FirstSentence, gaveUp, onlyPromised, withoutTwins, leanOn, leanPrompt, slim } from "./lean.js";
 import type { Act, Activity } from "../activity.js";
+import { PlainStream, plainSpeech } from "./plain.js";
 import { ToolRouter } from "./router.js";
 import { ModelGate } from "./gate.js";
 import { check, checked } from "./checker.js";
@@ -234,6 +235,8 @@ export class Agent {
       emit({ type: "text", delta: reply });
       return { conversationId: conv.id, text: reply, toolsUsed: [], pending: [], requests: [], quick: true };
     }
+    const change = listChange(text), changed = change && await this.changeList(c, text, change, tools, conv, emit);
+    if (changed) return changed;
     const today = homeDay();
     // The look-up before, kept (a follow-up on a follow-up), or worked out from the question a model answered.
     const kept = this.lastAsk.get(conv.id);
@@ -248,7 +251,7 @@ export class Agent {
     const out: any = await w.run(ask.args).catch((e) => { why = String(e?.message || e); return undefined; });
     // A list this screen can't open: say so. A model read out another list and called it that one.
     const noList = ask.kind === "groceries" && ask.name && /^No shopping list called/.test(why || String(out?.error || ""));
-    const reply = noList ? `I can't open a ${ask.name} grocery list on this screen.` : directSay(ask, out, today);
+    const reply = noList ? `I can't open a ${ask.name} grocery list on this screen.` : directSay(ask, out, today, c.channel === "voice");
     if (!reply) return null;
     if (this.lastAsk.size > 200) this.lastAsk.clear();
     this.lastAsk.set(conv.id, { ask: settledOn(ask, out, today), at: Date.now(), text });
@@ -257,6 +260,42 @@ export class Agent {
     this.save(conv.id, "assistant", reply);
     emit({ type: "text", delta: reply });
     return { conversationId: conv.id, text: reply, toolsUsed: [t.name], pending, requests, quick: true };
+  }
+  /** "Take the milk and trash bags off the grocery list": looked up on the list and done, through wrap like
+   *  any change (approval, action log). Nothing is touched unless every name is clear. */
+  private async changeList(c: Caller, text: string, ch: ListChange, tools: Tool[], conv: { id: string }, emit: (e: AgentEvent) => void): Promise<TurnResult | null> {
+    const own = (n: string) => tools.find((t) => t.name === n && t.connector === this.registry.ha?.id), read = own("shopping_list"), act = own(ch.op === "add" ? "shopping_add" : "shopping_done");
+    if (!read || !act) return null;
+    const pending: TurnResult["pending"] = [], requests: TurnResult["requests"] = [], where = ch.list ? { list: ch.list } : {}, name = `${ch.list ? `${ch.list} ` : ""}grocery list`;
+    const [look, run] = this.wrap(c, [read, act], conv.id, pending, requests, emit);
+    let items = ch.items, missing: string[] = [];
+    const out: any = await look.run(where).catch(() => undefined);
+    if (!Array.isArray(out?.items)) return null;
+    const on = out.items.map((i: any) => String(i.item));
+    if (ch.op === "done") {
+      const p = pickItems(ch, on);
+      if (!p) return null;
+      items = p.hits; missing = p.missing;
+    }
+    const did: string[] = [], failed: string[] = [];
+    for (const item of items) {
+      emit({ type: "tool", name: act.name });
+      const r: any = await run.run({ item, ...where }).catch((e) => ({ error: String(e?.message || e) }));
+      (r?.error ? failed : did).push(item);
+    }
+    const said = sayList;
+    const parts = [
+      did.length && (requests.length ? `I've asked for an OK to ${ch.op === "add" ? `add ${said(did)} to` : `take ${said(did)} off`} the ${name}.`
+        : pending.length ? `${ch.op === "add" ? "Adding" : "Taking off"} ${said(did)} needs a Yes on the screen.`
+        : ch.op === "add" ? `Added ${said(did)} to the ${name}.` : `Took ${said(did)} off the ${name}.`),
+      missing.length && `I don't see ${said(missing)} on the ${name}.`,
+      failed.length && `I couldn't ${ch.op === "add" ? "add" : "take off"} ${said(failed)}. Try again in a minute.`,
+    ].filter(Boolean) as string[];
+    const reply = parts.map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(" ");
+    this.save(conv.id, "user", text);
+    this.save(conv.id, "assistant", reply);
+    emit({ type: "text", delta: reply });
+    return { conversationId: conv.id, text: reply, toolsUsed: items.map(() => act.name), pending, requests, quick: true };
   }
   /** The model's queue: quick questions go ahead of big jobs. */
   readonly gate = new ModelGate(() => this.cfg().model.parallel);
@@ -291,13 +330,19 @@ export class Agent {
     const conv = this.conversation(c, o.conversationId, o.extId, o.freshAfterMs);
     const act = this.activity?.begin(c);
     // Each tool FAITH uses is a task sent off: a bee leaves the hive.
-    const emit = (e: AgentEvent) => { if (e.type === "tool" && e.name !== BIGGER) act?.job(); o.onEvent?.(e); };
+    // An answer read aloud goes out without lists and asterisks, whatever the model wrote.
+    const plain = c.channel === "voice" ? new PlainStream((delta) => o.onEvent?.({ type: "text", delta })) : undefined;
+    const emit = (e: AgentEvent) => { if (e.type === "tool" && e.name !== BIGGER) act?.job(); if (plain && e.type === "text") plain.add(e.delta); else o.onEvent?.(e); };
     emit({ type: "conversation", id: conv.id });
     // One turn at a time per conversation: a second message waits for the first's answer, and sees it.
     // A big job lets go when it goes to the background, so quick questions aren't stuck behind it.
     const release = await this.lockConversation(conv.id);
     if (o.job) o.job.release = release;
-    try { return await this.turnIn({ ...o, act }, conv, text, emit); } finally { release(); act?.end(); }
+    try {
+      const r = await this.turnIn({ ...o, act }, conv, text, emit);
+      plain?.end();
+      return plain ? { ...r, text: plainSpeech(r.text).trim() } : r;
+    } finally { release(); act?.end(); }
   }
 
   /** The tags in what they said, as a line for the prompt; undefined when there are none.
@@ -392,7 +437,7 @@ export class Agent {
     // The clock goes on this message, not the system prompt: then the prompt, the tools and the
     // history stay the same from one question to the next, and the model server reuses its cache.
     const dates = leanOn(cfg, c) ? dateNote(text, homeDay()) : undefined;
-    const timed = `${clockLine()}\n${dates ? dates + "\n" : ""}${text}`;
+    const timed = `${clockLine()}\n${dates ? dates + "\n" : ""}${c.channel === "voice" ? "[Read aloud: answer in one or two short sentences, 40 words at most. No lists. With many things, name the next few and say how many more.]\n" : ""}${text}`;
     const userMsg: Msg = images.length ? { role: "user", content: [{ type: "text", text: timed }, ...images.map((url) => ({ type: "image_url", image_url: { url } }))] } : { role: "user", content: timed };
     let photos: PhotoRef[] | undefined;
     const shows = (e: AgentEvent) => { if (e.type === "photos") photos = e.items; emit(e); };
