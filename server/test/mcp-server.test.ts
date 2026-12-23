@@ -56,3 +56,43 @@ test("no token, or a Home Assistant token, gets nothing", async () => {
   await assert.rejects(new McpClient(url, undefined).tools(), /401|refused/);
   await assert.rejects(new McpClient(url, haTok).tools(), /403|refused/);
 });
+
+test("the link can narrow FAITH's tools by source, and a dropped tool can't be called through it", async () => {
+  const names = async (q: string) => (await new McpClient(url + q, wiz).tools()).map((t) => t.name);
+  const all = await names("");
+  const noHa = await names("?skip=homeassistant");
+  assert.ok(noHa.includes("wiki_notes_search") && !noHa.includes("home_control"), noHa.join(","));
+  assert.ok(noHa.length < all.length);
+  assert.deepEqual(await names("?connectors=wiki"), all.filter((n) => n === "faith_ask" || n.startsWith("wiki_")));
+  assert.deepEqual(await names("?connectors=none"), ["faith_ask"]);
+  const r = await new McpClient(url + "?skip=homeassistant", wiz).call("home_control", { entity_id: "light.kitchen", service: "turn_off" });
+  assert.equal(r.isError, true);
+  assert.match(r.text, /isn't offered on this FAITH link/);
+  assert.equal(ha.states["light.kitchen"].state, "on", "nothing ran");
+});
+
+test("the link can drop single tools by name or glob", async () => {
+  const c = new McpClient(url + "?skip_tools=wiki_notes_*", wiz);
+  const names = (await c.tools()).map((t) => t.name);
+  assert.ok(!names.includes("wiki_notes_search") && names.includes("home_control"), names.join(","));
+  const r = await c.call("wiki_notes_search", { q: "gift" });
+  assert.equal(r.isError, true);
+  assert.match(r.text, /isn't offered on this FAITH link/);
+});
+
+test("an own-tools token gets only FAITH's own tools and faith_ask; an all token gets every source", async () => {
+  const own = A.auth.addToken("person", "wizard-own", "wizard", "own");
+  const c = new McpClient(url, own);
+  const names = (await c.tools()).map((t) => t.name);
+  assert.ok(names.includes("faith_ask"), names.join(","));
+  assert.ok(!names.some((n) => n.startsWith("wiki_")), "an MCP server's tools are passed on: left out " + names.join(","));
+  assert.ok(names.includes("home_control"), "FAITH's own Home Assistant tools stay");
+  const r = await c.call("wiki_notes_search", { q: "gift" });
+  assert.equal(r.isError, true);
+  assert.match(r.text, /isn't offered/);
+  // A link can't widen an own token.
+  assert.ok(!(await new McpClient(url + "?connectors=wiki", own).tools()).some((t) => t.name.startsWith("wiki_")));
+  assert.equal(A.auth.tokens().find((t) => t.name === "wizard-own")?.tools, "own");
+  assert.equal(A.auth.tokens().find((t) => t.name === "wizard-hermes")?.tools, "all");
+  assert.throws(() => A.auth.addToken("ha", "ha-own", undefined, "own"), /Only household and person/);
+});

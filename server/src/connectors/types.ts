@@ -8,6 +8,9 @@ export type PhotoRef = { source: string; id: string; kind: "photo" | "video"; ta
 export type Tool = {
   name: string;                       // what the model sees, e.g. allglance_get_day, home_control
   connector: string;
+  /** Passed straight on from another app's tool list (an MCP server, a FAITH remote, HA's Assist tools),
+   *  not written for FAITH. An "own" token's /mcp leaves these out. */
+  passedOn?: boolean;
   description: string;
   parameters: Record<string, unknown>;
   write: boolean;                     // changes something
