@@ -45,6 +45,7 @@ import { Projects, ProjectError } from "./projects/projects.js";
 import { ProjectTools } from "./projects/tools.js";
 import { registerProjectRoutes } from "./routes/projects.js";
 import { modelHeaders } from "./harness/argos.js";
+import { sayUnits } from "./harness/plain.js";
 
 const SESSION = "faith_session", DEVICE = "faith_device";
 
@@ -382,7 +383,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
     try {
       r = await fetch(`${cfg().model.base_url}/audio/speech`, { method: "POST", signal: AbortSignal.timeout(120_000),
         headers: modelHeaders(modelKey()),
-        body: JSON.stringify({ model: cfg().voice.tts_model, input: text, ...(cfg().voice.tts_voice ? { voice: cfg().voice.tts_voice } : {}), response_format: "mp3" }) });
+        body: JSON.stringify({ model: cfg().voice.tts_model, input: sayUnits(text), ...(cfg().voice.tts_voice ? { voice: cfg().voice.tts_voice } : {}), response_format: "mp3" }) });
     } catch (e: any) { throw new ModelError(502, `Couldn't reach text-to-speech (${e?.cause?.code || e?.message}).`); }
     if (!r.ok) throw new ModelError(502, `Text-to-speech answered ${r.status}: ${(await r.text()).slice(0, 200)}`);
     reply.header("Content-Type", r.headers.get("content-type") || "audio/mpeg");
