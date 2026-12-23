@@ -274,7 +274,7 @@ export class Agent {
     let items = ch.items, missing: string[] = [];
     let why = "";
     const out: any = await look.run(where).catch((e) => { why = String(e?.message || e); return undefined; });
-    if (ch.tasks && /^No task list called/.test(why)) {
+    if (/^No (?:task|shopping) list called/.test(why)) {
       const no = `I can't open a ${name} on this screen.`;
       this.save(conv.id, "user", text); this.save(conv.id, "assistant", no);
       emit({ type: "text", delta: no });

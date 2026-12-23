@@ -91,7 +91,7 @@ test("we need milk; a task is added whole", () => {
   assert.deepEqual(listChange("We need milk and eggs."), { op: "add", whole: "milk and eggs", items: ["milk", "eggs"] });
   assert.deepEqual(listChange("we're out of trash bags")?.items, ["trash bags"]);
   assert.deepEqual(listChange("we need to get some paper towels from the store")?.items, ["paper towels"]);
-  for (const q of ["we're out of town", "we need to talk", "we need to leave by six", "we need help", "we need the lights on", "we need a new plan", "do we need milk", "we need to clean the kitchen", "add milk to my to-do list", "add it to the task list", "what's on the task list"]) assert.equal(listChange(q), undefined, q);
+  for (const q of ["we're out of town", "we need a break", "we need the plumber", "we're out of patience", "we need to talk", "we need to leave by six", "we need help", "we need the lights on", "we need a new plan", "do we need milk", "we need to clean the kitchen", "add milk to my to-do list", "add it to the task list", "what's on the task list"]) assert.equal(listChange(q), undefined, q);
   assert.deepEqual(listChange("Add wash and fold Sam's towels to the to-do list"), { op: "add", whole: "wash and fold sam's towels", items: ["Wash and fold Sam's towels"], tasks: true });
   assert.deepEqual(listChange("mark the vacuum as done on the household tasks list"), { op: "done", whole: "vacuum", items: ["vacuum"], tasks: true, list: "household tasks" });
 });
@@ -123,6 +123,8 @@ test("each screen has its own task list, and can't reach the other's; a copy of 
     assert.match(await say("family", "what's on the household tasks list?"), /can't open the household tasks list/);
     assert.match(await say("family", "add vacuum to the household tasks list"), /can't open/);
     assert.match(await say("family", "add vacuum to the household to-do list"), /can't open a household task list/);
+    for (const q of ["put vacuum in the household tasks", "complete vacuum on the household tasks", "remove vacuum in the household tasks"]) assert.match(await say("family", q), /can't open/, q);
+    for (const q of ["add milk to the household grocery list", "remove bread from the household grocery list"]) assert.equal(await say("family", q), "I can't open a household grocery list on this screen.", q);
     assert.deepEqual(did, []);
     assert.equal(await say("family", "add sweep to the task list"), "Added Sweep to the task list.");
     assert.equal(await say("family", "check off dishes on the to-do list"), "Took Dishes off the task list.");

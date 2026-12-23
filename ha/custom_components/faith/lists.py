@@ -13,11 +13,11 @@ from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from . import FaithClient, FaithError
 
 _ASK = "[(so|and|then|also|please)] [(can|could|will|would) you] [please]"
-_LIST = "[(the|my|our)] [{faith_whose}] (grocery list|groceries list|shopping list|groceries|task list|tasks list|tasks|to-do list|to do list|todo list|to-dos|chore list|chores list|chores) [please]"
+_LIST = "[(the|my|our)] [{faith_whose}] (grocery list|groceries list|shopping list|groceries|task list|tasks list|tasks|to-do list|to do list|todo list|to-dos|todos|to dos|chore list|chores list|chores) [please]"
 SENTENCES = [
-    f"{_ASK} (add|put) {{faith_items}} (to|on|onto) {_LIST}",
-    f"{_ASK} (remove|delete|take|erase) [off] {{faith_items}} (from|off|off of) {_LIST}",
-    f"{_ASK} (cross|check|tick|mark) [off] {{faith_items}} (from|off|on|off of|off on) {_LIST}",
+    f"{_ASK} (add|put) {{faith_items}} (to|on|onto|in|into) {_LIST}",
+    f"{_ASK} (remove|delete|take|erase) [off] {{faith_items}} (from|off|off of|in|on) {_LIST}",
+    f"{_ASK} (cross|check|tick|mark|complete|finish) [off] {{faith_items}} (from|off|on|in|off of|off on) {_LIST}",
 ]
 
 

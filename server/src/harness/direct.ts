@@ -122,15 +122,15 @@ export function directAsk(text: string, today: string, last?: Direct): Direct | 
   const q = text.toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ").trim()
     .replace(/^(?:hey|ok|okay|hi) \w+[,.!]? /, "").replace(/^(?:so|um|please),? /, "").replace(/[?.!]+$/, "").replace(/,? please$/, "").trim();
   if (q.length > 90) return undefined;
-  if (/^(?:what(?:'s| is| do we have| do we need)|show(?: me)?|check|read(?: me)?|tell me(?: what's| what is)?|(?:is there |do we have )?anything)(?: on| in)? (?:the |our )?(?:grocery|groceries|shopping)(?: list)?(?: right now)?$/.test(q)
+  if (/^(?:what(?:'s| is| do we have| do we need)|show(?: me)?|check(?: me)?|read(?: me)?|tell me(?: what's| what is)?|(?:is there |do we have )?anything)(?: on| in)? (?:the |our )?(?:grocery|groceries|shopping)(?: list)?(?: right now)?$/.test(q)
     || /^what (?:groceries do we need|do we need (?:to (?:buy|get)|(?:from|at) the (?:grocery )?store)|are we out of|should (?:i|we) (?:buy|get|pick up) (?:from|at) the (?:grocery )?store)$/.test(q)
     || /^(?:do (?:we|i|you) need |is there |are we out of |need )?(?:anything|any groceries|something)(?: we need)?(?: to (?:buy|get))?(?: (?:from|at) the (?:grocery )?store| on the (?:grocery|shopping) list)$/.test(q)
     || /^(?:do we need (?:any )?groceries|are we out of anything)$/.test(q)) return { kind: "groceries", tool: "shopping_list", args: {} };
   // A list by its name: "what is in the family groceries?". The tool decides whether this screen may see it.
-  const named = q.match(/^(?:what(?:'s| is| do we have)|show(?: me)?|check|read(?: me)?|tell me what's|(?:is there |do we have )?anything)(?: on| in)? (?:the |our )?([a-z]+)(?:'s)? (?:grocery|groceries|shopping)(?: list)?(?: right now)?$/);
+  const named = q.match(/^(?:what(?:'s| is| do we have)|show(?: me)?|check(?: me)?|read(?: me)?|tell me what's|(?:is there |do we have )?anything)(?: on| in)? (?:the |our )?([a-z]+)(?:'s)? (?:grocery|groceries|shopping)(?: list)?(?: right now)?$/);
   if (named && !SMALL.has(named[1])) return { kind: "groceries", tool: "shopping_list", args: { list: named[1] }, name: named[1] };
   // The task list, this screen's own or one by its name. "My to-do list" is somebody's own: a model asks whose.
-  const task = q.match(new RegExp(`^(?:what(?:'s| is| are| do we have)|show(?: me)?|check|read(?: me)?|tell me(?: what's| what is)?|(?:is there |are there |do we have )?any(?:thing)?)(?: left)?(?: on| in)? (?:(?:the|our) )?(?:([a-z]+)(?:'s)? )?(${TASKS})(?: list)?(?: (?:left(?: today)?|today|right now|(?:left )?to do|(?:do we|are|we) (?:have )?(?:left|(?:left )?to do)))?$`))
+  const task = q.match(new RegExp(`^(?:what(?:'s| is| are| do we have)|show(?: me)?|check(?: me)?|read(?: me)?|tell me(?: what's| what is)?|(?:is there |are there |do we have )?any(?:thing)?)(?: left)?(?: on| in)? (?:(?:the|our) )?(?:([a-z]+)(?:'s)? )?(${TASKS})(?: list)?(?: (?:left(?: today)?|today|right now|(?:left )?to do|(?:do we|are|we) (?:have )?(?:left|(?:left )?to do)))?$`))
     ?? q.match(new RegExp(`^(?:what|which|how many) ()(${TASKS}) (?:are (?:there|left)|do we have|are (?:there|still) (?:left|to do)|are still left|do we (?:still )?(?:have|need) (?:left|to do)|are on the list|need(?:s)? (?:doing|to be done))(?: left| to do| today)?$`));
   if (task && task[1] !== "my" && !(task[1] && SMALL.has(task[1]))) return { kind: "tasks", tool: "task_list", args: task[1] || /^chore/.test(task[2]) ? { list: `${task[1] ? `${task[1]} ` : ""}${task[2]}` } : {}, ...(task[1] ? { name: task[1] } : {}) };
   const item = q.match(/^(?:is|are|do we have) (?:there )?(?:any )?(.+?) (?:already )?on (?:the|our) (?:grocery |shopping )?list$/) ?? q.match(/^do we need (?:any |more |any more )?(?!to\b|an? )(.+)$/);
@@ -156,7 +156,7 @@ export function directAsk(text: string, today: string, last?: Direct): Direct | 
     && (/outside|outdoors|out\b|^how (?:cold|hot|warm) is it/.test(q) || /weather/.test(q))) return { kind: "weather", tool: "board_weather", args: {} };
   // "What's next on the calendar?": the one thing.
   if (/^what(?:'s| is| do we have)(?: (?:up|coming up))? next(?: up)?(?: (?:on|in) (?:the|our) (?:calendar|schedule)| for us)?$/.test(q)) return { kind: "next", tool: "calendar_events", args: { start: today, days: 42 } };
-  const cal = q.match(/^(?:what(?:'s| is)(?: (?:happening|going on|coming up|planned))?|what do (?:we|i) have(?: coming up| planned)?|show(?: me)?|check|read(?: me)?|tell me what's|(?:is there |do we have )?anything(?: coming up)?)(?: on| in)? (?:the |our )?(?:([a-z]+) )?(?:calendar|schedule|agenda)(?: (.+))?$/);
+  const cal = q.match(/^(?:what(?:'s| is)(?: (?:happening|going on|coming up|planned))?|what do (?:we|i) have(?: coming up| planned)?|show(?: me)?|check(?: me)?|read(?: me)?|tell me what's|(?:is there |do we have )?anything(?: coming up)?)(?: on| in)? (?:the |our )?(?:([a-z]+) )?(?:calendar|schedule|agenda)(?: (.+))?$/);
   if (cal && cal[1] !== "my") { const s = span(cal[2] ?? "this week", today); return s && { kind: "days", tool: "calendar_events", args: { start: s.start, days: s.days }, label: s.label, ...(cal[1] ? { calendar: cal[1] } : {}) }; }
   const up = q.match(/^(?:what(?:'s| is)|what do (?:we|i) have|(?:is there |do we have )?anything) coming up(?: (.+))?$/), soon = up && (!up[1] || !/^after /.test(up[1])) && span(up[1] ?? "this week", today);
   if (soon) return { kind: "days", tool: "calendar_events", args: { start: soon.start, days: soon.days }, label: soon.label };
@@ -214,16 +214,16 @@ export function listChange(text: string): ListChange | undefined {
     .replace(/,? (?:please|for me|thanks)$/, "").replace(/^(?:(?:so|um|please|and|then|also),? )+/, "").replace(/^(?:(?:can|could|will|would) you |i need you to |go ahead and )(?:please )?/, "").trim();
   if (q.length > 140) return undefined;
   // "We need milk", "we're out of eggs": short things only; "we need to talk" isn't one.
-  const need = q.match(/^we(?:'re| are) (?:all |almost |nearly |running |completely )*(?:out of|low on) (.+)$/) ?? q.match(/^we need (?:to (?:buy|get|pick up) )?(?!to\b)(.+?)(?: (?:from|at) the (?:grocery )?store)?$/);
+  const need = q.match(/^we(?:'re| are) (?:all |almost |nearly |running |completely )*(?:out of|low on) (.+)$/) ?? q.match(/^we need (?:to (?:buy|get|pick up) )?(?!(?:to|an?|the)\b)(.+?)(?: (?:from|at) the (?:grocery )?store)?$/);
   if (need) {
     const items = PAIRS.test(need[1]) ? (need[1].replace(PAIRS, "").trim() ? [] : [need[1]]) : need[1].split(/,? and |, ?/).map((s) => s.replace(/^(?:and |the |some |any |a |an |more )+/, "").trim()).filter(Boolean);
-    return items.length && items.length <= 8 && !items.some((i) => i.split(" ").length > 3) && !/\b(?:to|on|off|in|at|by|for|from|with|you|your|it|this|that|them|those|these|we|i|help|plans?|talk|time|date|rain|heat|light|lights|idea|reminder|appointment|new|if|when|before|after|everything|anything|something|nothing|list|budget|money|gas|sleep|luck|town|office|state|work|school)\b/.test(need[1]) ? { op: "add", whole: items.join(" and "), items } : undefined;
+    return items.length && items.length <= 8 && !items.some((i) => i.split(" ").length > 3) && !/\b(?:to|on|off|in|at|by|for|from|with|you|your|it|this|that|them|those|these|we|i|help|plans?|talk|time|date|rain|heat|light|lights|idea|reminder|appointment|new|if|when|before|after|everything|anything|something|nothing|list|budget|money|gas|sleep|luck|town|office|state|work|school|here|patience|music|directions|space|room)\b/.test(need[1]) ? { op: "add", whole: items.join(" and "), items } : undefined;
   }
-  const t = q.match(new RegExp(`^(add|put|remove|delete|erase|take|cross|check|tick|mark) (?:off )?(.+?) (to|on|onto|from|off(?: of)?) (?:the |our )?(?:(?!my )([a-z]+)(?:'s)? )?(${TASKS})(?: list)?$`));
+  const t = q.match(new RegExp(`^(add|put|remove|delete|erase|take|cross|check|tick|mark|complete|finish) (?:off )?(.+?) (to|on|onto|into|in|from|off(?: of)?) (?:the |our )?(?:(?!my )([a-z]+)(?:'s)? )?(${TASKS})(?: list)?$`));
   if (t) {
     if (t[4] && SMALL.has(t[4])) return undefined;
-    const add = /^(?:add|put)$/.test(t[1]), onto = /^(?:to|on|onto)$/.test(t[3]);
-    if (add ? !onto : onto && !/^(?:cross|check|tick|mark)$/.test(t[1])) return undefined;
+    const add = /^(?:add|put)$/.test(t[1]), off = /^(?:from|off)/.test(t[3]);
+    if (add ? off : /^(?:to|onto|into)$/.test(t[3])) return undefined;
     // A task is a sentence of its own ("wash and fold the towels"): added whole, never split.
     const whole = (add ? t[2] : t[2].replace(/^(?:the |a |an )/, "").replace(/ off$/, "").replace(/ (?:as )?(?:done|completed?|finished)$/, "")).trim();
     if (!whole || whole.split(" ").length > 12 || /^(?:it|this|that|them|those|these|something|everything|all|both|a task|a chore)\b|\b(?:list|add|remove|instead)\b/.test(whole)) return undefined;
@@ -231,10 +231,10 @@ export function listChange(text: string): ListChange | undefined {
     const list = t[4] || /^chore/.test(t[5]) ? `${t[4] ? `${t[4]} ` : ""}${t[5]}` : undefined;
     return { op: add ? "add" : "done", whole, items: add ? [cap(said)] : whole.split(/,? and |, ?/).map((s) => s.replace(/^(?:the |a |an )/, "").trim()).filter(Boolean), tasks: true, ...(list ? { list } : {}) };
   }
-  const m = q.match(/^(add|put|remove|delete|erase|take|cross|check|tick|mark) (?:off )?(.+?) (to|on|onto|from|off(?: of)?) (?:the |our |my )?(?:([a-z]+)(?:'s)? )?(?:grocery|groceries|shopping)(?: list)?$/);
+  const m = q.match(/^(add|put|remove|delete|erase|take|cross|check|tick|mark) (?:off )?(.+?) (to|on|onto|into|in|from|off(?: of)?) (?:the |our |my )?(?:([a-z]+)(?:'s)? )?(?:grocery|groceries|shopping)(?: list)?$/);
   if (!m || (m[4] && SMALL.has(m[4]))) return undefined;
-  const op = /^(?:add|put)$/.test(m[1]) ? "add" : "done", onto = /^(?:to|on|onto)$/.test(m[3]);
-  if (op === "add" ? !onto : onto && !/^(?:cross|check|tick|mark)$/.test(m[1])) return undefined;
+  const op = /^(?:add|put)$/.test(m[1]) ? "add" : "done", off = /^(?:from|off)/.test(m[3]);
+  if (op === "add" ? off : /^(?:to|onto|into)$/.test(m[3])) return undefined;
   const clean = (s: string) => s.replace(/^(?:and |the |some |any |a |an |more )+/, "").replace(/ off$/, "").trim(), whole = clean(m[2]);
   // "Everything", "it", "the last two", or a sentence in there: a model reads it.
   if (!whole || /\b(?:everything|all|both|it|them|that|those|these|last|first|other|rest|same|except|but|if|when|then|we|i|you|what|whatever|remove|add|instead)\b/.test(whole)) return undefined;
