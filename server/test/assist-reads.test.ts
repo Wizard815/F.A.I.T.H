@@ -174,6 +174,11 @@ test("Home Assistant's own list tools can't open another group's list on a group
     const add = (await B.registry.toolsFor({ ...kiosk, group: "family" })).tools.find((t) => t.name === "HassListAddItem")!;
     assert.match(JSON.stringify(await add.run({ name: "Our tasks", item: "x" })), /can't be changed/);
     assert.match(await read("household", { todo_list: "Our tasks" }), /Milk/);
+    const shut = (group: string, q: string) => B.registry.ha!.shutList({ ...kiosk, group }, q);
+    assert.equal(shut("family", "What's on the household tasks list?"), "household tasks");
+    assert.equal(shut("family", "what's on the family groceries list"), undefined);
+    assert.equal(shut("family", "what tasks does the household have"), undefined, "only its name");
+    assert.equal(shut("household", "what's on the household tasks list"), undefined);
     assert.throws(() => parseConfig({ model: { base_url: model.url }, people: [{ id: "wizard", name: "Wizard", role: "admin" }], groups: [{ id: "g", members: ["wizard"], own_lists: ["tasks"] }] }, {}), /own_lists/);
     assert.match(await read("household", { todo_list: "Family groceries" }), /Milk/, "given with also_lists");
   } finally { await B.app.close(); h2.close(); }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { LANDING_GAP, comeHome, exitDistance, flightTime, flown, speed } from "../../web/src/emblem/flight-math.js";
+import { HURRY, LANDING_GAP, TALKS_AFTER, comeHome, exitDistance, flightTime, flown, speed } from "../../web/src/emblem/flight-math.js";
 
 // The emblem's bees: off the screen when a task goes out, home when the answer is ready.
 const tablet = { w: 1280, h: 800 }, x = 200, y = 300, M = 40;
@@ -26,10 +26,12 @@ test("bees land one right after the other, never before they could have flown ba
     const home = comeHome(bees, now, x, y, tablet, M), lands = home.map((h) => h.land).sort((a, b) => a - b);
     near(lands[1] - lands[0], LANDING_GAP); near(lands[2] - lands[1], LANDING_GAP);
     home.forEach((h, i) => {
-      const away = bees[i].start + flightTime(exitDistance(x, y, bees[i].ang, tablet, M), v), back = flightTime(exitDistance(x, y, h.ang, tablet, M), v);
+      const away = bees[i].start + flightTime(exitDistance(x, y, bees[i].ang, tablet, M), v), back = flightTime(exitDistance(x, y, h.ang, tablet, M), h.v);
+      assert.ok(h.v >= v && h.v <= v * HURRY + 0.001);
       assert.ok(h.land - back >= Math.max(now, away) - 0.001, "out of sight first, and only once the answer is there");
     });
-    assert.ok(lands[2] - now < 6, "soon after the answer");
+    assert.ok(lands[2] - now < 4, "soon after the answer");
+    if (now > 2) assert.ok(lands[0] - now <= TALKS_AFTER + 0.3, "home about when FAITH starts talking");
   }
 });
 

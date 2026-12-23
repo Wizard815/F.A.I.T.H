@@ -23,7 +23,7 @@ Open [`brand/emblem.html`](brand/emblem.html) in a browser to see it move. Rebui
 
 - Each bee flies its own way, at one speed that suits the screen, so a far edge takes longer than a near one.
 - Out of sight it keeps circling the screen. After a quick answer it comes back in near where it left; after a slow one, further round.
-- When more are out, the nearest wait for the furthest, so they land one right after the other.
+- They come home at the speed that lands them as FAITH starts talking (about 0.9 s after the answer), at most 2.2 times as fast as they left. When more are out they land one right after the other.
 - With two emblems on a page, only the bigger one sends bees.
 - The sums are in `web/src/emblem/flight-math.ts` (tested in `server/test/flight.test.ts`); `flight.ts` draws them on a see-through layer that never takes a touch and is gone when no bee is in sight.
 

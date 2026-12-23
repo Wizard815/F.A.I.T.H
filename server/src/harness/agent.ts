@@ -225,6 +225,15 @@ export class Agent {
   /** A plain look-up on a lean channel (the grocery list, the weather, what's on a day): answered from the
    *  data (direct.ts), with this view's own tools and through wrap like any call. Any doubt: null, and a model answers. */
   private async direct(c: Caller, text: string, tools: Tool[], conv: { id: string }, emit: (e: AgentEvent) => void): Promise<TurnResult | null> {
+    // Another group's list by its name: a plain no. A small model said it was empty.
+    const shut = text.split(/\s+/).length <= 12 ? this.registry.ha?.shutList(c, text) : undefined;
+    if (shut) {
+      const reply = `I can't open the ${shut} list on this screen.`;
+      this.save(conv.id, "user", text);
+      this.save(conv.id, "assistant", reply);
+      emit({ type: "text", delta: reply });
+      return { conversationId: conv.id, text: reply, toolsUsed: [], pending: [], requests: [], quick: true };
+    }
     const today = homeDay();
     // The look-up before, kept (a follow-up on a follow-up), or worked out from the question a model answered.
     const kept = this.lastAsk.get(conv.id);

@@ -387,7 +387,7 @@ type Doing = { version: number; busy: boolean; level: 1 | 2 | 3; jobs: number };
 export function useDoing(api: Api) {
   const [busy, setBusy] = useState(false), [rings, setRings] = useState<1 | 2 | 3>(1), [jobs, setJobs] = useState(0);
   useEffect(() => {
-    let live = true, base: number | undefined, since: number | undefined, rest: ReturnType<typeof setTimeout> | undefined, wake: (() => void) | undefined;
+    let live = true, failed = 0, base: number | undefined, since: number | undefined, rest: ReturnType<typeof setTimeout> | undefined, wake: (() => void) | undefined;
     const sleep = (ms: number) => new Promise<void>((r) => { const t = setTimeout(r, ms); wake = () => { clearTimeout(t); r(); }; });
     const seen = () => { if (!document.hidden) wake?.(); };
     document.addEventListener("visibilitychange", seen);
@@ -397,6 +397,7 @@ export function useDoing(api: Api) {
         try {
           const d = await api.call<Doing>("/api/ha/activity", since === undefined ? {} : { since });
           if (!live) return;
+          failed = 0;
           if (!d.version) { await sleep(60_000); continue; }   // a view with nothing to follow
           // Bees fly for what happens from now on, not for what happened before the page opened (or FAITH restarted).
           if (base === undefined || d.jobs < base) base = d.jobs;
@@ -405,7 +406,7 @@ export function useDoing(api: Api) {
           if (d.busy) setRings(d.level); else rest = setTimeout(() => setRings(1), 4000);
         } catch (e: any) {
           if (!live || /can't call|not found/i.test(e?.message ?? "")) return;   // an older FAITH or integration: one ring, as ever
-          setBusy(false); setRings(1); base = since = undefined; await sleep(15_000);
+          setBusy(false); setRings(1); base = since = undefined; await sleep(Math.min(15_000, 1000 * 2 ** failed++));
         }
       }
     })();

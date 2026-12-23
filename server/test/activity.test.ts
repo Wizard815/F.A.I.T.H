@@ -39,7 +39,7 @@ test("a list asked for by name is that list, where the screen may use it", async
   assert.equal((await ask("household", "what's on the grocery list")).text, "The grocery list is empty.", "its own, without a name");
   read.length = 0;
   script = () => ({ content: "That list isn't on this screen." });
-  assert.equal((await ask("family", "what's in the household groceries")).text, "I can't open a household grocery list on this screen.");
+  assert.equal((await ask("family", "what's in the household groceries")).text, "I can't open the household groceries list on this screen.");
   assert.deepEqual(read, [], "the Family tablet never reads the couple's list");
   const t = (await A.registry.toolsFor(screen("family"))).tools.find((x) => x.name === "shopping_list")!;
   assert.doesNotMatch(t.description, /household/, "and isn't told about it");

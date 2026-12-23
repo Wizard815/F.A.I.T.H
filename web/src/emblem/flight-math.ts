@@ -8,6 +8,9 @@ export type Screen = { w: number; h: number };
 const RAMP = 0.35;
 /** The least time spent out of sight before turning round, and the gap between two landings. */
 export const TURNAROUND = 0.3, LANDING_GAP = 0.12;
+/** FAITH starts talking about this long after the answer is there: bees hurry home to land by then,
+ *  at up to this many times their speed on the way out. */
+export const TALKS_AFTER = 0.9, HURRY = 2.2;
 
 /** Flying speed: just over half the screen's diagonal a second, so it looks the same on a phone and a wall tablet. */
 export const speed = (s: Screen) => 0.55 * Math.hypot(s.w, s.h);
@@ -32,22 +35,30 @@ export function flightTime(distance: number, v: number) {
 }
 
 export type Out = { ang: number; turn: 1 | -1; start: number };
-export type Home = { ang: number; land: number };
+export type Home = { ang: number; land: number; v: number };
 
 /** The answer is ready at `now`: which way each bee comes back in, and when it lands.
  *  Out of sight a bee keeps circling the screen at its own speed, so a quick answer brings it back
  *  close to where it left and a slow one further round. One that hasn't left yet leaves first.
- *  The nearest wait for the furthest, so they land one right after the other. */
+ *  Each takes the speed that lands it as FAITH starts talking, or flies as fast as it may if that's
+ *  too soon, and they land one right after the other. */
 export function comeHome(bees: Out[], now: number, x: number, y: number, s: Screen, margin: number): Home[] {
   const v = speed(s), round = v / (Math.hypot(s.w, s.h) / 2);
   const plan = bees.map((b, i) => {
     const gone = b.start + flightTime(exitDistance(x, y, b.ang, s, margin), v);
     const turnAt = Math.max(now, gone + TURNAROUND);
     const ang = b.ang + b.turn * round * (turnAt - gone);
-    return { i, ang, ready: turnAt + flightTime(exitDistance(x, y, ang, s, margin), v) };
+    const far = exitDistance(x, y, ang, s, margin);
+    return { i, ang, turnAt, far, easy: turnAt + flightTime(far, v), soonest: turnAt + flightTime(far, v * HURRY) };
   });
-  const last = Math.max(...plan.map((p) => p.ready));
+  const first = Math.max(...plan.map((p) => p.soonest), Math.min(now + TALKS_AFTER, Math.max(...plan.map((p) => p.easy))));
   const out: Home[] = [];
-  [...plan].sort((a, b) => a.ready - b.ready).forEach((p, n) => { out[p.i] = { ang: p.ang, land: last + n * LANDING_GAP }; });
+  [...plan].sort((a, b) => a.easy - b.easy).forEach((p, n) => {
+    const land = first + n * LANDING_GAP;
+    let lo = v, hi = v * HURRY;   // the slowest speed that still gets it there in time
+    if (p.easy <= land) hi = v;
+    else for (let k = 0; k < 30; k++) { const m = (lo + hi) / 2; if (p.turnAt + flightTime(p.far, m) > land) lo = m; else hi = m; }
+    out[p.i] = { ang: p.ang, land, v: hi };
+  });
   return out;
 }

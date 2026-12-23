@@ -61,7 +61,7 @@ function frame() {
     flying = true;
     if (t < b.start) continue;
     const ang = out ? b.ang : b.home!.ang, far = out ? edge : exitDistance(o.x, o.y, ang, s, margin(s));
-    const dist = (at: number) => flown(out ? at - b.start : b.home!.land - at, v);
+    const dist = (at: number) => (out ? flown(at - b.start, v) : flown(b.home!.land - at, b.home!.v));
     const pos = (at: number) => {
       const r = dist(at), side = swing * Math.sin((TAU * r) / wave) * Math.min(1, r / (swing * 4));
       return [o.x + r * Math.cos(ang) - side * Math.sin(ang), o.y + r * Math.sin(ang) + side * Math.cos(ang), r];

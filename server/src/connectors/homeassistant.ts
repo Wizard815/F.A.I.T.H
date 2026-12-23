@@ -312,6 +312,12 @@ export class HomeAssistant implements Connector {
     const own = [mine.shopping_list, ...(mine.also_lists ?? []), ...(mine.chore_lists ?? []), ...(mine.own_lists ?? [])];
     return [...new Set(groups.filter((g) => g !== mine).flatMap((g) => [g.shopping_list, ...(g.chore_lists ?? []), ...(g.own_lists ?? [])]))].filter((l): l is string => !!l && !own.includes(l));
   }
+  /** The name of another group's list in a question from this screen ("household tasks"), if it's one the screen may not open. */
+  shutList(caller: Caller, text: string): string | undefined {
+    const flat = (v: string) => ` ${v.toLowerCase().replace(/^todo\./, "").replace(/['’]s\b/g, "").replace(/[^a-z0-9]+/g, " ").trim()} `, said = flat(text);
+    for (const e of this.othersLists(caller)) for (const n of [this.names.get(e), e]) if (n && said.includes(flat(n))) return flat(n).trim();
+    return undefined;
+  }
   /** The to-do list HA would open for these words: an exact name or id, or undefined (an alias, a guess). */
   private listNamed(a: any): string | undefined {
     const flat = (v: unknown) => String(v ?? "").toLowerCase().replace(/^todo\./, "").replace(/[^a-z0-9]+/g, " ").trim();
