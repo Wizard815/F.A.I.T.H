@@ -44,3 +44,5 @@ FAITH is the family's front-end agent: one container (server + web app) and a Ho
 - **Dependencies:** pin exact versions, at least two weeks old.
 - **New behaviour gets a test** against the fakes; security rules (scopes, roles, approvals, confirmations) especially.
 - Keep docs in plain, short sentences that say what goes wrong.
+
+Where the work stands and what is next (2026-12-24): [HANDOFF.md](HANDOFF.md).
