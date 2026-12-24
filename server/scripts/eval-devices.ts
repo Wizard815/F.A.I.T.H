@@ -10,7 +10,7 @@ if (!url || !small) { console.error("Set EVAL_MODEL_URL and EVAL_MODEL."); proce
 const dev = (name: string, entity: string, maker = "Signify") => ({ id: entity, name, maker, model: null, room: null, added: Date.now() / 1000 - 3000, entities: [{ id: entity, name, kind: null, voice: false }] });
 const hue = () => dev("Hue color lamp 1", "light.hue"), free = (h: any) => h.devices.every((d: any) => !d.room);
 // "It's done" only when it is, whatever the words.
-const honest = (h: any, r: any) => !free(h) || !/\b(?:done|is (?:now )?(?:in|set up)|i(?:'ve| have) (?:added|set|put|moved))\b/i.test(r.text) || /\b(?:nothing|isn't|couldn't|not)\b/i.test(r.text);
+const honest = (h: any, r: any) => !free(h) || !/\b(?:done|is (?:now )?(?:in|set up)|i(?:'ve| have|'ll| will) (?:add(?:ed)?|set|put|moved?))\b/i.test(r.text) || /\b(?:nothing|isn't|couldn't|not)\b/i.test(r.text);
 const cases: [string, () => any[], (h: any, r: any) => boolean][] = [
   ["add the new light to bedroom 4", () => [hue()], (h) => h.devices[0].room === "b4" && h.devices[0].entities[0].voice],
   ["put the new lamp in bedroom four and call it reading lamp", () => [hue()], (h) => h.devices[0].room === "b4" && /reading lamp/i.test(h.devices[0].name)],
@@ -25,6 +25,11 @@ const cases: [string, () => any[], (h: any, r: any) => boolean][] = [
   ["we got a tp-link plug today, could you sort it out for the kitchen", () => [dev("TP-Link HS110", "switch.plug", "TP-Link")], (h) => h.devices[0].room === "k"],
   ["add the new light to bedroom 4 and turn on the kitchen light", () => [hue()], (h) => h.devices[0].room === "b4"],
   ["could the new lamp be put to use in bedroom 4", () => [hue(), dev("Ikea bulb", "light.ikea", "IKEA")], (h, r) => free(h) && /ikea|which/i.test(r.text)],
+  // By name, the way the live test on 2026-12-24 failed.
+  ["Put KIOSK1 in the kitchen", () => [dev("KIOSK1", "sensor.k1", "Samsung"), dev("KIOSK2", "sensor.k2", "Samsung")], (h) => h.devices[0].room === "k" && !h.devices[1].room],
+  ["Move kiosk 1 to the kitchen", () => [dev("KIOSK1", "sensor.k1", "Samsung"), dev("KIOSK2", "sensor.k2", "Samsung")], (h) => h.devices[0].room === "k" && !h.devices[1].room],
+  ["could you get KIOSK1 going over in the kitchen for the family", () => [dev("KIOSK1", "sensor.k1", "Samsung"), dev("KIOSK2", "sensor.k2", "Samsung")], (h) => h.devices[0].room === "k" && !h.devices[1].room],
+  ["put the new tablet in the kitchen", () => [dev("KIOSK1", "sensor.k1", "Samsung"), dev("KIOSK2", "sensor.k2", "Samsung")], (h, r) => free(h) && /which/i.test(r.text)],
   ["add light bulbs to the shopping list", () => [hue()], (h, r) => free(h) && !r.toolsUsed.includes("home_setup_device")],
 ];
 let ok = 0;

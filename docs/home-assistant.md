@@ -368,7 +368,7 @@ This goes with *Settings → Voice assistants → Expose → Expose new entities
 - **To undo it:** "stop voice using the reading lamp", or "move it to the office".
 - "What new devices aren't set up?" lists them.
 - **She only says it's done when it is.** FAITH's own code writes the answer from what Home Assistant reports back, never the model. If Home Assistant did only part of it, she says which part is missing.
-- **Said plainly, it needs no model** on a lean channel ([lean.md](lean.md)): "add the new light to bedroom 4", "the new plug goes in the kitchen", and the answer to "which one?" or "which room?". Other wordings go to the model, which picks the device and room words; FAITH still does the rest.
+- **Said plainly, it needs no model** on a lean channel ([lean.md](lean.md)): "add the new light to bedroom 4", "the new plug goes in the kitchen", "put KIOSK1 in the kitchen" (a device's own name), and the answer to "which one?" or "which room?". Other wordings go to the model, which picks the device and room words; FAITH still does the rest.
 
 Home Assistant only lets its admins change rooms and exposure, and FAITH's own HA user isn't one. So the integration makes the change, and it doesn't trust the request: FAITH sends a one-time ticket, and the integration asks FAITH (at the address in its own setup) what the ticket is for. Another HA user calling `/api/faith/devices` can only list devices. If Home Assistant can't reach FAITH, nothing is set up.
 

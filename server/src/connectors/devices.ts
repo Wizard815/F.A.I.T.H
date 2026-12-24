@@ -33,6 +33,8 @@ const KINDS: Record<string, string[]> = {
   sensor: ["sensor"], binary_sensor: ["sensor"], alarm_control_panel: ["alarm"], lawn_mower: ["mower"],
 };
 const KIND_WORDS = new Set(Object.values(KINDS).flat());
+/** Kinds Home Assistant has no word for: only a name can show it's one, so she asks when none does. */
+const THINGS = new Set("tablet kiosk hub bridge remote button dimmer camera doorbell keypad screen display printer phone".split(" "));
 const FILLER = new Set("the a an my our that this new newest latest device thing smart just added one".split(" "));
 /** Always a Yes, besides confirm_domains: they heat, let water through or make a great deal of noise. */
 const RISKY = ["lock", "alarm_control_panel", "cover", "climate", "water_heater", "valve", "siren"];
@@ -43,6 +45,13 @@ const NUMBERS: Record<string, string> = { one: "1", two: "2", three: "3", four: 
 const single = (w: string) => (w.length > 3 ? w.replace(/(?<!s)s$/, "") : w);
 const tokens = (s: unknown) => String(s ?? "").toLowerCase().replace(/['’]s\b/g, "s").split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((w) => NUMBERS[w] ?? single(w));
 const flat = (s: unknown) => tokens(s).filter((w) => w !== "the").join(" ").replace(/\bbed room\b/g, "bedroom");
+/** Names are compared without spaces: "kiosk one" is KIOSK1. */
+const squash = (s: unknown) => flat(s).replace(/ /g, "");
+/** The name is in there as whole words, spaced or not. */
+const mentions = (text: unknown, name: string) => {
+  const want = squash(name), w = tokens(text).filter((x) => x !== "the");
+  return want.length > 2 && w.some((_, i) => { let run = ""; for (let j = i; j < w.length && run.length < want.length; j++) run += w[j]; return run === want; });
+};
 const domain = (e: Entity) => e.id.split(".")[0];
 const list = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
 
@@ -61,7 +70,7 @@ export function setupSaid(out: any): SetupSaid {
 }
 
 export const SETUP = "home_setup_device", NEW_DEVICES = "home_new_devices";
-const KIND = `(?:device|sensor|thermostat|${[...KIND_WORDS].filter((w) => w !== "alarm").join("|")})s?`;   // "set up a new alarm for 7" is a clock
+const KIND = `(?:device|sensor|thermostat|${[...KIND_WORDS, ...THINGS].filter((w) => w !== "alarm").join("|")})s?`;   // "set up a new alarm for 7" is a clock
 const NOT_THIS = /\b(?:lists?|grocer(?:y|ies)|shopping|calendar|tasks?|to-?dos?|chores?|remind|reminders?|automation|scene|budget)\b/i;
 const ASK = new RegExp(`\\b(?:add|put|set ?up|install|move|assign)\\b(?: up)? (?:the|my|our|a|this|that) (?:brand )?new (?:[\\w-]+ ){0,3}?${KIND}\\b.*? (?:to|in|into|on|for|at) \\S`, "i");
 /** "Add the new light to bedroom 4", said in so many words: a new device and where it goes. Not a list or the calendar. */
@@ -74,12 +83,20 @@ const PLAIN = [
   new RegExp(`^(?:add|put|set up|setup|install|move|assign)(?: up)? (?<device>${NEW_ONE})(?: up)?(?: (?:to|in|into|on|for|at) (?<room>[^,.;]{2,40}?))?${CALL}$`, "i"),
   new RegExp(`^(?:(?:so )?(?:i|we)(?:'ve)? (?:just )?(?:plugged in|installed|added|paired|connected|joined|put in|put up|got|bought|have) )?(?<device>${NEW_ONE})[,.;]?(?: and| that| which)?(?: it)?(?:'s| is)? (?:goes|belongs|should go|needs to go|has to go|going|for)(?: in| into| to| on)? (?<room>[^,.;]{2,40}?)${CALL}$`, "i"),
 ];
+const tidy = (text: string) => text.replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ").trim().replace(/^(?:(?:hey|okay|ok|hi) )?faith[,.!]? /i, "")
+  .replace(/^(?:please|can you|could you|would you|will you|go ahead and)(?: please)? /i, "").replace(/[\s,]*(?:please|for me|thanks|thank you)?[\s.!?]*$/i, "");
+/** "Put KIOSK1 in the kitchen", "KIOSK1 goes in the kitchen", "set up KIOSK1": the same with a name. Whether it is one, the house says (named). */
+const BY_NAME = [
+  new RegExp(`^(?:add|put|move|place|assign|set up|setup|install)(?: up)? (?<device>[^,.;]{2,50}?) (?:to|in|into|on|at) (?<room>[^,.;]{2,40}?)${CALL}$`, "i"),
+  new RegExp(`^(?<device>[^,.;]{2,50}?) (?:goes|belongs|should go|needs to go) (?:to|in|into|on|at) (?<room>[^,.;]{2,40}?)${CALL}$`, "i"),
+  /^(?:set up|setup|install) (?<device>[^,.;]{2,50})$/i,
+];
+const PLACING = /\b(?:add|put|move|place|assign|set ?up|install|goes|go|get|belongs?|live)\b/i;
 /** The whole request, when it's said plainly: which device, where, and a new name. FAITH then does it with no model.
  *  Two requests in one, or anything unusual: undefined, and a model reads it. */
 export function plainSetup(text: string): { device: string; room?: string; name?: string } | undefined {
   if (text.length > 160 || NOT_THIS.test(text)) return undefined;
-  const t = text.replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ").trim().replace(/^(?:(?:hey|okay|ok|hi) )?faith[,.!]? /i, "")
-    .replace(/^(?:please|can you|could you|would you|will you|go ahead and)(?: please)? /i, "").replace(/[\s,]*(?:please|for me|thanks|thank you)?[\s.!?]*$/i, "");
+  const t = tidy(text);
   for (const re of PLAIN) {
     const g = t.match(re)?.groups;
     if (!g || [g.room, g.name].some((x) => x && (/\b(?:and|then|also|when|if|but|turn)\b/i.test(x) || x.split(" ").length > 5))) continue;
@@ -91,7 +108,7 @@ export function plainSetup(text: string): { device: string; room?: string; name?
  *  added are dropped, so the tool asks. `offered`: FAITH's last answer, whose names they may be choosing from. */
 export function inTheirWords(device: unknown, said: string, offered = ""): string {
   const name = String(device ?? ""), all = tokens(name), heard = new Set(tokens(said));
-  if (!all.length || ` ${tokens(offered).join(" ")} `.includes(` ${all.join(" ")} `)) return name;
+  if (!all.length || mentions(said, name) || ` ${tokens(offered).join(" ")} `.includes(` ${all.join(" ")} `)) return name;
   const kept = all.filter((w) => heard.has(w) || FILLER.has(w) || KIND_WORDS.has(w));
   if (kept.length === all.length) return name;
   return kept.some((w) => !FILLER.has(w)) ? kept.join(" ") : "new device";
@@ -148,6 +165,22 @@ export class DeviceSetup {
     }
   }
 
+  /** They named a device: `args` when that's the whole request, else only that the set-up tool is what this needs
+   *  ("could you get KIOSK1 going in the kitchen"). A device already in use counts only with a room that exists. */
+  async named(text: string, c: Caller): Promise<{ args?: { device: string; room?: string; name?: string } } | undefined> {
+    if (text.length > 200 || !PLACING.test(text) || NOT_THIS.test(text)) return undefined;
+    const h = await this.house(c).catch(() => undefined);
+    if (!h) return undefined;
+    const waiting = new Set(this.waiting(h));
+    for (const re of BY_NAME) {
+      const g = tidy(text).match(re)?.groups;
+      if (!g || [g.room, g.name].some((x) => x && /\b(?:and|then|also|when|if|but|turn)\b/i.test(x))) continue;
+      const d = h.devices.find((x) => squash(x.name) === squash(g.device));
+      if (d && (waiting.has(d) || (g.room && this.findRoom(g.room, h)))) return { args: { device: d.name, ...(g.room ? { room: g.room } : {}), ...(g.name ? { name: capital(g.name) } : {}) } };
+    }
+    return [...waiting].some((d) => mentions(text, d.name)) ? {} : undefined;
+  }
+
   private risky(e: Entity, d: Device) {
     return RISKY.includes(domain(e)) || this.o.confirmDomains.includes(domain(e)) || (!["sensor", "binary_sensor", "light"].includes(domain(e)) && RISKY_NAME.test(`${e.name} ${d.name}`));
   }
@@ -161,18 +194,21 @@ export class DeviceSetup {
   /** Which device the words mean. An error says what to ask, with the choices. `id`: the one they said Yes to. */
   private find(said: string, id: string, h: House): Device | Stop {
     if (id) return h.devices.find((d) => d.id === id) ?? { error: "That device isn't in Home Assistant any more.", say: "That device isn't in Home Assistant any more. Nothing has changed." };
-    const exact = h.devices.filter((d) => flat(d.name) === flat(said));
+    const exact = h.devices.filter((d) => squash(d.name) === squash(said));
     if (exact.length === 1) return exact[0];
-    const words = tokens(said).filter((w) => !FILLER.has(w));
+    const spoken = tokens(said).filter((w) => !FILLER.has(w));
     const about = (d: Device) => new Set(tokens([d.name, d.maker, d.model, ...d.entities.map((e) => e.name)].join(" ")));
     const isKind = (d: Device, w: string) => d.entities.some((e) => KINDS[domain(e)]?.includes(w));
     const fits = (d: Device) => { const a = about(d); return words.every((w) => a.has(w) || isKind(d, w)); };
+    // "The new tablet", and no device says it's a tablet: which one is for them to say.
+    const vague = spoken.filter((w) => THINGS.has(w) && !h.devices.some((d) => about(d).has(w))), words = spoken.filter((w) => !vague.includes(w));
     const named = words.some((w) => !KIND_WORDS.has(w));
     const waiting = this.waiting(h).filter(fits), hits = waiting.length || !named ? waiting : h.devices.filter(fits);
     const age = (d: Device) => Date.now() - d.added * 1000;
     const choices = (ds: Device[]) => ds.slice(0, 8).map((d) => this.show(d, h));
     const names = (ds: Device[]) => ds.slice(0, 8).map((d) => d.name), others = names(this.waiting(h));
     if (!hits.length) return { say: `I don't see that one in Home Assistant yet. It has to join there first.${others.length ? ` Do you mean ${either(others)}?` : ""}`, ...(others.length ? { need: "device" as const, options: others } : {}), error: `Nothing new in Home Assistant fits "${said}". A device has to join Home Assistant first (Settings, Devices & services, Add). Tell them that${this.waiting(h).length ? ", or ask if they mean one of these" : ""}.`, choices: choices(this.waiting(h)) };
+    if (vague.length) return { need: "device", options: names(hits), say: `Which one do you mean: ${either(names(hits))}?`, error: `Nothing in Home Assistant says which device is a ${vague[0]}. Ask which one they mean, by name.`, choices: choices(hits) };
     // "The new light" with one that joined today and older ones nobody set up: today's.
     const just = hits.filter((d) => age(d) < JUST_MS);
     const pick = hits.length === 1 ? hits[0] : just.length === 1 ? just[0] : undefined;
