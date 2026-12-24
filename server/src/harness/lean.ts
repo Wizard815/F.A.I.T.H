@@ -44,7 +44,7 @@ export function leanPrompt(cfg: Config, c: Caller, opts: { context?: string; con
   const lines = [
     `You are ${cfg.name}, ${cfg.family_name}'s home assistant.`,
     `Today: ${dayLine(opts.now)} (the time is on the newest message). Where: ${WHERE[c.channel]}.`,
-    `Dates: ${weekLine(opts.now)}. Copy weekdays from here; never work them out.`,
+    `Dates: ${weekLine(opts.now)}. Copy weekdays and "in N days" from here; never work them out.`,
     who,
     `Family: ${cfg.people.map((p) => `${p.name} (${p.id})`).join(", ") || "not set up yet"}.`,
     ...(opts.home ? [opts.home] : []),
@@ -68,7 +68,7 @@ export function weekLine(now = new Date(), tz = process.env.TZ || Intl.DateTimeF
   const [y, m, d] = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(now).split("-").map(Number);
   const name = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long" });
   return Array.from({ length: 8 }, (_, i) => new Date(Date.UTC(y, m - 1, d + i)))
-    .map((x, i) => `${i === 0 ? "today " : i === 1 ? "tomorrow " : ""}${name.format(x)} ${x.toISOString().slice(0, 10)}${HOLIDAY[x.toISOString().slice(5, 10)] ? ` (${HOLIDAY[x.toISOString().slice(5, 10)]})` : ""}`).join(", ");
+    .map((x, i) => `${i === 0 ? "today " : i === 1 ? "tomorrow " : ""}${name.format(x)} ${x.toISOString().slice(0, 10)}${i >= 2 ? ` (in ${i} days${HOLIDAY[x.toISOString().slice(5, 10)] ? `, ${HOLIDAY[x.toISOString().slice(5, 10)]}` : ""})` : HOLIDAY[x.toISOString().slice(5, 10)] ? ` (${HOLIDAY[x.toISOString().slice(5, 10)]})` : ""}`).join(", ");
 }
 
 const CHANGE = /^\s*(?:(?:hey|ok|okay)\s+\w+[,\s]+)?(?:please\s+|(?:can|could|would) you\s+)?(?:add|put|remind|remember|delete|remove|cancel|turn|set|start|stop|play|pause|call|text|send|tell|move|mark|check off)\b/i;
