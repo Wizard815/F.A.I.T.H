@@ -23,6 +23,7 @@ lean:
   model: gemma-4-e4b         # an Argos model id; leave it out to use model.model with lean rules
   # max_tools: 8
   # always: [GetLiveContext] # tools offered on every lean turn, whatever the question
+  # tools: [HassTurnOn, HassTurnOff, GetLiveContext, allglance_*] # a fixed list: exactly these, every turn, no picking
   # history_messages: 6
   # context_chars: 1200
   # max_rounds: 3
@@ -84,3 +85,11 @@ Run it in Argos like any other model, then name it in `lean.model`.
 ## Checking it
 
 `EVAL_MODEL=<small model> FAITH_LEAN='*' node --import tsx server/scripts/eval.ts` runs the 15 family requests with lean turns. Compare the score with and without `FAITH_LEAN`.
+
+## A fixed tool list (`lean.tools`)
+
+By default the small model gets tools picked for each question. When the pick changes, the tool list near the top of the prompt changes. The model server then reads the whole prompt again. On a T400 that costs 5-6 s a question (about 1,900 tokens at 355 tokens/s), and much more with a slower 4B model.
+
+Set `lean.tools` to a list of tool names (globs work) to offer exactly those on every lean turn, in the toolbox's order. `max_tools` and `always` are then not used. A tool left off the list still runs if the model names it, with the same checks. Keep the list to what voice and the HA card really use.
+
+Today's context ("About ... today") goes on the question for a lean turn, not in the system prompt, so the system prompt stays the same between conversations too.

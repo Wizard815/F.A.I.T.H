@@ -21,6 +21,9 @@ export class ToolRouter {
   /** `reserve`: places kept for tools FAITH adds itself (the small model's hand-over tool). */
   async pick(tools: Tool[], question: string, lean = false, reserve = 0): Promise<Tool[]> {
     const cfg = this.cfg(), max = Math.max(1, (lean ? cfg.lean.max_tools : cfg.tools.max) - reserve), always = lean ? cfg.lean.always : cfg.tools.always;
+    // A fixed list (lean.tools): the same tools on every turn, whatever the question. A small model on a
+    // small card reads a changed tool list (and everything after it) again: 5-6 s on a T400.
+    if (lean && cfg.lean.tools.length) return tools.filter((t) => cfg.lean.tools.some((p) => glob(p, t.name)));
     if (tools.length <= max) return tools;
     const keep = tools.filter((t) => always.some((p) => glob(p, t.name)) || (!lean && (t.connector === "faith" || t.always))).slice(0, max);
     const rest = tools.filter((t) => !keep.includes(t));

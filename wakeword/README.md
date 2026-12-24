@@ -78,6 +78,14 @@ WAKE_WORDS_FILE=./wake_words.txt WAKE_MODELS=./models python server.py
 
 Tests: `pip install --no-deps -r requirements-dev.txt && python -m pytest` (needs `espeak-ng` and `ffmpeg`).
 
+## Second check on Argos (optional)
+
+With `WAKE_CONFIRM_URL` set, each wake is checked again before it counts. The last 2.5 s go to a speech model on Argos (Cohere Transcribe, or whisper), and the wake counts only if the text has the wake phrase. Near-misses like "hey Fay" or "they say faith" are dropped.
+
+- It adds the time Argos takes to write down 2.5 s of audio to each wake. HA's pipeline keeps the audio, so no words are lost.
+- Only the wake check's result is logged, never what was said.
+- If Argos is down, the first check decides (`WAKE_CONFIRM_ON_ERROR=accept`), so the wake word keeps working.
+
 ## Second check for ESP32 voice nodes
 
 ESP32 nodes hear "Hey Faith" on their own chip, with a tiny model that also wakes on some noise and sound-alikes. This service checks those wakes too. It speaks the protocol of Home Assistant's **Voice support** integration (HA 2026.12 or newer) on port 10900, so HA sends it the 2 seconds before each wake.
@@ -105,6 +113,12 @@ Setup: [docs/voice-nodes.md](../docs/voice-nodes.md).
 | `WAKE_VERIFY_PORT` | `10900` | the second check for ESP32 voice nodes. Empty turns it off |
 | `WAKE_VERIFY_WORDS` | `Hey Faith or Okay Faith` | the wake words it checks, `;` between them. Each must match the node model's `wake_word` name. " or " means one model with two phrases |
 | `WAKE_LOG_LEVEL` | `INFO` | logs say which phrase was heard, never the audio |
+| `WAKE_CONFIRM_URL` | (off) | second check: an OpenAI-style transcription endpoint on Argos, e.g. `http://argos:8080/v1/audio/transcriptions` |
+| `WAKE_CONFIRM_MODEL` | `cohere-transcribe` | the speech model Argos should use for it |
+| `WAKE_CONFIRM_KEY_ENV` | `WAKE_CONFIRM_KEY` | name of the env var holding the Argos key, if it needs one |
+| `WAKE_CONFIRM_CLIP_MS` | `2500` | how much audio before the wake is checked |
+| `WAKE_CONFIRM_TIMEOUT_S` | `3` | how long to wait for Argos |
+| `WAKE_CONFIRM_ON_ERROR` | `accept` | when Argos fails or is down: `accept` (the first check decides) or `reject` |
 
 **What goes wrong:**
 - HA says it can't connect: the container isn't running, or port 10400 isn't reachable from HA.
