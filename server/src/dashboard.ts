@@ -57,6 +57,25 @@ const fill = (args: Record<string, unknown> | undefined, c: Caller) => {
   return out;
 };
 
+/** Today: the family's calendars from Home Assistant, plus ALLGlance's day plan. ALLGlance's day alone
+ *  misses events that live only on a calendar (Christmas). A screen whose group has its own calendars shows only those. */
+async function todayItems(cfg: Config, registry: Registry, caller: Caller, plan: () => Promise<Item[] | string | undefined>): Promise<Item[] | string | undefined> {
+  const ha = registry.ha;
+  const cals = ha && registry.allowedConnector(caller, ha.id) && ha.token(caller) ? ha.calendarsFor(caller) : [];
+  const own = caller.scope.kind === "household" && caller.group && cfg.groups.find((g) => g.id === caller.group)?.calendars;
+  if (!cals.length) return own ? [] : plan();
+  const r = await ha!.events(today(), 1, caller);
+  const events: Item[] = r.events.map((e) => ({ title: e.title, ...(e.all_day ? {} : { time: timeOf({ start: e.start }) }),
+    ...(e.people.length ? { meta: e.people.map((id) => cfg.people.find((p) => p.id === id)?.name ?? id).join(", ") } : {}) }));
+  // Every calendar failed: say so, rather than an empty day.
+  if (!events.length && r.errors.length === cals.length) throw new Error(r.errors[0].error);
+  if (own) return events;
+  const day = await plan().catch(() => undefined);
+  if (!Array.isArray(day)) return events.length ? events : day ?? events;
+  const key = (i: Item) => `${i.title.trim().toLowerCase()}|${i.time ?? ""}`, have = new Set(events.map(key));
+  return [...events, ...day.filter((i) => !have.has(key(i)))].sort((a, b) => (a.time ?? "").localeCompare(b.time ?? "")).slice(0, 12);
+}
+
 /** The home screen: today's plan, meals, shopping, chores, the house, plus any
  *  configured cards. Every card is fetched with the viewer's own tools, so the
  *  household view never shows private things and a signed-in person sees theirs. */
@@ -78,13 +97,13 @@ export async function dashboard(cfg: Config, registry: Registry, caller: Caller,
     try {
       let out: Item[] | string | undefined;
       switch (card.builtin) {
-        case "today": out = await runTool(tool("allglance_get_day"), { date: today(), ...(owner ? { owner_id: owner } : {}) }); break;
-        case "chores": out = await runTool(tool("allglance_list_chores"), owner ? { owner_id: owner } : {}); break;
+        case "today": out = await todayItems(cfg, registry, caller, () => runTool(tool("allglance_get_day"), { date: today(), ...(owner ? { owner_id: owner } : {}) })); break;
+        case "chores": out = (haOk ? (await ha!.choresFor(caller))?.map((c) => ({ title: c.title, meta: c.list, ...(c.due ? { time: c.due.slice(0, 10) } : {}) })) : undefined) ?? await runTool(tool("allglance_list_chores"), owner ? { owner_id: owner } : {}); break;
         case "meals": if (haOk && cfg.connectors.some((c) => c.type === "homeassistant" && c.meal_calendars.length)) out = (await ha!.mealsFor("", 2, caller)).map((m) => ({ title: m.what, label: m.meal, time: m.date })); break;
         case "shopping": if (haOk && cfg.connectors.some((c) => c.type === "homeassistant" && c.shopping_lists.length)) out = (await ha!.shoppingItems(caller)).map((title: string) => ({ title })); break;
         case "approvals": {
           if (caller.guest) return null; // a guest screen never sees the household's requests
-          const waiting = extra.approvals?.list().filter((r) => r.status === "pending") ?? [];
+          const waiting = extra.approvals?.list(caller).filter((r) => r.status === "pending") ?? [];
           if (!waiting.length) return null; // the card only shows when something's waiting
           return { ...base, kind: "approvals", approvals: waiting.map((r) => ({ id: r.id, summary: r.summary, requested_by: r.requested_by })) };
         }

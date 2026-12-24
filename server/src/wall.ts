@@ -74,6 +74,9 @@ export async function wallView(cfg: Config, registry: Registry, caller: Caller, 
 
 /** Chores from ALLGlance with the viewer's own token, each matched to the people it names. */
 async function choresFor(registry: Registry, caller: Caller, people: Person[]) {
+  const ha = registry.ha;
+  const own = ha && registry.allowedConnector(caller, ha.id) && ha.token(caller) ? await ha.choresFor(caller) : undefined;
+  if (own) return own.map((c) => ({ title: c.title, people: people.filter((p) => new RegExp(`(^|[^\\p{L}])${esc(p.name)}([^\\p{L}]|$)`, "iu").test(c.title)).map((p) => p.id), done: c.done, who: c.list }));
   const set = await registry.toolsFor(caller);
   const t = set.tools.find((x) => x.name === "allglance_list_chores" && !x.write);
   if (!t) return null;

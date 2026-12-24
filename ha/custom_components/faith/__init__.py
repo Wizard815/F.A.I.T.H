@@ -40,7 +40,7 @@ from .const import CONF_PANEL_URL, CONF_TOKEN, CONF_URL, DOMAIN, PANEL_PATH, SCA
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.CONVERSATION, Platform.SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 CARDS_URL = "/faith_static"
 
 # What the cards may ask FAITH. Every call gets the logged-in HA user added here.
@@ -48,7 +48,7 @@ CARD_PATHS = {
     "/api/ha/view", "/api/ha/wall", "/api/ha/wall/note", "/api/ha/wall/zone", "/api/ha/wall/photos", "/api/ha/wall/photo", "/api/ha/chat", "/api/ha/chat/history", "/api/ha/speak", "/api/ha/prefs/cards", "/api/ha/approvals", "/api/ha/rewards",
     "/api/ha/rewards/claim", "/api/ha/rewards/redeem", "/api/ha/rewards/award",
     "/api/ha/hub/people", "/api/ha/hub/pair", "/api/ha/hub/signin", "/api/ha/hub/signout", "/api/ha/hub/activity", "/api/ha/hub/face", "/api/ha/hub/teach", "/api/ha/shopping/done", "/api/ha/money",
-    "/api/ha/whiteboard", "/api/ha/whiteboard/strokes", "/api/ha/whiteboard/undo", "/api/ha/whiteboard/clear", "/api/ha/whiteboard/restore",
+    "/api/ha/activity", "/api/ha/whiteboard", "/api/ha/whiteboard/strokes", "/api/ha/whiteboard/undo", "/api/ha/whiteboard/clear", "/api/ha/whiteboard/restore",
 }
 CARD_PREFIXES = ("/api/ha/confirm/", "/api/ha/approvals/")
 
@@ -153,6 +153,9 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     # FAITH's door to HA's Assist API (areas, aliases, intents, exposure): see assist.py.
     from .assist import FaithAssistView  # noqa: PLC0415
     hass.http.register_view(FaithAssistView())
+    # Setting up a new device by asking FAITH: see devices.py.
+    from .devices import FaithDevicesView  # noqa: PLC0415
+    hass.http.register_view(FaithDevicesView())
 
     async def send_message(call: ServiceCall) -> ServiceResponse:
         return await _client(hass).request("POST", "/api/ha/send", {"to": call.data["to"], "message": call.data["message"], "user_id": call.context.user_id})
@@ -240,6 +243,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: FaithConfigEntry) -> boo
     panel_url = entry.data.get(CONF_PANEL_URL) or entry.data[CONF_URL].rstrip("/") + "/admin"
     frontend.async_register_built_in_panel(hass, "iframe", sidebar_title="FAITH Admin", sidebar_icon="mdi:home-heart", frontend_url_path=PANEL_PATH, config={"url": panel_url}, require_admin=True, update=True)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    from .lists import async_register as register_lists  # imports this module
+
+    try:
+        entry.async_on_unload(register_lists(hass, client))
+    except Exception:  # noqa: BLE001 - HA's own code, which changes: the rest of FAITH mustn't go down with it
+        _LOGGER.exception("Grocery list sentences stay with Home Assistant")
     return True
 
 

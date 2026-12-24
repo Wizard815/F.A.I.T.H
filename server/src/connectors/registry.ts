@@ -42,6 +42,8 @@ export class Registry {
     }
   }
 
+  /** A money app (Coinpile, Firefly) is connected, whoever may use it. */
+  hasMoney() { return this.cfg().connectors.some((c) => /coinpile|firefly/i.test(c.id)); }
   allowedConnector(caller: Caller, id: string) {
     const cfg = this.cfg(), role = policyOf(caller);
     const c = cfg.connectors.find((x) => x.id === id);

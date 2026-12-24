@@ -1,6 +1,6 @@
 # FAITH's look: brass & honey
 
-**The idea.** FAITH keeps the family's hive. The emblem is a turning d20 (an icosahedron) holding a small hive of low-poly bees. Thread ties the bees to each other and to a glowing hexagon core, and two gold rings turn around the whole thing.
+**The idea.** FAITH keeps the family's hive. The emblem is a turning d20 (an icosahedron) holding a small hive of low-poly bees. Thread ties the bees to each other and to a glowing hexagon core, and one to three gold rings turn around the whole thing.
 - The bees are the family and the apps FAITH connects.
 - The threads are how they reach each other.
 - The core is the agent.
@@ -17,6 +17,18 @@ Open [`brand/emblem.html`](brand/emblem.html) in a browser to see it move. Rebui
 | thinking | a faster turn; the rings spin up and sparks race along every thread |
 | speaking | the core pulses |
 
+**The rings show what is doing the work.** One ring is always there: FAITH is ready, or answered from the data without a model. Two rings mean the small model is working, three the big one. They stay about 4 seconds after the answer.
+
+**A bee leaves the hive and flies off the screen for each task FAITH sends off** (looking something up, adding to a list, handing over to the big model). It comes back in when the answer is ready.
+
+- Each bee flies its own way, at one speed that suits the screen, so a far edge takes longer than a near one.
+- Out of sight it keeps circling the screen. After a quick answer it comes back in near where it left; after a slow one, further round.
+- They come home at the speed that lands them as FAITH starts talking (about 0.9 s after the answer), at most 2.2 times as fast as they left. When more are out they land one right after the other.
+- With two emblems on a page, only the bigger one sends bees.
+- The sums are in `web/src/emblem/flight-math.ts` (tested in `server/test/flight.test.ts`); `flight.ts` draws them on a see-through layer that never takes a touch and is gone when no bee is in sight.
+
+- Every FAITH emblem in Home Assistant follows its own screen, also for a question asked with the wake word. FAITH tells the card only the numbers (`POST /api/ha/activity`), never what was asked.
+- The rings and the bee need FAITH and its Home Assistant integration 0.6.1 together. With an older one there's one ring and no bee.
 - It's `web/src/emblem/renderer.ts`: canvas 2D with no dependencies. `Emblem.tsx` wraps it for React.
 - It uses `tone: "dark"` on dark backgrounds and `"light"` on paper.
 - With reduced motion turned on, it draws a single still frame.

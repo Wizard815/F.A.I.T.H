@@ -151,3 +151,35 @@ test("a screen's group has its own grocery list: Kiosk 1 reads Household's, not 
     groups: [{ id: "household", members: ["wizard"], shopping_list: "todo.nope" }],
     connectors: [{ id: "homeassistant", type: "homeassistant", url: "http://x", token_env: "HA", shopping_lists: ["todo.shopping"] }] }, {}), /isn't in the homeassistant connector's shopping_lists/);
 });
+
+test("Home Assistant's own list tools can't open another group's list on a group's screen", async () => {
+  const names: Record<string, string> = { "todo.family_groceries": "Family groceries", "todo.household_groceries": "Household groceries", "todo.household_tasks": "Household tasks" };
+  const other: Record<string, string[]> = { "todo.family_groceries": ["Grocery list"], "todo.household_tasks": ["Our tasks"] };
+  const h2 = await fakeHa(Object.fromEntries(Object.entries(names).map(([k, v]) => [k, { state: "1", attributes: { friendly_name: v, fake_aliases: other[k] } }])), { assistTools: [{ name: "todo__get_items", read_only: true }, { name: "HassListAddItem" }] });
+  const cfg = parseConfig({
+    model: { base_url: model.url }, people: [{ id: "wizard", name: "Wizard", role: "admin" }],
+    groups: [{ id: "household", members: ["wizard"], shopping_list: "todo.household_groceries", also_lists: ["todo.family_groceries"], own_lists: ["todo.household_tasks"] }, { id: "family", members: ["wizard"], shopping_list: "todo.family_groceries" }],
+    connectors: [{ id: "homeassistant", type: "homeassistant", url: h2.url, token_env: "HA", assist_api: true, shopping_lists: ["todo.family_groceries", "todo.household_groceries"] }],
+  }, {});
+  const B = await buildApp({ config: () => cfg, dataFile: ":memory:", env: { HA: "ha" } });
+  try {
+    const read = async (group: string, args: any) => JSON.stringify((await B.agent.runTool({ ...kiosk, group }, "todo__get_items", args)).out);
+    assert.match(await read("family", { todo_list: "Family groceries" }), /Milk/, "its own, with the names not read yet");
+    assert.match(await read("family", { todo_list: "Household groceries" }), /can't be opened on this screen/);
+    assert.match(await read("family", { todo_list: "todo.household_groceries" }), /can't be opened/);
+    assert.match(await read("family", { todo_list: "the other one" }), /can't be opened/, "a name it doesn't know stays shut");
+    assert.match(await read("family", {}), /can't be opened/);
+    assert.match(await read("family", { todo_list: "Grocery list" }), /Milk/, "its own, by another name HA knows");
+    for (const n of ["Household tasks", "Our tasks"]) assert.match(await read("family", { todo_list: n }), /can't be opened/, `${n}: the couple's own`);
+    const add = (await B.registry.toolsFor({ ...kiosk, group: "family" })).tools.find((t) => t.name === "HassListAddItem")!;
+    assert.match(JSON.stringify(await add.run({ name: "Our tasks", item: "x" })), /can't be changed/);
+    assert.match(await read("household", { todo_list: "Our tasks" }), /Milk/);
+    const shut = (group: string, q: string) => B.registry.ha!.shutList({ ...kiosk, group }, q);
+    assert.equal(shut("family", "What's on the household tasks list?"), "household tasks");
+    assert.equal(shut("family", "what's on the family groceries list"), undefined);
+    assert.equal(shut("family", "what tasks does the household have"), undefined, "only its name");
+    assert.equal(shut("household", "what's on the household tasks list"), undefined);
+    assert.throws(() => parseConfig({ model: { base_url: model.url }, people: [{ id: "wizard", name: "Wizard", role: "admin" }], groups: [{ id: "g", members: ["wizard"], own_lists: ["tasks"] }] }, {}), /own_lists/);
+    assert.match(await read("household", { todo_list: "Family groceries" }), /Milk/, "given with also_lists");
+  } finally { await B.app.close(); h2.close(); }
+});

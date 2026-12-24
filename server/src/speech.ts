@@ -2,6 +2,7 @@ import { envValue, type Config } from "./config.js";
 import { ModelError } from "./harness/llm.js";
 import { needModelCalls } from "./modelcalls.js";
 import { modelHeaders } from "./harness/argos.js";
+import { sayUnits } from "./harness/plain.js";
 
 /** Speech to text through the model server (Argos's OpenAI-compatible /audio/transcriptions). */
 export async function transcribe(cfg: Config, env: NodeJS.ProcessEnv, audio: Buffer, mime: string) {
@@ -10,6 +11,8 @@ export async function transcribe(cfg: Config, env: NodeJS.ProcessEnv, audio: Buf
   const form = new FormData();
   form.append("file", new Blob([new Uint8Array(audio)], { type: mime }), `speech.${mime.split("/")[1]?.split(";")[0] || "webm"}`);
   form.append("model", cfg.voice.stt_model);
+  // Said, not guessed: some models (Cohere Transcribe) return nothing for a short command when they must work it out.
+  if (cfg.voice.language !== "auto") form.append("language", cfg.voice.language);
   let r: Response;
   try { r = await fetch(`${m.base_url}/audio/transcriptions`, { method: "POST", body: form, headers: { "X-Argos-App": "FAITH", ...(key ? { Authorization: `Bearer ${key}` } : {}) }, signal: AbortSignal.timeout(120_000) }); }
   catch (e: any) { throw new ModelError(502, `Couldn't reach speech-to-text (${e?.cause?.code || e?.message}).`); }
@@ -28,16 +31,16 @@ export function wav(pcm: Buffer, rate: number, width: number, channels: number) 
   return Buffer.concat([h, pcm]);
 }
 
-/** What a voice should read: the words, without Markdown's marks. */
+/** What a voice should read: the words, without Markdown's marks, and units written out. */
 export function speakable(text: string) {
-  return text
+  return sayUnits(text
     .replace(/```[\s\S]*?```/g, "")
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/^\s{0,3}#{1,6}\s+/gm, "")
     .replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, "")
     .replace(/(\*\*|__|\*|_|`|~~)/g, "")
     .replace(/[ \t]+/g, " ")
-    .trim();
+    .trim());
 }
 
 /** Text to speech through the model server (Argos's OpenAI-compatible /audio/speech). */

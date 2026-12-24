@@ -143,5 +143,26 @@ def test_every_card_path_the_cards_use_is_allowed() -> None:
     """A path missing here fails quietly on the tablet ("Cards can't call ..."): face ID, teaching and the whiteboard need theirs."""
     from custom_components.faith import CARD_PATHS
 
-    for path in ("/api/ha/hub/face", "/api/ha/hub/teach", "/api/ha/shopping/done", "/api/ha/money", "/api/ha/whiteboard", "/api/ha/whiteboard/strokes", "/api/ha/whiteboard/undo", "/api/ha/whiteboard/clear", "/api/ha/whiteboard/restore"):
+    for path in ("/api/ha/activity", "/api/ha/hub/face", "/api/ha/hub/teach", "/api/ha/shopping/done", "/api/ha/money", "/api/ha/whiteboard", "/api/ha/whiteboard/strokes", "/api/ha/whiteboard/undo", "/api/ha/whiteboard/clear", "/api/ha/whiteboard/restore"):
         assert path in CARD_PATHS, path
+
+
+async def test_grocery_list_changes_go_to_faith_before_has_own_sentences(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    entry = await _setup(hass, aioclient_mock)
+    aioclient_mock.post(f"{URL}/api/ha/conversation", json={"speech": "Took Milk and Trash bags off the grocery list."})
+    asked = "Can you remove the milk and trash bags from the grocery list?"
+    result = await conversation.async_converse(hass, asked, None, Context(user_id="ha-kiosk"), language="en", agent_id="conversation.home_assistant")
+    assert result.response.speech["plain"]["speech"] == "Took Milk and Trash bags off the grocery list."
+    sent = aioclient_mock.mock_calls[-1][2]
+    assert sent["text"] == asked
+    assert sent["user_id"] == "ha-kiosk", "FAITH knows which screen asked"
+    for said in ("add vacuum to the household tasks list", "check off vacuum on the to-do list", "remove vacuum from the chores", "put vacuum in the household tasks", "complete vacuum on the household tasks", "delete vacuum in the tasks", "add vacuum to the todos"):
+        before = len(aioclient_mock.mock_calls)
+        await conversation.async_converse(hass, said, None, Context(), language="en", agent_id="conversation.home_assistant")
+        assert len(aioclient_mock.mock_calls) == before + 1, said
+    n = len(aioclient_mock.mock_calls)
+    await conversation.async_converse(hass, "turn off the kitchen light", None, Context(), language="en", agent_id="conversation.home_assistant")
+    assert len(aioclient_mock.mock_calls) == n, "anything else stays with Home Assistant"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await conversation.async_converse(hass, asked, None, Context(), language="en", agent_id="conversation.home_assistant")
+    assert len(aioclient_mock.mock_calls) == n, "gone with the integration"

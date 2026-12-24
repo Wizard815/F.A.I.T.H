@@ -21,6 +21,7 @@ import { NoteError, type Notes } from "../notes.js";
 import { outside } from "../fence.js";
 import type { CoinpileScreens } from "../coinpile.js";
 import type { Whiteboards } from "../whiteboard.js";
+import type { Activity } from "../activity.js";
 
 export type HaCtx = {
   cfg: () => Config; db: Db; env: NodeJS.ProcessEnv; auth: Auth; agent: Agent; approvals: Approvals; registry: Registry; rewards: Rewards;
@@ -29,6 +30,7 @@ export type HaCtx = {
   caller?: (req: FastifyRequest) => Caller | null | undefined;
   whiteboards?: Whiteboards;
   coinpile?: CoinpileScreens;
+  activity?: Activity;
 };
 
 const SCREEN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
@@ -102,10 +104,19 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
         ...(x.coinpile?.offers(w.hub.person, w.screen) ? { money: { camera: cfg().hub.devices.find((d) => d.id === w.screen)?.face_camera === "card" } } : {}) } : null,
       can_sign_in: !!w.screen && w.shared && !w.hub && allowedOn(w.screen).length > 0,
       pair_needed: !!w.asked && !w.screen && w.shared,
-      can_approve: approvals.canApprove(c), pending_approvals: approvals.pendingCount(),
+      can_approve: approvals.canApprove(c), pending_approvals: approvals.pendingCount(c),
       cards, apps, home: presence.whoIsHome().home.map(pub),
       layout: { can_arrange: !!p && !fixed, available, order: cards.map((k) => k.id), hidden: mine?.hidden ?? [], saved: !!mine },
     };
+  });
+  // What FAITH is doing on this screen, for the emblem (activity.ts). Held open until something changes.
+  app.post("/api/ha/activity", async (req, reply) => {
+    const b: any = req.body || {}, gone = new AbortController();
+    // The tablet's app knows its HA account but not its screen's name: the account is enough (hub.devices[].ha_user_id).
+    if (!b.screen && b.user_id) { const d = cfg().hub.devices.find((x) => x.ha_user_id === String(b.user_id)); if (d) b.screen = d.id; }
+    const c = who(req).caller;
+    reply.raw.on("close", () => gone.abort());
+    return x.activity!.wait(c, typeof b.since === "number" ? b.since : undefined, 20_000, gone.signal);
   });
   // ---- the family whiteboard (faith-home-card); whiteboard.ts picks the board from the screen or person ----
   app.post("/api/ha/whiteboard", async (req) => {
@@ -273,12 +284,20 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
   });
 
   // ---- approvals (cards, and the Approve / Deny buttons on a phone notification) ----
-  app.post("/api/ha/approvals", async (req) => { const c = who(req).caller; return { can_approve: approvals.canApprove(c), requests: approvals.list() }; });
+  app.post("/api/ha/approvals", async (req) => { const c = who(req).caller; return { can_approve: approvals.canApprove(c), requests: approvals.list(c) }; });
   app.post("/api/ha/approvals/:id", async (req) => {
     const c = who(req).caller;
     if (c.scope.kind !== "person") throw new AuthError(403, "Only a family member can approve: sign in on this screen, or use your own HA account.");
     const id = approvals.resolveId((req.params as any).id) ?? (req.params as any).id;
     return approvals.decide(c, id, !!(req.body as any)?.approve);
+  });
+
+  // ---- setting up a new device: the integration asks what a ticket is for (connectors/devices.ts) ----
+  app.post("/api/ha/devices/ticket", async (req) => {
+    if (x.apiCaller(req).apiKind !== "ha") throw new AuthError(403, "Use a Home Assistant token (`faith token add ha <name>`).");
+    const job = x.registry.ha?.setup.claim(String((req.body as any)?.ticket || ""));
+    if (!job) throw new AuthError(403, "FAITH didn't ask for that, or it was too long ago. Ask FAITH again.");
+    return job;
   });
 
   // ---- points and rewards ----

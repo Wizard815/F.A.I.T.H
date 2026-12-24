@@ -21,6 +21,7 @@ Idea credit: NetworkChuck's [The Burrow](https://github.com/theNetworkChuck/the-
 - **Tap an event** for its time, place, calendar and who it's for.
 - **The rail**: tonight's dinner, what's next today, chores per person (a ring fills as they're done, with children's points when [rewards](rewards.md) are on), and countdowns.
 - **Add**: type or say it the way you'd tell someone ("Robin's dentist Tuesday at 3:30"). FAITH picks the day and the calendar.
+- FAITH's cards load again every minute, and at once when `sensor.house_data_changed` changes. That sensor comes from ALLGlance's `examples/home-assistant/live_updates.yaml`; without it only the minute timer runs.
 - After two quiet minutes it goes back to this week, so the next person sees today.
 - **Notes**: anyone at the screen can leave a short note ("Out of milk"). Tick it off when it's done. A full board drops the oldest; notes go away after `wall.notes.days`. A signed-in person's note is in their colour.
 - **Zone Mode**: tap *Zone Mode* on the chores card, pick the chore, who and how long. A big timer takes over the screen. With `wall.zone.script`, FAITH tells that HA script when it starts and ends (`phase`: start, end or stop; plus `chore`, `minutes`, `person`), so the house can join in: music on, lights up, a chime at the end.

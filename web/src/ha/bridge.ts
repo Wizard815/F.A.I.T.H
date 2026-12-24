@@ -2,7 +2,7 @@
  *  integration ("faith/call"), which adds the logged-in HA user itself. A
  *  shared tablet's sign-in (from the who card) is kept per screen and shared
  *  by every FAITH card on that tablet. */
-export type Hass = { callWS: <T>(msg: Record<string, unknown>) => Promise<T>; user?: { id: string; name: string; is_admin: boolean }; themes?: { darkMode?: boolean } };
+export type Hass = { callWS: <T>(msg: Record<string, unknown>) => Promise<T>; states?: Record<string, { state: string } | undefined>; user?: { id: string; name: string; is_admin: boolean }; themes?: { darkMode?: boolean } };
 export type CardConfig = { screen?: string; title?: string; cards?: string[]; [k: string]: unknown };
 export type Api = { call: <T = any>(path: string, body?: Record<string, unknown>) => Promise<T>; screen?: string; user?: Hass["user"]; dark: boolean };
 
@@ -19,6 +19,20 @@ export const deviceToken = (screen?: string) => { if (!screen) return undefined;
 export function setDeviceToken(screen: string, token: string) {
   try { localStorage.setItem(devKey(screen), token); } catch { /* private mode: pairing won't stick */ }
   window.dispatchEvent(new CustomEvent("faith-hub-changed", { detail: { screen } }));
+}
+
+/** Home Assistant stamps this sensor when a calendar, list or meal changes (ALLGlance's
+ *  live_updates.yaml). Every FAITH card on the page then loads again at once instead of
+ *  waiting for its next minute. Without the sensor nothing changes. */
+export const DATA_CHANGED = "faith-data-changed";
+const CHANGE_SENSOR = "sensor.house_data_changed";
+let lastChange: string | undefined;
+export function noticeChange(hass: Hass) {
+  const s = hass.states?.[CHANGE_SENSOR]?.state;
+  if (!s || s === "unavailable" || s === lastChange) return;
+  const first = lastChange === undefined;
+  lastChange = s;
+  if (!first) window.dispatchEvent(new Event(DATA_CHANGED));
 }
 
 export function makeApi(getHass: () => Hass | undefined, config: CardConfig): Api {
