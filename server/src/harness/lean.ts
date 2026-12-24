@@ -90,8 +90,10 @@ const PROMISE = /^\W*(?:(?:sure|okay|ok|certainly|of course)[,.!]?\s+)?(?:i will
 export const onlyPromised = (answer: string) => PROMISE.test(answer.replace(/[\u2018\u2019]/g, "'"));
 
 const CLAIM = /^\W*(?:done|all (?:done|set))\b|\b(?:i(?:'ve| have)?(?: just| also)? (?:added|put|removed|deleted|ticked|marked|created|scheduled|set|turned|sent|booked|moved|updated)|(?:has|have) been (?:added|removed|set up|created|scheduled|sent|updated|marked)|(?:is|are) now on (?:the|your) (?:\w+ )?list)\b/i;
+/** "I will put it in the kitchen now", and then nothing: the same to whoever hears it. Not with a question or a condition. */
+const WILL = /\bi(?:'ll| will|'m going to| am going to)(?: now| just| go ahead and)? (?:add|put|move|remove|delete|create|schedule|set|turn|send|book|update|place)\b/i;
 /** The answer says something was changed. True or not is for the caller, who knows whether a tool did it. */
-export const claimsChange = (answer: string) => CLAIM.test(answer.replace(/[\u2018\u2019]/g, "'"));
+export const claimsChange = (answer: string) => { const a = answer.replace(/[\u2018\u2019]/g, "'"); return CLAIM.test(a) || (WILL.test(a) && !/\?|\b(?:if|once|when|after|until)\b/i.test(a)); };
 export const CLAIM_NUDGE = "No tool changed anything just now, so nothing was done. If I asked for a change, call the right tool for it now. If I didn't, answer again without saying you changed something.";
 
 /** The small model's shortlist leaves out Home Assistant's own version of a tool FAITH already has:

@@ -278,7 +278,8 @@ export class Agent {
   private async setUp(c: Caller, text: string, tools: Tool[], conv: { id: string }, emit: (e: AgentEvent) => void): Promise<TurnResult | null> {
     const open = this.setupAsked.get(conv.id);
     this.setupAsked.delete(conv.id);
-    const plain = plainSetup(text), picked = !plain && open && Date.now() - open.at < 2 * 60_000 ? pickedOption(text, open.said.options!) : undefined;
+    const has = tools.some((x) => x.name === SETUP && x.connector === this.registry.ha?.id);
+    const plain = plainSetup(text) ?? (has ? (await this.registry.ha!.setup.named(text, c))?.args : undefined), picked = !plain && open && Date.now() - open.at < 2 * 60_000 ? pickedOption(text, open.said.options!) : undefined;
     const waiting = !plain && !picked && asksWaiting(text), args = plain ?? (picked ? { ...open!.args, [open!.said.need!]: picked } : {});
     const t = plain || picked || waiting ? tools.find((x) => x.name === (waiting ? NEW_DEVICES : SETUP) && x.connector === this.registry.ha?.id) : undefined;
     if (!t) return null;
@@ -455,7 +456,8 @@ export class Agent {
     const goals = c.scope.kind === "person" && !c.audience && !c.speaker ? this.goalsLine?.(c.scope.person.id) : undefined;
     // House tags ([plex], #kitchen, {6:30pm}, "dinner"): named for the model, times worked out (docs/tags.md).
     // "Add the new light to bedroom 4": the same for the set-up tool, or a small model tries the grocery list.
-    const setup = !memory && !o.readOnly && wantsSetup(text) ? set.tools.find((t) => t.name === SETUP) : undefined;
+    const canSet = !memory && !o.readOnly ? set.tools.find((t) => t.name === SETUP && t.connector === this.registry.ha?.id) : undefined;
+    const setup = canSet && (wantsSetup(text) || (await this.registry.ha!.setup.named(text, c))) ? canSet : undefined;
     // The set-up tool finds the device itself. With the list in front of it, a model picks one when it should ask.
     if (setup) set.tools = set.tools.filter((t) => t.name !== NEW_DEVICES);
     const tagged = [await this.tagLine(c, text), setup && setupLine].filter(Boolean).join("\n\n") || undefined;
@@ -548,6 +550,8 @@ export class Agent {
           if (claimsChange(result.text) && untouched() && !/^\W*(?:did|have|has|was|were|is|are|what|when|who|which)\b/i.test(text)) { held.drop(); emit({ type: "text", delta: NOT_DONE }); result = { ...result, text: NOT_DONE }; }
         }
       }
+      // The big model's words were shown as they came: if it only said it set the device up, say that it didn't.
+      if (!held && setup && !settled && claimsChange(result.text) && untouched()) { emit({ type: "text", delta: `\n\n${NOT_DONE}` }); result = { ...result, text: `${result.text}\n\n${NOT_DONE}` }; }
       if (small && held && !held.released && (!result.text || result.ranOut || gaveUp(last) || (!result.toolsUsed.length && (mustLook || onlyPromised(last))))) giveUp();
       if (handOver.signal.aborted) throw new ModelError(499, "Handed over.");
       held?.release();

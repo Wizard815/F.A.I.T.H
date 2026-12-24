@@ -243,6 +243,32 @@ test("a new name only when they gave one", () => leanly(async (B) => {
   assert.equal(house.devices[0].name, "Garage Plug");
 }, () => ({ tool_calls: [{ name: "home_setup_device", args: { device: "tp-link plug", room: "garage", name: "Garage Plug" } }] })));
 
+test("by its own name: put in the room, whatever the spacing, with no model", () => leanly(async (B, calls) => {
+  const tablets = () => { house.devices = [dev("k1", "KIOSK1", "sensor.k1", { entities: [{ id: "sensor.k1", name: "KIOSK1 battery", kind: null, voice: true }] }), dev("k2", "KIOSK2", "sensor.k2"), dev("tv", "Den TV", "media_player.den", { room: "b2", entities: [{ id: "media_player.den", name: "Den TV", kind: null, voice: true }] })]; };
+  const say = async (text: string, c = own()) => (await B.agent.turn({ caller: c, text })).text;
+  for (const t of ["Put KIOSK1 in the garage", "Move KIOSK1 to the garage", "can you add kiosk 1 to the garage please", "kiosk one goes in the garage"]) {
+    tablets();
+    assert.equal(await say(t), "KIOSK1 is in Garage now, and voice can use it.", t);
+    assert.deepEqual(house.devices.map((d: any) => d.room), ["gar", null, "b2"], t);
+  }
+  assert.equal(await say("move the den TV to bedroom 4"), "Den TV is in Bedroom 4 now, and voice can use it.");
+  tablets();
+  assert.equal(await say("set up KIOSK1"), "Which room does KIOSK1 go in?");
+  assert.match(await say("put KIOSK1 in the attic"), /^I don't know which room "the attic" is/);
+  assert.equal(await say("put the new tablet in the garage"), "Which one do you mean: KIOSK1 or KIOSK2?");
+  assert.match(await say("put KIOSK1 in the garage", porch(1)), /Only an admin/);
+  assert.deepEqual(house.devices.map((d: any) => d.room), [null, null, "b2"]);
+  assert.equal(calls(), 0, "no model");
+}));
+
+test("worded so a model reads it, and it only says so: held to the tool, then the truth", () => leanly(async (B) => {
+  house.devices = [dev("k1", "KIOSK1", "sensor.k1")];
+  const r = await B.agent.turn({ caller: own(), text: "could you get KIOSK1 going over in the garage for the kids" });
+  assert.equal(house.devices[0].room, null);
+  assert.match(r.text, /I didn't manage to do that, so nothing has changed/);
+  assert.ok(model.calls.some((q) => /nothing was set up yet/.test(JSON.stringify(q.messages))), "told once to use the tool");
+}, () => ({ content: "I will put KIOSK1 in the garage now." })));
+
 test("what counts as said plainly", () => {
   assert.deepEqual(plainSetup("Hey Faith, can you set up the new smart plug in the garage please?"), { device: "the new smart plug", room: "the garage" });
   for (const t of ["add the new light to bedroom 4 and turn it on", "add a new light bulb to the shopping list", "set up a new alarm for 7", "put the new fan party on the calendar", "turn on the new light", "I bought a new lamp and it is ugly", "add the new light to bedroom 4 when I get home"]) assert.equal(plainSetup(t), undefined, t);
@@ -256,5 +282,8 @@ test("what counts as said plainly", () => {
   for (const t of ["what's the weather?", "bedroom", "yes"]) assert.equal(pickedOption(t, ["Bedroom 4", "Bedroom 2"]), undefined, t);
   assert.ok(asksWaiting("what new devices do we have that aren't set up?"));
   assert.ok(!asksWaiting("what new devices should I buy?"));
+  assert.equal(inTheirWords("KIOSK1", "put kiosk 1 in the garage"), "KIOSK1");
+  assert.ok(claimsChange("I will put KIOSK1 in the kitchen now. I have two more new devices."));
+  for (const t of ["Which list? I'll add it there.", "I'll turn it on once you say which one.", "I'll be here."]) assert.ok(!claimsChange(t), t);
   assert.ok(claimsChange("Done. I have added it."), "\"Done\" with nothing done goes to the bigger model");
 });
