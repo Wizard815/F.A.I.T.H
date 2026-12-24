@@ -98,6 +98,15 @@ export class Auth {
   endSession(token: string | undefined) { if (token) this.db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha256(token)); }
   endPerson(personId: string) { this.db.prepare("DELETE FROM sessions WHERE person_id = ?").run(personId); }
 
+  /** Is this sign-in on a shared screen still good? Ends it when its time is up. */
+  hubOpen(sessionHash: string) {
+    const row = this.db.prepare("SELECT * FROM sessions WHERE token_hash = ? AND kind = 'hub'").get(sessionHash) as any;
+    if (!row) return false;
+    if (!this.hubExpiry(row)) return true;
+    this.db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sessionHash);
+    return false;
+  }
+
   /** Count a tap, keypress or message as activity (keeps a hub session alive). */
   touch(sessionHash: string | undefined) { if (sessionHash) this.db.prepare("UPDATE sessions SET last_activity = ? WHERE token_hash = ?").run(this.now(), sessionHash); }
 

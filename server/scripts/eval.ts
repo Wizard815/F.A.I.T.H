@@ -45,6 +45,7 @@ const cfg = parseConfig({
     { id: "allglance", type: "mcp", url: allg.url, household_token_env: "A_H", person_token_env: "A_{ID}" },
     { id: "homeassistant", type: "homeassistant", url: ha.url, token_env: "HA", shopping_lists: ["todo.mealie_shopping_list"], meal_calendars: ["calendar.mealie_breakfast", "calendar.mealie_dinner"] },
   ],
+  rewards: { enabled: true },
 }, env);
 const A = await buildApp({ config: () => cfg, dataFile: ":memory:", env });
 A.rewards.seed();

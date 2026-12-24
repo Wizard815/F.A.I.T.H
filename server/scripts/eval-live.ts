@@ -20,6 +20,7 @@ const cfg = loadConfig(process.env.FAITH_CONFIG || "faith.yaml");
 const dataDir = resolve(process.env.FAITH_DATA || "eval-data");
 mkdirSync(dataDir, { recursive: true });
 const A = await buildApp({ config: () => cfg, dataFile: join(dataDir, "faith.db") });
+if (!cfg.rewards.enabled) console.log("rewards.enabled is off in this faith.yaml, so the points case will fail.");
 A.rewards.seed();
 if (!A.rewards.rewards().some((r) => r.name === "$5 on your card")) A.rewards.saveReward({ name: "$5 on your card", cost: 5, kind: "money", amount: 5 });
 A.presence.setHome("wizard", true); A.presence.setHome("robin", true); A.presence.setHome("sam", false);

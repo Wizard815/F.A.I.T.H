@@ -108,6 +108,7 @@ connectors:
     household_token_env: ALLGLANCE_TOKEN_HOUSEHOLD   # scripts/tokens.mjs add-household faith
     person_token_env: ALLGLANCE_TOKEN_{ID}           # scripts/tokens.mjs add-person <owner_id>
     tools: [allglance_*]
+    # confirm_edits: [allglance_edit_*, allglance_update_*]   # say what an edit changes and wait for a yes ([] = never ask)
 
   # Radio Tower: the kitchen board the house's assistants share (T.I.T.A.N,
   # A.U.T.O, Overseer). FAITH posts family and house news there. Household
@@ -268,6 +269,15 @@ hub:
     #   # people: [wizard, partner]  # or list who signs in here yourself ([] = nobody: a family-only tablet)
     #   face_unlock: false         # true = a recognized face signs in (a photo of them could too)
 
+# Coinpile on a wall tablet: a Money button for the person signed in there. The camera has to see their
+# face again every time. It opens Coinpile's look-only page (docs/home-assistant.md). Off without this block.
+# coinpile:
+#   url: https://coins.example.com       # the address the tablet opens
+#   internal_url: http://coinpile:8000   # how FAITH reaches it (default: url)
+#   key_env: COINPILE_SCREEN_KEY         # the same value as on Coinpile's container
+#   screens: [kitchen2]                  # each needs a face_camera (or face_entity)
+#   people: [wizard]                     # nobody else gets the button; Coinpile says which accounts they see
+
 personal:
   idle_days: 14
   max_days: 30
@@ -301,8 +311,9 @@ voice:
 #   max: 32
 #   always: [home_control]
 
-# Points and rewards. Money rewards: manual (recorded as owed) or firefly (a transfer to the kid's card account).
+# Points and rewards: shelved, so off unless enabled: true (docs/rewards.md). Money rewards: manual (recorded as owed) or firefly (a transfer to the kid's card account).
 # rewards:
+#   enabled: true
 #   allowed_points: [0.5, 1, 2]
 #   currency: "$"
 #   payout: firefly

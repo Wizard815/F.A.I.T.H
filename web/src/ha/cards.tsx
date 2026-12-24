@@ -24,7 +24,7 @@ type Item = { title: string; time?: string; meta?: string; label?: string; done?
 export type CardData = { id: string; title: string; kind: string; items?: Item[]; approvals?: { id: string; summary: string; requested_by: string }[]; entities?: { entity_id: string; name: string; state: string }[]; text?: string; error?: string; empty?: string };
 export type Person = { id: string; name: string; role: string; color?: string };
 type Layout = { can_arrange: boolean; available: { id: string; title: string }[]; order: string[]; hidden: string[]; saved: boolean };
-export type View = { layout?: Layout; home?: Person[]; name: string; person: Person | null; household: boolean; hub: { person: Person; remaining_seconds: number; teach?: { face: boolean; voice: boolean } } | null; can_sign_in: boolean; pair_needed?: boolean; can_approve: boolean; pending_approvals: number; cards: CardData[]; apps: { id: string; name: string; url: string; icon?: string }[] };
+export type View = { layout?: Layout; home?: Person[]; name: string; person: Person | null; household: boolean; hub: { person: Person; remaining_seconds: number; teach?: { face: boolean; voice: boolean }; money?: { camera: boolean } } | null; can_sign_in: boolean; pair_needed?: boolean; can_approve: boolean; pending_approvals: number; cards: CardData[]; apps: { id: string; name: string; url: string; icon?: string }[] };
 
 const ICON: Record<string, string> = { today: "mdi:calendar-today", meals: "mdi:silverware-fork-knife", shopping: "mdi:cart-outline", chores: "mdi:broom", home: "mdi:home-outline", approvals: "mdi:shield-check-outline" };
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
@@ -325,6 +325,44 @@ export function Teach({ api, teach, name, onClose }: { api: Api; teach: { face: 
   );
 }
 
+/** Coinpile on a shared tablet: one more look at their face, then its look-only page in place of this one.
+ *  FAITH does the checking; this only takes the picture. Going back comes home to this dashboard. */
+export function Money({ api, camera, name, onClose }: { api: Api; camera: boolean; name: string; onClose: () => void }) {
+  const [msg, setMsg] = useState("Look at the camera…"), [failed, setFailed] = useState(false), [round, setRound] = useState(0);
+  const cam = useCamera(camera), close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    let gone = false;
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    setFailed(false); setMsg("Look at the camera…");
+    (async () => {
+      let why = "The camera isn't ready. Try again in a moment.";
+      for (let i = 0; i < 4 && !gone; i++) {
+        await wait(i || round ? 1700 : 1000); // FAITH takes one picture every 1.5 s
+        const image = camera ? cam.grab() : undefined;
+        if (gone || image === null) continue;
+        try {
+          const r = await api.call<{ url: string }>("/api/ha/money", camera ? { image } : {});
+          if (gone) return;
+          close.current();
+          window.location.assign(r.url);
+          return;
+        } catch (e: any) { why = e.message; if (!/can't see|wait a moment/.test(why)) break; }
+      }
+      if (!gone) { setMsg(why); setFailed(true); }
+    })();
+    return () => { gone = true; };
+  }, [round]);
+  return (
+    <div className="overlay"><div className="pin" role="dialog" aria-label="Open your money">
+      <div className="head" style={{ margin: 0 }}><h2>Money</h2><button className="ghost" style={{ marginLeft: "auto" }} onClick={onClose}>Cancel</button></div>
+      <div className={failed ? "err" : "meta"} role="status" aria-live="polite">{cam.err || msg}</div>
+      {failed && <button className="primary" onClick={() => setRound((n) => n + 1)}>Try again</button>}
+      <div className="meta">Only {name}'s face opens this, every time. It's for looking only, and it closes when you go back or walk away.</div>
+    </div></div>
+  );
+}
+
 /** Keeps a tablet's sign-in alive while people touch it, and forgets it once the server signed them out. */
 export function useHubKeepAlive(api: Api, data: View | null) {
   const last = useRef(0);
@@ -553,16 +591,16 @@ export function HubCard({ api, config }: { api: Api; config: CardConfig }) {
   const { data, err, load } = useView<View>(api, "/api/ha/view", { cards: (config.cards as string[] | undefined) ?? ["today"] }, 30_000);
   const c = useChat(api, config.speak !== false);
   const [now, setNow] = useState(new Date());
-  const [people, setPeople] = useState<People | null>(null), [pick, setPick] = useState<Person | null>(null), [teaching, setTeaching] = useState(false);
+  const [people, setPeople] = useState<People | null>(null), [pick, setPick] = useState<Person | null>(null), [teaching, setTeaching] = useState(false), [money, setMoney] = useState(false);
   useEffect(() => { const i = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(i); }, []);
-  useEffect(() => { if (!data?.hub) setTeaching(false); }, [data?.hub?.person.id]);
+  useEffect(() => { if (!data?.hub) setTeaching(false); setMoney(false); }, [data?.hub?.person.id]);
   useHubKeepAlive(api, data);
   const leaving = useSignOutIn(api, data, load);
   const shared = !!api.screen && !!data && !data.person;
   useEffect(() => { if (shared && data?.can_sign_in) loadPeople(api).then(setPeople).catch(() => {}); }, [shared, data?.can_sign_in, data?.hub?.person.id]);
   // FAITH's own face ID with this tablet's camera (face_camera: card): light up whoever it sees,
   // and keep looking while someone's signed in: someone else's face signs them out (hub.new_face_signs_out).
-  const camErr = useFaceScan(api, !!(shared && people?.face_scan && !pick && !teaching), (id) => setPeople((p) => (p && p.suggested !== id ? { ...p, suggested: id } : p)));
+  const camErr = useFaceScan(api, !!(shared && people?.face_scan && !pick && !teaching && !money), (id) => setPeople((p) => (p && p.suggested !== id ? { ...p, suggested: id } : p)));
 
   const me = data?.hub?.person ?? data?.person ?? null;
   const last = [...c.lines].reverse().find((l) => !l.me && !l.confirm && !l.waiting);
@@ -583,6 +621,7 @@ export function HubCard({ api, config }: { api: Api; config: CardConfig }) {
           {!!data?.pending_approvals && <span className="pill">{data.pending_approvals} waiting for approval</span>}
           {data?.hub && leaving.soon && <span className="pill" role="status">Signing out {data.hub.person.name} in {leaving.left}s</span>}
           {data?.hub && leaving.soon && <button className="primary" onClick={leaving.stay}>Stay</button>}
+          {data?.hub?.money && <button onClick={() => setMoney(true)}>Money</button>}
           {data?.hub?.teach && (data.hub.teach.face || data.hub.teach.voice) && <button onClick={() => setTeaching(true)}>Teach FAITH me</button>}
           {data?.hub && <button onClick={() => signOut(api).then(load)}>Sign out {data.hub.person.name}</button>}
         </div>
@@ -607,6 +646,7 @@ export function HubCard({ api, config }: { api: Api; config: CardConfig }) {
           {camErr && <div className="meta" role="status">{camErr}</div>}
         </div>
       )}
+      {money && data?.hub?.money && <Money api={api} camera={data.hub.money.camera} name={data.hub.person.name} onClose={() => setMoney(false)} />}
       {teaching && data?.hub?.teach && <Teach api={api} teach={data.hub.teach} name={data.hub.person.name} onClose={() => setTeaching(false)} />}
       {pick && <div className="overlay"><PinPad api={api} people={people} pick={pick} onBack={() => setPick(null)} onDone={() => { setPick(null); load(); }} /></div>}
     </ha-card>
@@ -615,7 +655,7 @@ export function HubCard({ api, config }: { api: Api; config: CardConfig }) {
 
 // ------------------------------------------------------------------ faith-rewards-card
 type Card = { amount: number; currency: string } | null;
-type RewardsView = { me: (Person & { points: number; history: any[]; card: Card }) | null; kids: (Person & { points: number; card: Card })[]; activities: { id: string; name: string; points: number; kids_can_claim: boolean }[]; rewards: { id: string; name: string; cost: number; kind: string; amount: number | null }[]; can_give: boolean; allowed_points: number[] };
+type RewardsView = { off?: boolean; me: (Person & { points: number; history: any[]; card: Card }) | null; kids: (Person & { points: number; card: Card })[]; activities: { id: string; name: string; points: number; kids_can_claim: boolean }[]; rewards: { id: string; name: string; cost: number; kind: string; amount: number | null }[]; can_give: boolean; allowed_points: number[] };
 
 const money = (c: NonNullable<Card>) => { try { return new Intl.NumberFormat([], { style: "currency", currency: c.currency || "USD" }).format(c.amount); } catch { return `${c.amount.toFixed(2)} ${c.currency}`; } };
 
@@ -625,6 +665,7 @@ function RewardsCard({ api, config }: { api: Api; config: CardConfig }) {
   const act = (path: string, args: Record<string, unknown>, ok: string) => api.call(path, { args }).then((r: any) => { setMsg(r.approval ? `${ok} A grown-up will approve it.` : ok); load(); }).catch((e) => setMsg(e.message));
   if (err) return <ha-card><div className="err" role="alert">{plain(err)}</div></ha-card>;
   if (!data) return <ha-card><div className="empty">Loading…</div></ha-card>;
+  if (data.off) return <ha-card><div className="empty">Points and rewards are switched off for now. You can take this card off the dashboard.</div></ha-card>;
   const pts = (n: number) => `${n} pt${n === 1 ? "" : "s"}`;
   return (
     <ha-card>

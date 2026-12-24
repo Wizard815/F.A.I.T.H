@@ -22,6 +22,9 @@ export type Tool = {
   /** This call must never run on someone else's approval (unlock, disarm, open, destructive):
    *  only a signed-in grown-up's own Yes. */
   strict?: (args: any) => boolean | Promise<boolean>;
+  /** `confirm` is only for an edit (a renamed chore, a moved date): the person can also say yes or no,
+   *  a No asks what to do instead, and it isn't asked where nobody can answer (a routine, an app). */
+  edit?: boolean;
   /** Set by the registry: this change waits for a family member's approval. */
   approval?: boolean;
   /** The tool makes its own approval request (with everything filled in), so the registry doesn't. */

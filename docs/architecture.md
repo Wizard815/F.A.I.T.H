@@ -61,10 +61,11 @@ A request takes one of three ways.
    - A source with no household token (Coinpile, Orb) doesn't exist in that view.
 2. **Policy: what each role may do.** This is FAITH's own decision, in `roles:`. Four tiers: `admin`, `parent`, `kid-pro` (a teen), `kid-lite` (a young child); the table is in [setup.md](setup.md#who-can-do-what-the-four-tiers). The defaults live in one place, `DEFAULT_ROLES` in `config.ts`.
    - Both kid tiers get a short allowlist and only some kinds of device. kid-lite's is shorter, and its shopping and meal changes wait for a parent (`approve_writes`).
-   - Some rules hold for both kid tiers whatever `roles:` says (`isKid` in code): no money tools, no locks, alarm, covers or garage, never the parents' chat.
+   - Some rules hold for both kid tiers whatever `roles:` says (`isKid` in code): no money tools, no locks, alarm, covers or garage, never the parents' chat. Coinpile's look-only page (`coinpile:`, [home-assistant.md](home-assistant.md)) isn't a tool: the model never sees it, and Coinpile shows a kid only the accounts listed for them.
    - The household view's changes need a parent's approval.
    - Hermes is off for kids and the household.
-3. **Confirmation: the riskiest actions.** Locks, alarm, garage and anything an MCP server marks destructive wait for a Yes from the same person, on the same screen or in the same chat. Voice and API callers (including `/mcp`) can't give one, so those actions are refused there (unless `voice.confirm_on_voice`).
+3. **Edits are asked about first.** Editing a list item, task or chore (`confirm_edits` on the connector, by default ALLGlance's `allglance_edit_*` and `allglance_update_*`) waits for a yes, tapped, typed or spoken. FAITH words what would change. A no asks what to do differently. Ticking something off isn't asked about: FAITH does it, says what it ticked, and takes no answer as right. A yes in words only ever answers an edit from the message just before, never a lock or money. Routines and other apps' calls aren't asked, because nobody is there to answer. On the shared household view a change still goes for approval.
+4. **Confirmation: the riskiest actions.** Locks, alarm, garage and anything an MCP server marks destructive wait for a Yes from the same person, on the same screen or in the same chat. Voice and API callers (including `/mcp`) can't give one, so those actions are refused there (unless `voice.confirm_on_voice`).
 
 **A photo or video can't make changes by itself.** In a turn that carries one, every change waits for the person's own Yes (`Agent.wrap`). Text in a picture or words in a video's sound can read like a request; the model may follow them, the code doesn't let it act alone.
 

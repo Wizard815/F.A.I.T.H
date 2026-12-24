@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Api, CardConfig } from "./bridge";
 import {
-  AskBar, Avatar, Held, HubCard, Md, PairForm, Photos, PinPad, Section, Teach, friendly, greeting, loadPeople, niceTime, plain, signOut, upcoming,
+  AskBar, Avatar, Held, HubCard, Md, Money, PairForm, Photos, PinPad, Section, Teach, friendly, greeting, loadPeople, niceTime, plain, signOut, upcoming,
   useChat, useFaceScan, useHubKeepAlive, useSignOutIn, useView, type CardData, type People, type Person, type View,
 } from "./cards";
 import { Emblem } from "../emblem/Emblem";
@@ -46,13 +46,13 @@ function Home({ api, config, mode, switcher }: { api: Api; config: CardConfig; m
   const { data, err, load } = useView<View>(api, "/api/ha/view", {}, 30_000);
   const c = useChat(api, mode === "panel" ? config.speak !== false : config.speak === true);
   const now = useNow();
-  const [people, setPeople] = useState<People | null>(null), [pick, setPick] = useState<Person | null>(null), [teaching, setTeaching] = useState(false);
-  useEffect(() => { if (!data?.hub) setTeaching(false); }, [data?.hub?.person.id]);
+  const [people, setPeople] = useState<People | null>(null), [pick, setPick] = useState<Person | null>(null), [teaching, setTeaching] = useState(false), [money, setMoney] = useState(false);
+  useEffect(() => { if (!data?.hub) setTeaching(false); setMoney(false); }, [data?.hub?.person.id]);
   useHubKeepAlive(api, data);
   const leaving = useSignOutIn(api, data, load);
   const shared = !!api.screen && !!data && !data.person;
   useEffect(() => { if (shared && data?.can_sign_in) loadPeople(api).then(setPeople).catch(() => {}); }, [shared, data?.can_sign_in, data?.hub?.person.id]);
-  const camErr = useFaceScan(api, !!(shared && people?.face_scan && !pick && !teaching), (id) => setPeople((p) => (p && p.suggested !== id ? { ...p, suggested: id } : p)));
+  const camErr = useFaceScan(api, !!(shared && people?.face_scan && !pick && !teaching && !money), (id) => setPeople((p) => (p && p.suggested !== id ? { ...p, suggested: id } : p)));
   const me = data?.hub?.person ?? data?.person ?? null;
   const ask = (q: string) => { if (!c.busy) c.send({ text: q }, q); };
 
@@ -68,6 +68,7 @@ function Home({ api, config, mode, switcher }: { api: Api; config: CardConfig; m
           {!!data?.pending_approvals && <span className="pill">{data.pending_approvals} waiting for approval</span>}
           {data?.hub && leaving.soon && <span className="pill" role="status">Signing out {data.hub.person.name} in {leaving.left}s</span>}
           {data?.hub && leaving.soon && <button className="primary" onClick={leaving.stay}>Stay</button>}
+          {data?.hub?.money && <button onClick={() => setMoney(true)}>Money</button>}
           {data?.hub?.teach && (data.hub.teach.face || data.hub.teach.voice) && <button onClick={() => setTeaching(true)}>Teach FAITH me</button>}
           {data?.hub && <button onClick={() => signOut(api).then(load)}>Sign out {data.hub.person.name}</button>}
           {shared && people && !data?.hub && people.people.map((p) => (
@@ -82,6 +83,7 @@ function Home({ api, config, mode, switcher }: { api: Api; config: CardConfig; m
       {camErr && <div className="meta" role="status">{camErr}</div>}
       {shared && data?.pair_needed && <PairForm api={api} />}
       {mode === "panel" ? <PanelBody api={api} c={c} data={data} now={now} ask={ask} /> : <DashBody api={api} c={c} data={data} reload={load} />}
+      {money && data?.hub?.money && <Money api={api} camera={data.hub.money.camera} name={data.hub.person.name} onClose={() => setMoney(false)} />}
       {teaching && data?.hub?.teach && <Teach api={api} teach={data.hub.teach} name={data.hub.person.name} onClose={() => setTeaching(false)} />}
       {pick && <div className="overlay"><PinPad api={api} people={people} pick={pick} onBack={() => setPick(null)} onDone={() => { setPick(null); load(); }} /></div>}
     </ha-card>

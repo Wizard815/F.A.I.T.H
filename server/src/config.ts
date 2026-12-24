@@ -87,6 +87,9 @@ export type McpConnector = {
   /** What this source returns was heard, not said to FAITH (Omi's recordings: other people, the TV).
    *  Like a video's sound, it's context: any change later in that turn waits for the person's own Yes. */
   heard?: boolean;
+  /** Globs of the server's tools that edit things: FAITH says what would change and waits for a Yes.
+   *  A call that only ticks something off (`done`) isn't asked about. [] = never ask. */
+  confirm_edits?: string[];
 };
 export type HomeAssistantConnector = {
   id: string; type: "homeassistant"; url: string;
@@ -261,6 +264,8 @@ export type Config = {
   embed: { allow_from: string[]; cookie_samesite: "strict" | "lax" | "none" };
   mattermost?: MattermostConfig;
   skills: { dir: string; packs: { dir: string; who?: PolicyName[] }[] }; // your own skills (Markdown); packs: SKILL.md folders (e.g. homeassistant-ai/skills)
+  /** Coinpile's look-only page on a shared tablet, after a sign-in there and a fresh face check (coinpile.ts). */
+  coinpile?: { url: string; internal_url: string; key_env: string; screens: string[]; people: string[] };
   voice_id?: { url: string; token_env?: string; threshold: number; trust_for_changes: boolean;
     /** voiceid's fake-voice check: this sure or more that it's an AI voice (a clone, text-to-speech) and the voice counts as nobody. 1 turns it off. */
     fake_above: number;
@@ -272,7 +277,8 @@ export type Config = {
   wyoming?: { port: number; host: string; languages: string[]; allow_from: string[] };
   /** A person's chat, once put away ("new topic" or quiet), is filed in their own wiki folder for Ingest (the wiki's conversation_log). */
   memory: { file_conversations: boolean };
-  rewards: { allowed_points: number[]; currency: string; payout: "manual" | "firefly"; firefly?: { url: string; token_env: string; from_account: string } };
+  /** Points and rewards (docs/rewards.md): shelved, so off unless enabled: true. Off hides them everywhere and keeps what's recorded. */
+  rewards: { enabled: boolean; allowed_points: number[]; currency: string; payout: "manual" | "firefly"; firefly?: { url: string; token_env: string; from_account: string } };
   notifications: { approvals_push: boolean; ntfy?: NtfyConfig };
   /** Checking every source on a schedule and telling the parents when one goes down (health.ts). 0 = off. */
   health: { interval_s: number };
@@ -498,6 +504,7 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
     const roles = c.roles ? policyList(c.roles, `connectors.${id}.roles`) : undefined;
     if (type === "mcp" && c.auth === "none" && !c.roles) throw new ConfigError(`connectors.${id}: with auth: none, say who may use it (roles: [admin] or [admin, parents]); a token-less source would otherwise reach the shared view too.`);
     if (type === "mcp") return { id, type, url, url_env: c.url_env ? str(c.url_env) : undefined, auth: c.auth === "none" ? "none" : "token", household_token_env: c.household_token_env, person_token_env: c.person_token_env, parents_token_env: c.parents_token_env, ...(c.group_token_env ? { group_token_env: str(c.group_token_env) } : {}), tools: c.tools ? list(c.tools) : undefined, roles, prefix: c.prefix != null ? str(c.prefix) : undefined, description: c.description,
+      confirm_edits: c.confirm_edits ? list(c.confirm_edits) : ["allglance_edit_*", "allglance_update_*"],
       teller_tools: c.teller_tools ? list(c.teller_tools) : undefined, always: c.always ? list(c.always) : undefined, heard: bool(c.heard, false), check_identity: c.check_identity === undefined ? undefined : bool(c.check_identity, true) } as McpConnector;
     if (type === "homeassistant") {
       const ex = c.expose || {};
@@ -671,6 +678,7 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
     mattermost,
     skills: { dir: str(env.FAITH_SKILLS || raw.skills?.dir, "/config/skills"),
       packs: (raw.skills?.packs || []).map((p: any) => (typeof p === "string" ? { dir: p } : { dir: str(p.dir), who: p.who ? policyList(p.who, `skills.packs ${p.dir}: who`) : undefined })) },
+    coinpile: raw.coinpile ? parseCoinpile(raw.coinpile, people, devices) : undefined,
     voice_id: raw.voice_id?.url ? { url: str(raw.voice_id.url).replace(/\/+$/, ""), token_env: raw.voice_id.token_env ? str(raw.voice_id.token_env) : undefined,
       threshold: num(raw.voice_id.threshold, 0.78), fake_above: Math.min(1, Math.max(0.05, num(raw.voice_id.fake_above, 0.2))), trust_for_changes: bool(raw.voice_id.trust_for_changes, true), face_helps: Math.min(0.2, Math.max(0, num(raw.voice_id.face_helps, 0.08))) } : undefined,
     face_id: raw.face_id ? (() => {
@@ -685,7 +693,7 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
       if (!["manual", "firefly"].includes(payout)) throw new ConfigError("rewards.payout is manual or firefly.");
       if (payout === "firefly" && (!r.firefly?.url || !r.firefly?.from_account)) throw new ConfigError("rewards.payout: firefly needs rewards.firefly.url and rewards.firefly.from_account (the parents' account in Firefly).");
       const allowed = r.allowed_points ? (r.allowed_points as any[]).map(Number).filter((n) => n > 0) : [0.5, 1, 2];
-      return { allowed_points: allowed, currency: str(r.currency, "$"), payout: payout as "manual" | "firefly",
+      return { enabled: bool(r.enabled, false), allowed_points: allowed, currency: str(r.currency, "$"), payout: payout as "manual" | "firefly",
         firefly: r.firefly?.url ? { url: str(r.firefly.url), token_env: str(r.firefly.token_env, "FIREFLY_TOKEN"), from_account: String(r.firefly.from_account) } : undefined };
     })(),
     notifications: { approvals_push: bool(raw.notifications?.approvals_push, true), ntfy: parseNtfy(raw.notifications?.ntfy, people) },
@@ -734,6 +742,21 @@ const netOk = (n: string) => n === "lan" || /^[0-9a-f:.]+(\/\d{1,3})?$/i.test(n)
 const TOPIC = /^[A-Za-z0-9_-]{1,64}$/;
 /** A person's ntfy topic from the template. */
 export const ntfyTopic = (n: NtfyConfig, personId: string) => personEnv(n.topic, personId)!;
+
+function parseCoinpile(c: any, people: Person[], devices: HubDevice[]): Config["coinpile"] {
+  const url = str(c.url).replace(/\/+$/, ""), internal = str(c.internal_url, url).replace(/\/+$/, "");
+  for (const [k, v] of [["url", url], ["internal_url", internal]]) if (!/^https?:\/\/[^/?#]+$/.test(v)) throw new ConfigError(`coinpile.${k} must be Coinpile's address with nothing after it, like https://coins.example.com.`);
+  const screens = list(c.screens), who = list(c.people);
+  if (!screens.length || !who.length) throw new ConfigError("coinpile needs screens: (hub.devices ids) and people: (who may open their money there). Nobody is assumed.");
+  for (const id of who) if (!people.some((p) => p.id === id)) throw new ConfigError(`coinpile.people: no one with the id "${id}". Use ids from people:.`);
+  for (const id of screens) {
+    const d = devices.find((x) => x.id === id);
+    if (!d) throw new ConfigError(`coinpile.screens: no screen "${id}" in hub.devices.`);
+    if (!d.face_camera && !d.face_entity) throw new ConfigError(`coinpile.screens: ${id} can't see faces. Give it a face_camera (or face_entity): money only opens after a face check.`);
+    if (d.people && !d.people.length) throw new ConfigError(`coinpile.screens: nobody signs in on ${id} (people: []), so money can't open there.`);
+  }
+  return { url, internal_url: internal, key_env: str(c.key_env, "COINPILE_SCREEN_KEY"), screens, people: who };
+}
 
 function parseNtfy(n: any, people: Person[]): NtfyConfig | undefined {
   if (!n?.url) return undefined;

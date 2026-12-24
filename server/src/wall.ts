@@ -40,7 +40,7 @@ export async function wallView(cfg: Config, registry: Registry, caller: Caller, 
   const ha = registry.ha;
   const haOk = !!ha && registry.allowedConnector(caller, ha.id) && !!ha.token(caller);
   const errors: string[] = [];
-  const pub = (p: Person) => ({ id: p.id, name: p.name, role: p.role, color: p.color, ...(isKid(p.role) ? { points: rewards.balance(p.id) } : {}) });
+  const pub = (p: Person) => ({ id: p.id, name: p.name, role: p.role, color: p.color, ...(rewards.enabled && isKid(p.role) ? { points: rewards.balance(p.id) } : {}) });
   const people = cfg.people.map(pub);
   const cals = haOk ? ha!.calendarsFor(caller) : [];
 

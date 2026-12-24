@@ -15,7 +15,7 @@ export class FaithTools implements Connector {
   id = "faith";
   approvals?: Approvals; notifier?: Notifier; goals?: Goals; notes?: Notes;
   constructor(private cfg: () => Config, private skills: Skills, private rewards: Rewards) {}
-  describe() { return "FAITH itself: skills (recipes for bigger jobs), the children's points and rewards, and messages to the family"; }
+  describe() { return `FAITH itself: skills (recipes for bigger jobs), ${this.rewards.enabled ? "the children's points and rewards, " : ""}and messages to the family`; }
 
   /** Who a points or reward call is about: a child always means themselves. */
   private subject(caller: Caller, asked?: string) {
@@ -56,6 +56,49 @@ export class FaithTools implements Connector {
         return { skill: s.name, title: s.title, instructions: s.body.slice(0, 30_000), ...(s.references?.length ? { files: s.references } : {}) };
       } });
 
+    if (this.rewards.enabled) this.pointsTools(caller, T, add);
+
+    add({ name: "message_send", write: true, explain: (a) => `send ${a?.to} a message: "${String(a?.text || "").slice(0, 60)}"`,
+      description: "Send a short message: to 'family' (the family chat), 'parents' (the grown-ups' chat), 'home' (each person who is home right now, e.g. dinner's ready), or one person (by name): their FAITH chat and their phone.",
+      parameters: { type: "object", properties: { to: { type: "string" }, text: { type: "string" } }, required: ["to", "text"], additionalProperties: false },
+      run: async (a) => {
+        if (!this.notifier) return { error: "Messages aren't set up." };
+        const to = String(a?.to || "").toLowerCase(), p = this.cfg().people.find((x) => x.id === to || x.name.toLowerCase() === to);
+        if (to === "parents" && this.isChild(caller)) return { error: "Children can't message the parents' chat; message a parent directly." };
+        const sent = await this.notifier.send(p ? p.id : to, String(a?.text || ""), { from: this.by(caller) });
+        return sent.length ? { ok: true, sent_to: sent } : { error: `Couldn't reach ${a?.to}: no chat or phone is set up for them.` };
+      } });
+    // The goals file: the person's own, only in their own view (never a shared screen, a group chat or someone speaking on one).
+    const own = caller.scope.kind === "person" && !caller.audience && !caller.speaker ? caller.scope.person : undefined;
+    if (own && this.goals && this.cfg().goals.enabled) {
+      const goals = this.goals;
+      add({ name: "goals_read", write: false, description: `${own.name}'s own goals file: mission, where they are now, goals, challenges, projects and ideas. Read it when they ask about their goals or plans, or what to work on.`,
+        parameters: { type: "object", properties: {}, additionalProperties: false },
+        run: () => this.guard(() => { const g = goals.get(own.id); return { ...g, ...(SECTIONS.some((x) => g[x]) ? {} : { note: "It's empty. Offer to fill it in together: start with their mission and two or three goals." }) }; }) });
+      add({ name: "goals_update", write: true, explain: (a) => `${a?.mode === "add" ? "add to" : "rewrite"} the ${a?.section} part of your goals file`,
+        description: `Change ${own.name}'s goals file, only when they ask. mode add puts one line at the end of a part; replace rewrites the part (empty text clears it).`,
+        parameters: { type: "object", properties: { section: { type: "string", enum: [...SECTIONS] }, text: { type: "string" }, mode: { type: "string", enum: ["add", "replace"] } }, required: ["section", "text"], additionalProperties: false },
+        run: (a) => this.guard(() => { goals.set(own.id, String(a?.section), String(a?.text ?? ""), a?.mode === "add" ? "add" : "replace"); return { ok: true, section: a?.section }; }) });
+    }
+
+    if (this.notes && this.cfg().wall.notes.enabled) {
+      const notes = this.notes;
+      add({ name: "note_board", write: false, description: "The notes on the family's wall screen (the kitchen calendar).",
+        parameters: { type: "object", properties: {}, additionalProperties: false }, run: async () => ({ notes: notes.list() }) });
+      add({ name: "note_board_add", write: true, explain: (a) => `put a note on the wall: "${String(a?.text || "").slice(0, 80)}"`,
+        description: "Put a short note on the family's wall screen, everyone sees it (Out of milk; Robin: practice at 5). Not for anything private.",
+        parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false },
+        run: (a) => this.guard(() => ({ ok: true, note: notes.add(String(a?.text || ""), this.cfg().people.find((p) => p.id === this.by(caller))?.name || this.by(caller)) })) });
+      add({ name: "note_board_done", write: true, explain: (a) => `take note ${a?.id} off the wall`,
+        description: "Take a note off the wall screen (its id from note_board).",
+        parameters: { type: "object", properties: { id: { type: "number" } }, required: ["id"], additionalProperties: false },
+        run: (a) => this.guard(() => notes.done(Number(a?.id))) });
+    }
+    return T;
+  }
+
+  /** Points and rewards (docs/rewards.md). Offered only with rewards.enabled. */
+  private pointsTools(caller: Caller, T: Tool[], add: (t: Omit<Tool, "connector">) => void) {
     add({ name: "points_balance", write: false, description: "How many points each child (or one person) has.",
       parameters: { type: "object", properties: { person: { type: "string" } }, additionalProperties: false },
       run: (a) => this.guard(() => {
@@ -101,43 +144,5 @@ export class FaithTools implements Connector {
         const req = this.approvals!.create(caller, grantTool, { person: who, reward: r.name });
         return { status: "sent_for_approval", action: `${r.name} for ${r.cost} points`, code: req.id.slice(0, 5), note: "A parent will approve it." };
       }) });
-
-    add({ name: "message_send", write: true, explain: (a) => `send ${a?.to} a message: "${String(a?.text || "").slice(0, 60)}"`,
-      description: "Send a short message: to 'family' (the family chat), 'parents' (the grown-ups' chat), 'home' (each person who is home right now, e.g. dinner's ready), or one person (by name): their FAITH chat and their phone.",
-      parameters: { type: "object", properties: { to: { type: "string" }, text: { type: "string" } }, required: ["to", "text"], additionalProperties: false },
-      run: async (a) => {
-        if (!this.notifier) return { error: "Messages aren't set up." };
-        const to = String(a?.to || "").toLowerCase(), p = this.cfg().people.find((x) => x.id === to || x.name.toLowerCase() === to);
-        if (to === "parents" && this.isChild(caller)) return { error: "Children can't message the parents' chat; message a parent directly." };
-        const sent = await this.notifier.send(p ? p.id : to, String(a?.text || ""), { from: this.by(caller) });
-        return sent.length ? { ok: true, sent_to: sent } : { error: `Couldn't reach ${a?.to}: no chat or phone is set up for them.` };
-      } });
-    // The goals file: the person's own, only in their own view (never a shared screen, a group chat or someone speaking on one).
-    const own = caller.scope.kind === "person" && !caller.audience && !caller.speaker ? caller.scope.person : undefined;
-    if (own && this.goals && this.cfg().goals.enabled) {
-      const goals = this.goals;
-      add({ name: "goals_read", write: false, description: `${own.name}'s own goals file: mission, where they are now, goals, challenges, projects and ideas. Read it when they ask about their goals or plans, or what to work on.`,
-        parameters: { type: "object", properties: {}, additionalProperties: false },
-        run: () => this.guard(() => { const g = goals.get(own.id); return { ...g, ...(SECTIONS.some((x) => g[x]) ? {} : { note: "It's empty. Offer to fill it in together: start with their mission and two or three goals." }) }; }) });
-      add({ name: "goals_update", write: true, explain: (a) => `${a?.mode === "add" ? "add to" : "rewrite"} the ${a?.section} part of your goals file`,
-        description: `Change ${own.name}'s goals file, only when they ask. mode add puts one line at the end of a part; replace rewrites the part (empty text clears it).`,
-        parameters: { type: "object", properties: { section: { type: "string", enum: [...SECTIONS] }, text: { type: "string" }, mode: { type: "string", enum: ["add", "replace"] } }, required: ["section", "text"], additionalProperties: false },
-        run: (a) => this.guard(() => { goals.set(own.id, String(a?.section), String(a?.text ?? ""), a?.mode === "add" ? "add" : "replace"); return { ok: true, section: a?.section }; }) });
-    }
-
-    if (this.notes && this.cfg().wall.notes.enabled) {
-      const notes = this.notes;
-      add({ name: "note_board", write: false, description: "The notes on the family's wall screen (the kitchen calendar).",
-        parameters: { type: "object", properties: {}, additionalProperties: false }, run: async () => ({ notes: notes.list() }) });
-      add({ name: "note_board_add", write: true, explain: (a) => `put a note on the wall: "${String(a?.text || "").slice(0, 80)}"`,
-        description: "Put a short note on the family's wall screen, everyone sees it (Out of milk; Robin: practice at 5). Not for anything private.",
-        parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false },
-        run: (a) => this.guard(() => ({ ok: true, note: notes.add(String(a?.text || ""), this.cfg().people.find((p) => p.id === this.by(caller))?.name || this.by(caller)) })) });
-      add({ name: "note_board_done", write: true, explain: (a) => `take note ${a?.id} off the wall`,
-        description: "Take a note off the wall screen (its id from note_board).",
-        parameters: { type: "object", properties: { id: { type: "number" } }, required: ["id"], additionalProperties: false },
-        run: (a) => this.guard(() => notes.done(Number(a?.id))) });
-    }
-    return T;
   }
 }

@@ -112,6 +112,10 @@ export class Rewards {
   }
   private now: () => number;
 
+  get enabled() { return this.cfg().rewards.enabled; }
+  /** Points are shelved (rewards.enabled: false): say so. Nothing recorded is touched. */
+  needOn() { if (!this.enabled) throw new RewardsError(409, "Points and rewards are switched off. To use them, set rewards.enabled: true in faith.yaml."); }
+
   private validPoints(n: number) {
     const allowed = this.cfg().rewards.allowed_points;
     if (!allowed.includes(n)) throw new RewardsError(400, `Points come in ${allowed.join(", ")}.`);

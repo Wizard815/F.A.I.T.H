@@ -18,7 +18,7 @@ before(async () => {
       { id: "robin", name: "Robin", role: "child", ha_user_id: "ha-robin", firefly_account: "Robin's card" },
       { id: "kai", name: "Kai", role: "child" },
     ],
-    rewards: { payout: "firefly", firefly: { url: ff.url, from_account: "Joint checking" } },
+    rewards: { enabled: true, payout: "firefly", firefly: { url: ff.url, from_account: "Joint checking" } },
   }, {});
   A = await buildApp({ config: () => cfg, dataFile: ":memory:", env });
   haTok = A.auth.addToken("ha", "homeassistant");

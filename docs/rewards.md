@@ -1,5 +1,21 @@
 # Points, rewards and the kid's card
 
+**Shelved.** Points and rewards are off by default while the family rethinks them. Turn them on with:
+
+```yaml
+rewards:
+  enabled: true
+```
+
+While they're off:
+- **Hidden:** the admin page, FAITH's points tools and skill, the points on the wall calendar, and the starter lists. The points card says it's switched off, and `faith.award_points` answers with an error.
+- **Kept:** every point, job, reward and payout already recorded. Backups still include them.
+- **Chores still work.** They come from ALLGlance, not from here.
+- **A money reward still owed doesn't show.** Settle it before you switch points off, or switch them on again to see it.
+- **A claim still waiting for a parent can't be approved.** The approval fails and says so. Ask again once points are on.
+
+The code as it was before shelving is on the branch `shelf/points-rewards`.
+
 **Points.** Jobs are worth 0.5, 1 or 2 points (`rewards.allowed_points`).
 - A child taps *I did it* on the points card, or tells FAITH. A parent approves on the dashboard, from a phone notification, or in the parents' chat.
 - A parent can also give points straight away: on the points card, in the admin page, or with the `faith.award_points` action.

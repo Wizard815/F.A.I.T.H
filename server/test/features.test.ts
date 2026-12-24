@@ -34,6 +34,7 @@ before(async () => {
       { id: "homeassistant", type: "homeassistant", url: ha.url, token_env: "HA", shopping_lists: ["todo.shopping"] },
     ],
     skills: { dir: skillsDir },
+    rewards: { enabled: true },
     voice_id: { url: vid.url, threshold: 0.9 },
     hub: { devices: [{ id: "kitchen", name: "Kitchen" }, { id: "family", name: "Family tablet", ha_user_id: "ha-kiosk2", people: [] }] },
   }, {});

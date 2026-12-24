@@ -19,7 +19,7 @@ Idea credit: NetworkChuck's [The Burrow](https://github.com/theNetworkChuck/the-
 - **Month**: the grid, up to three events a day. Tap a day to open it.
 - **Filter by person**: tap faces at the top. *Everyone* shows all again.
 - **Tap an event** for its time, place, calendar and who it's for.
-- **The rail**: tonight's dinner, what's next today, chores per person (a ring fills as they're done, with children's points), and countdowns.
+- **The rail**: tonight's dinner, what's next today, chores per person (a ring fills as they're done, with children's points when [rewards](rewards.md) are on), and countdowns.
 - **Add**: type or say it the way you'd tell someone ("Robin's dentist Tuesday at 3:30"). FAITH picks the day and the calendar.
 - After two quiet minutes it goes back to this week, so the next person sees today.
 - **Notes**: anyone at the screen can leave a short note ("Out of milk"). Tick it off when it's done. A full board drops the oldest; notes go away after `wall.notes.days`. A signed-in person's note is in their colour.
@@ -71,7 +71,7 @@ wall:                              # all optional
 
 For a kiosk, put it alone on a panel view with the *FAITH* theme. `--faith-wall-height` in a theme sets the calendar's height if the panel's isn't right.
 
-Dinner comes from `meal_calendars`, the weather from `board.weather_entity`, chores from ALLGlance's `allglance_list_chores`, points from FAITH's rewards. A part with no source doesn't show.
+Dinner comes from `meal_calendars`, the weather from `board.weather_entity`, chores from ALLGlance's `allglance_list_chores`, points from FAITH's rewards (off unless `rewards.enabled`). A part with no source doesn't show.
 
 ## Privacy and changes
 

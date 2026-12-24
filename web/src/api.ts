@@ -21,4 +21,4 @@ export async function record() {
   return { stop: () => new Promise<Blob>((resolve) => { rec.onstop = () => { stream.getTracks().forEach((t) => t.stop()); resolve(new Blob(parts, { type: rec.mimeType || "audio/webm" })); }; rec.stop(); }) };
 }
 
-export type Session = { name: string; person: { id: string; name: string; role: string; color?: string } | null; passkeys_possible: boolean };
+export type Session = { name: string; person: { id: string; name: string; role: string; color?: string } | null; passkeys_possible: boolean; rewards?: boolean };

@@ -47,7 +47,7 @@ CARDS_URL = "/faith_static"
 CARD_PATHS = {
     "/api/ha/view", "/api/ha/wall", "/api/ha/wall/note", "/api/ha/wall/zone", "/api/ha/wall/photos", "/api/ha/wall/photo", "/api/ha/chat", "/api/ha/chat/history", "/api/ha/speak", "/api/ha/prefs/cards", "/api/ha/approvals", "/api/ha/rewards",
     "/api/ha/rewards/claim", "/api/ha/rewards/redeem", "/api/ha/rewards/award",
-    "/api/ha/hub/people", "/api/ha/hub/pair", "/api/ha/hub/signin", "/api/ha/hub/signout", "/api/ha/hub/activity", "/api/ha/hub/face", "/api/ha/hub/teach", "/api/ha/shopping/done",
+    "/api/ha/hub/people", "/api/ha/hub/pair", "/api/ha/hub/signin", "/api/ha/hub/signout", "/api/ha/hub/activity", "/api/ha/hub/face", "/api/ha/hub/teach", "/api/ha/shopping/done", "/api/ha/money",
     "/api/ha/whiteboard", "/api/ha/whiteboard/strokes", "/api/ha/whiteboard/undo", "/api/ha/whiteboard/clear", "/api/ha/whiteboard/restore",
 }
 CARD_PREFIXES = ("/api/ha/confirm/", "/api/ha/approvals/")

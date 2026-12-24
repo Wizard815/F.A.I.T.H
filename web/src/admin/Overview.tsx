@@ -52,8 +52,8 @@ export function Overview() {
   if (!d) return <p className="text-muted">Checking every source…</p>;
   return (<>
     <PageHead title="Overview" sub="Is everything connected? Each view (nobody signed in, and each person) is checked with its own tokens." right={<button className="btn-soft" onClick={() => { setD(null); load(); }}>Check again</button>} />
-    <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-      {[["People", d.people], ["Waiting for approval", d.pending_approvals], ["Routines", d.routines], ["Money rewards owed", d.payouts_owed]].map(([k, v]) => (
+    <div className={`mb-5 grid gap-3 ${d.payouts_owed == null ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2 sm:grid-cols-4"}`}>
+      {[["People", d.people], ["Waiting for approval", d.pending_approvals], ["Routines", d.routines], ...(d.payouts_owed == null ? [] : [["Money rewards owed", d.payouts_owed]])].map(([k, v]) => (
         <div key={k} className="card px-5 py-4"><div className="eyebrow">{k}</div><div className="mt-1 font-serif text-[36px] font-semibold leading-none">{v}</div></div>))}
     </div>
     <div className="mb-5"><ModelCalls /></div>

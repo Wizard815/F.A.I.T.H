@@ -19,6 +19,7 @@ import { MediaError, photo, video } from "../media.js";
 import { groupOf, policyOf, type Caller } from "../scope.js";
 import { NoteError, type Notes } from "../notes.js";
 import { outside } from "../fence.js";
+import type { CoinpileScreens } from "../coinpile.js";
 import type { Whiteboards } from "../whiteboard.js";
 
 export type HaCtx = {
@@ -27,6 +28,7 @@ export type HaCtx = {
   /** The browser's own caller (session and paired-screen cookies), for FAITH's web app on a shared screen. */
   caller?: (req: FastifyRequest) => Caller | null | undefined;
   whiteboards?: Whiteboards;
+  coinpile?: CoinpileScreens;
 };
 
 const SCREEN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
@@ -95,7 +97,9 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
       name: cfg().name, person: p ? pub(p) : null, household: !p, screen: w.screen ?? null,
       hub: w.hub ? { person: pub(w.hub.person), remaining_seconds: w.hub.remaining,
         // Signed in on this screen: they may teach FAITH their own face (its camera) and voice.
-        teach: { face: faces.enabled() && cfg().hub.devices.find((d) => d.id === w.screen)?.face_camera === "card", voice: voices.enabled() } } : null,
+        teach: { face: faces.enabled() && cfg().hub.devices.find((d) => d.id === w.screen)?.face_camera === "card", voice: voices.enabled() },
+        // Coinpile's look-only page, after one more look at their face (camera: the card takes that picture).
+        ...(x.coinpile?.offers(w.hub.person, w.screen) ? { money: { camera: cfg().hub.devices.find((d) => d.id === w.screen)?.face_camera === "card" } } : {}) } : null,
       can_sign_in: !!w.screen && w.shared && !w.hub && allowedOn(w.screen).length > 0,
       pair_needed: !!w.asked && !w.screen && w.shared,
       can_approve: approvals.canApprove(c), pending_approvals: approvals.pendingCount(),
@@ -280,6 +284,7 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
   // ---- points and rewards ----
   app.post("/api/ha/rewards", async (req) => {
     const c = who(req).caller, p = c.scope.kind === "person" ? c.scope.person : undefined;
+    if (!rewards.enabled) return { off: true, me: null, kids: [], activities: [], rewards: [], can_give: false, allowed_points: [] };
     const kids = cfg().people.filter((k) => isKid(k.role));
     const me = isKid(p?.role) ? p : undefined;
     // The card balance is money: only for the child themself, or a signed-in grown-up. Never the shared view.
@@ -298,9 +303,10 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
     if (out?.error) throw new ModelError(400, out.error);
     return { ok: true, result: out, approval: out?.status === "sent_for_approval" || r.requests.length > 0 };
   };
-  app.post("/api/ha/rewards/claim", act("points_claim"));
-  app.post("/api/ha/rewards/redeem", act("reward_redeem"));
-  app.post("/api/ha/rewards/award", act("points_award"));
+  const points = (tool: string) => { const run = act(tool); return async (req: FastifyRequest) => { who(req); rewards.needOn(); return run(req); }; };
+  app.post("/api/ha/rewards/claim", points("points_claim"));
+  app.post("/api/ha/rewards/redeem", points("reward_redeem"));
+  app.post("/api/ha/rewards/award", points("points_award"));
   // Tick an item off the shopping list from the day card (the same rules as asking FAITH to).
   app.post("/api/ha/shopping/done", act("shopping_done"));
 
@@ -329,11 +335,12 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
     if (bytes.length > 3_000_000) throw new AuthError(413, "That picture is too big. The card sends small frames (640 px is plenty).");
     return { bytes, mime: m[1] };
   };
-  const frame = async (dev: HubDevice | undefined, image: unknown) => {
+  const frame = async (dev: HubDevice | undefined, image: unknown, why = "") => {
     if (!dev || dev.face_camera !== "card" || !faces.enabled()) throw new AuthError(403, "Face ID with this tablet's camera isn't on. Set face_camera: card on this screen and face_id: in faith.yaml.");
     const now = Date.now();
-    if (now - (lastFrame.get(dev.id) ?? 0) < 1500) throw new AuthError(429, "One picture at a time: wait a moment.");
-    lastFrame.set(dev.id, now);
+    const slot = dev.id + why; // a deliberate check has its own turn, so the card's steady look doesn't block it
+    if (now - (lastFrame.get(slot) ?? 0) < 1500) throw new AuthError(429, "One picture at a time: wait a moment.");
+    lastFrame.set(slot, now);
     const pic = picture(image);
     let seen;
     try { seen = await faces.identify(pic.bytes, pic.mime, peopleAt(dev)); }
@@ -400,7 +407,23 @@ export function registerHaRoutes(app: FastifyInstance, x: HaCtx) {
     const token = auth.startSession(p, `ha:${w.screen}`);
     return { hub_session: token, person: pub(p) };
   });
-  app.post("/api/ha/hub/signout", async (req) => { const b: any = req.body || {}; if (b.hub_session) auth.endSession(String(b.hub_session)); return { ok: true }; });
+  app.post("/api/ha/hub/signout", async (req) => { const b: any = req.body || {}; if (b.hub_session) auth.endSession(String(b.hub_session)); void x.coinpile?.check(); return { ok: true }; });
+  // Coinpile on a shared tablet: only for the person signed in there, and only when the camera sees them now.
+  // Every time: an earlier look, or having signed in with a face, doesn't count.
+  app.post("/api/ha/money", { bodyLimit: 4_500_000 }, async (req) => {
+    const w = shared(req), b: any = req.body || {};
+    if (!w.hub) throw new AuthError(403, "Sign in on this screen first. Money only opens for the person who's signed in.");
+    const p = w.hub.person, session = w.caller.sessionHash!;
+    if (!x.coinpile?.offers(p, w.screen)) throw new AuthError(403, "Money isn't turned on for you on this screen.");
+    const dev = cfg().hub.devices.find((d) => d.id === w.screen);
+    const seen = dev?.face_camera === "card" ? (await frame(dev, b.image, ":money")).suggested
+      : Date.now() - presence.faceAt(w.screen!) < 10_000 ? presence.face(w.screen!) : undefined;
+    if (seen !== p.id) { app.log.info({ screen: w.screen, person: p.id }, "money not opened: face not seen"); throw new AuthError(403, `I can't see ${p.name}'s face. Look at the camera, with nobody else close to it.`); }
+    auth.touch(session);
+    const r = await x.coinpile.open(p, w.screen!, session);
+    app.log.info({ screen: w.screen, person: p.id }, "money opened");
+    return r;
+  });
   app.post("/api/ha/hub/activity", async (req) => { const c = who(req).caller; auth.touch(c.sessionHash); return { ok: true }; });
 
   // Called by a person (a script or button in HA): their own rules, like any message they send.
