@@ -2,7 +2,7 @@ import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { parseConfig } from "../src/config.js";
 import { buildApp, type App } from "../src/app.js";
-import { directAsk, directSay, listChange, pickItems } from "../src/harness/direct.js";
+import { directAsk, directSay, listChange, pickItems, trailedOff } from "../src/harness/direct.js";
 import { PlainStream, plainSpeech } from "../src/harness/plain.js";
 import { speakable } from "../src/speech.js";
 import type { Caller } from "../src/scope.js";
@@ -61,6 +61,21 @@ test("read aloud: no bullets, no asterisks, also while it streams", async () => 
   script = () => ({ content: "Sure:\n- **One**\n- Two" });
   assert.equal(await ask("tell me two things about owls"), "Sure: One. Two");
   assert.match(JSON.stringify(model.calls.at(-1)), /Read aloud: answer in one or two short sentences/);
+});
+
+// Kiosk 2, 2026-12-24: room talk woke FAITH, and "And wonder that..." got a made-up week with Christmas on Saturday.
+test("half a sentence that asks nothing gets a short answer, not a model's guess", async () => {
+  const today = "2026-12-24";
+  for (const q of ["And wonder that...", "And then the…", "so he was like..."]) assert.equal(trailedOff(q, today), true, q);
+  for (const q of ["And wonder that", "What about...", "Turn on the...", "Yes...", "Never mind...", "Christmas...", "Friday...", "Milk and eggs and bread and butter...", "Add milk...", "..."]) assert.equal(trailedOff(q, today), false, q);
+  const calls = model.calls.length;
+  script = () => ({ content: "Which one do you mean?" });
+  const r = await A.agent.turn({ caller: wizard(), text: "tell me a riddle about owls" });
+  assert.equal(r.text, "Which one do you mean?");
+  script = () => ({ content: "The barn owl it is." });
+  assert.equal((await A.agent.turn({ caller: wizard(), text: "the barn one...", conversationId: r.conversationId })).text, "The barn owl it is.", "FAITH had just asked: a model reads the answer");
+  assert.equal(await ask("And wonder that..."), "Sorry, I didn't catch that.");
+  assert.equal(model.calls.length, calls + 2, "no model for that one");
 });
 
 // Wizard, 2026-12-23: "Faith says just F instead of Fahrenheit".

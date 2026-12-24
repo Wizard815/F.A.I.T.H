@@ -132,6 +132,7 @@ test("the small model gets the week's dates, and the weather tool for an outside
   const week = weekLine(new Date("2026-12-22T03:00:00Z"), "America/Detroit");
   assert.match(week, /^today Monday 2026-12-21, tomorrow Tuesday 2026-12-22, Wednesday 2026-12-23,/);
   assert.match(week, /Monday 2026-12-28$/);
+  assert.match(weekLine(new Date("2026-12-24T17:42:00Z"), "America/Detroit"), /^today Thursday 2026-12-24 \(Christmas Eve\), tomorrow Friday 2026-12-25 \(Christmas Day\), Saturday 2026-12-26, .*Thursday 2026-12-31 \(New Year's Eve\)$/);
   const t = (name: string, description: string) => ({ name, description, connector: "x", write: false, parameters: {}, run: async () => ({}) });
   const q = "what's the temperature outside";
   assert.ok(words(q, t("board_weather", "The weather outside now and the next days.")) > words(q, t("HassClimateGetTemperature", "Gets the temperature of a thermostat.")));
