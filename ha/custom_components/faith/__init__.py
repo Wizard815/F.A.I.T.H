@@ -40,7 +40,7 @@ from .const import CONF_PANEL_URL, CONF_TOKEN, CONF_URL, DOMAIN, PANEL_PATH, SCA
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.CONVERSATION, Platform.SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-VERSION = "0.6.1"
+VERSION = "0.7.0"
 CARDS_URL = "/faith_static"
 
 # What the cards may ask FAITH. Every call gets the logged-in HA user added here.
@@ -153,6 +153,9 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     # FAITH's door to HA's Assist API (areas, aliases, intents, exposure): see assist.py.
     from .assist import FaithAssistView  # noqa: PLC0415
     hass.http.register_view(FaithAssistView())
+    # Setting up a new device by asking FAITH: see devices.py.
+    from .devices import FaithDevicesView  # noqa: PLC0415
+    hass.http.register_view(FaithDevicesView())
 
     async def send_message(call: ServiceCall) -> ServiceResponse:
         return await _client(hass).request("POST", "/api/ha/send", {"to": call.data["to"], "message": call.data["message"], "user_id": call.context.user_id})

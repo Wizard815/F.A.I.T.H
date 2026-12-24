@@ -2,6 +2,7 @@ import { isKid, type Config } from "../config.js";
 import type { Tool } from "../connectors/types.js";
 import type { Caller } from "../scope.js";
 import { dayLine } from "./prompt.js";
+import { HOLIDAY } from "./direct.js";
 import { visible } from "./llm.js";
 
 /** Lean mode: FAITH built for a small model (phone-class, like Gemma 4 E2B/E4B, or a 1-4B
@@ -62,12 +63,12 @@ export function leanPrompt(cfg: Config, c: Caller, opts: { context?: string; con
   return lines.join("\n");
 }
 
-/** Today and the next seven days with their dates. A small model gets weekdays wrong when it works them out. */
+/** Today and the next seven days with their dates and holidays. A small model gets weekdays wrong when it works them out. */
 export function weekLine(now = new Date(), tz = process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone) {
   const [y, m, d] = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(now).split("-").map(Number);
   const name = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long" });
   return Array.from({ length: 8 }, (_, i) => new Date(Date.UTC(y, m - 1, d + i)))
-    .map((x, i) => `${i === 0 ? "today " : i === 1 ? "tomorrow " : ""}${name.format(x)} ${x.toISOString().slice(0, 10)}`).join(", ");
+    .map((x, i) => `${i === 0 ? "today " : i === 1 ? "tomorrow " : ""}${name.format(x)} ${x.toISOString().slice(0, 10)}${HOLIDAY[x.toISOString().slice(5, 10)] ? ` (${HOLIDAY[x.toISOString().slice(5, 10)]})` : ""}`).join(", ");
 }
 
 const CHANGE = /^\s*(?:(?:hey|ok|okay)\s+\w+[,\s]+)?(?:please\s+|(?:can|could|would) you\s+)?(?:add|put|remind|remember|delete|remove|cancel|turn|set|start|stop|play|pause|call|text|send|tell|move|mark|check off)\b/i;
@@ -89,9 +90,11 @@ const PROMISE = /^\W*(?:(?:sure|okay|ok|certainly|of course)[,.!]?\s+)?(?:i will
 /** "I'll check the list for you", said instead of checking. Only a problem when no tool ran. */
 export const onlyPromised = (answer: string) => PROMISE.test(answer.replace(/[\u2018\u2019]/g, "'"));
 
-const CLAIM = /\b(?:i(?:'ve| have)?(?: just| also)? (?:added|put|removed|deleted|ticked|marked|created|scheduled|set|turned|sent|booked|moved|updated)|(?:has|have) been (?:added|removed|created|scheduled|sent|updated|marked)|(?:is|are) now on (?:the|your) (?:\w+ )?list)\b/i;
+const CLAIM = /^\W*(?:done|all (?:done|set))\b|\b(?:i(?:'ve| have)?(?: just| also)? (?:added|put|removed|deleted|ticked|marked|created|scheduled|set|turned|sent|booked|moved|updated)|(?:has|have) been (?:added|removed|set up|created|scheduled|sent|updated|marked)|(?:is|are) now on (?:the|your) (?:\w+ )?list)\b/i;
+/** "I will put it in the kitchen now", and then nothing: the same to whoever hears it. Not with a question or a condition. */
+const WILL = /\bi(?:'ll| will|'m going to| am going to)(?: now| just| go ahead and)? (?:add|put|move|remove|delete|create|schedule|set|turn|send|book|update|place)\b/i;
 /** The answer says something was changed. True or not is for the caller, who knows whether a tool did it. */
-export const claimsChange = (answer: string) => CLAIM.test(answer.replace(/[\u2018\u2019]/g, "'"));
+export const claimsChange = (answer: string) => { const a = answer.replace(/[\u2018\u2019]/g, "'"); return CLAIM.test(a) || (WILL.test(a) && !/\?|\b(?:if|once|when|after|until)\b/i.test(a)); };
 export const CLAIM_NUDGE = "No tool changed anything just now, so nothing was done. If I asked for a change, call the right tool for it now. If I didn't, answer again without saying you changed something.";
 
 /** The small model's shortlist leaves out Home Assistant's own version of a tool FAITH already has:

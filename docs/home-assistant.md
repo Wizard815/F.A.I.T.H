@@ -353,6 +353,25 @@ The message reads "Front door: a person in a brown uniform holding a parcel…".
 - "didn't send a picture": the camera is off, asleep, or HA can't reach it.
 - "The vision model answered 4xx": Argos has no vision model loaded. Set `model.vision_model`.
 
+## Setting up a new device by asking
+
+"Add the new light to bedroom 4." FAITH finds the device that just joined Home Assistant, puts it in that room and lets voice use it. "...and call it reading lamp" names it too. Needs `assist_api: true` and the FAITH integration 0.7 or newer.
+
+This goes with *Settings → Voice assistants → Expose → Expose new entities* turned **off**. New devices then stay out of voice until an admin sets them up this way, or ticks them there.
+
+- **The device has to be in Home Assistant already.** FAITH doesn't pair it. If nothing new is there, she says so.
+- **"New" means it joined in the last two weeks.** When more than one fits, she asks which. She never picks an old device because it's the only one waiting.
+- **The room has to exist**, unless you say to make a new one. Speech-to-text's "bedroom four" and "bedroom for" both find Bedroom 4.
+- **Only what the device is for goes to voice:** the light, not its signal strength or settings.
+- **Only an admin can do it:** on their own account, or when FAITH knows their voice. Everyone else is told so. It never works in a group chat, on a guest group's screen, through an app's token or in a routine.
+- **Locks, garage doors, covers, alarms, thermostats, valves and heaters need a Yes** on the admin's own account. So does a plug or switch named after a heater, oven, garage or pump. Spoken to a satellite, she refuses, whatever `voice.confirm_on_voice` says.
+- **To undo it:** "stop voice using the reading lamp", or "move it to the office".
+- "What new devices aren't set up?" lists them.
+- **She only says it's done when it is.** FAITH's own code writes the answer from what Home Assistant reports back, never the model. If Home Assistant did only part of it, she says which part is missing.
+- **Said plainly, it needs no model** on a lean channel ([lean.md](lean.md)): "add the new light to bedroom 4", "the new plug goes in the kitchen", "put KIOSK1 in the kitchen" (a device's own name), and the answer to "which one?" or "which room?". Other wordings go to the model, which picks the device and room words; FAITH still does the rest.
+
+Home Assistant only lets its admins change rooms and exposure, and FAITH's own HA user isn't one. So the integration makes the change, and it doesn't trust the request: FAITH sends a one-time ticket, and the integration asks FAITH (at the address in its own setup) what the ticket is for. Another HA user calling `/api/faith/devices` can only list devices. If Home Assistant can't reach FAITH, nothing is set up.
+
 ## Who's home
 
 FAITH reads each person's HA `person.<id>` entity (phones, the router, whatever HA uses), or `ha_person:` in `faith.yaml` if the name differs. Set `ha_person: ""` to leave someone out.

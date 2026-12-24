@@ -18,6 +18,8 @@ const HOLIDAYS: [RegExp, number, number][] = [
   [/^christmas eve$/, 12, 24], [/^christmas(?: day)?$/, 12, 25], [/^new year'?s eve$/, 12, 31], [/^new year'?s(?: day)?$/, 1, 1],
   [/^(?:the )?(?:fourth of july|4th of july|independence day)$/, 7, 4], [/^valentine'?s(?: day)?$/, 2, 14], [/^halloween$/, 10, 31],
 ];
+/** The fixed holidays by date, to put next to their day ("Friday 2026-12-25 (Christmas Day)"). */
+export const HOLIDAY: Record<string, string> = { "12-24": "Christmas Eve", "12-25": "Christmas Day", "12-31": "New Year's Eve", "01-01": "New Year's Day", "07-04": "Independence Day", "02-14": "Valentine's Day", "10-31": "Halloween" };
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const plus = (day: string, n: number) => { const d = new Date(`${day}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
 const weekday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay();
@@ -94,6 +96,16 @@ export function dateNote(text: string, today: string): string | undefined {
     if (s) notes.set(m.toLowerCase(), `${m} = ${s.days === 1 ? `${sayDay(s.start, today)} (${s.start})` : `${sayDay(s.start, today)} (${s.start}) for ${s.days} days`}`);
   }
   return notes.size ? `[${[...notes.values()].slice(0, 4).join("; ")}.]` : undefined;
+}
+
+/** A few words that trail off ("And wonder that...") and ask for nothing: room talk after a false wake, or someone cut
+ *  short. The small model answered that one with a made-up day for Christmas (2026-12-24). */
+export function trailedOff(text: string, today: string): boolean {
+  const q = text.trim().replace(/["'”’]+$/, "");
+  if (!/(?:\.{2,}|…)$/.test(q)) return false;
+  const words = q.toLowerCase().match(/[\p{L}\p{N}'’]+/gu) ?? [];
+  if (!words.length || words.length > 5 || dateNote(text, today)) return false;
+  return !words.some((w) => /^(?:who|what|when|where|why|how|which|is|are|do|does|did|can|could|will|would|should|yes|yeah|yep|no|nope|ok|okay|sure|please|stop|wait|cancel|never|nevermind|help|add|put|remind|remember|delete|remove|turn|set|start|play|pause|call|text|send|tell|show|read|check|open|close|lock|dim|make|find|good|hi|hello|hey|thanks|thank|weather|time|today|tonight|lights?|list)(?:['’]\w+)?$/.test(w));
 }
 
 /** The look-up a question was, even if a model answered it, so a follow-up ("and the day after?") has a day to go from. */

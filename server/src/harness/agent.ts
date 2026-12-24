@@ -7,7 +7,7 @@ import { quickRead } from "../connectors/homeassistant.js";
 import { newId } from "../secrets.js";
 import { scopeKey, speakerLabel, who, type Caller } from "../scope.js";
 import { ModelError, runLoop, type LoopEvent, type Msg, type Timing } from "./llm.js";
-import { askedBefore, asksMoney, dateNote, directAsk, directSay, listChange, pickItems, sayList, settledOn, type Direct, type ListChange } from "./direct.js";
+import { askedBefore, asksMoney, dateNote, directAsk, directSay, listChange, pickItems, sayList, settledOn, trailedOff, type Direct, type ListChange } from "./direct.js";
 import { clockLine, systemPrompt } from "./prompt.js";
 import { biggerJob, claimsChange, CLAIM_NUDGE, FirstSentence, gaveUp, onlyPromised, withoutTwins, leanOn, leanPrompt, slim } from "./lean.js";
 import type { Act, Activity } from "../activity.js";
@@ -16,6 +16,7 @@ import { ToolRouter } from "./router.js";
 import { ModelGate } from "./gate.js";
 import { check, checked } from "./checker.js";
 import { findTags, HOUSE_APPS, houseZone, mergeTagLists, parseTagList, tagNote } from "../tags.js";
+import { asksMore, asksWaiting, inTheirWords, NEW_DEVICES, pickedOption, plainSetup, SETUP, setupLine, setupNudge, setupSaid, waitingSaid, wantsSetup, type SetupSaid } from "../connectors/devices.js";
 import { memoryTool, rememberLine, rememberNudge, wantsRemembering } from "./remember.js";
 
 export type AgentEvent = LoopEvent | { type: "confirm"; id: string; summary: string } | { type: "approval"; id: string; summary: string } | { type: "conversation"; id: string }
@@ -235,6 +236,8 @@ export class Agent {
       emit({ type: "text", delta: reply });
       return { conversationId: conv.id, text: reply, toolsUsed: [], pending: [], requests: [], quick: true };
     }
+    const device = await this.setUp(c, text, tools, conv, emit);
+    if (device) return device;
     const change = listChange(text), changed = change && await this.changeList(c, text, change, tools, conv, emit);
     if (changed) return changed;
     const today = homeDay();
@@ -246,6 +249,15 @@ export class Agent {
     // A bare "what's next?" in the middle of something else (a recipe) isn't about the calendar.
     const midway = !before && said && Date.now() - said.created_at < 5 * 60_000 && /^\W*what(?:['’]s| is) next\W*$/i.test(text);
     const ask = midway ? undefined : directAsk(text, today, before), t = ask && tools.find((x) => x.name === ask.tool && !x.write && (x.connector === this.registry.ha?.id || x.connector === "board"));
+    if (!ask && c.channel === "voice" && trailedOff(text, today)) {
+      // Unless FAITH just asked something: then half an answer is still an answer. Not kept: it's no part of the talk.
+      const last = this.db.prepare("SELECT content FROM messages WHERE conversation_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1").get(conv.id) as { content: string } | undefined;
+      if (!/\?\s*$/.test(last?.content ?? "")) {
+        const reply = "Sorry, I didn't catch that.";
+        emit({ type: "text", delta: reply });
+        return { conversationId: conv.id, text: reply, toolsUsed: [], pending: [], requests: [], quick: true };
+      }
+    }
     if (!ask || !t) return null;
     const pending: TurnResult["pending"] = [], requests: TurnResult["requests"] = [];
     const [w] = this.wrap(c, [t], conv.id, pending, requests, () => {});
@@ -257,6 +269,35 @@ export class Agent {
     if (!reply) return null;
     if (this.lastAsk.size > 200) this.lastAsk.clear();
     this.lastAsk.set(conv.id, { ask: settledOn(ask, out, today), at: Date.now(), text });
+    emit({ type: "tool", name: t.name });
+    this.save(conv.id, "user", text);
+    this.save(conv.id, "assistant", reply);
+    emit({ type: "text", delta: reply });
+    return { conversationId: conv.id, text: reply, toolsUsed: [t.name], pending, requests, quick: true };
+  }
+  private setupAsked = new Map<string, { args: any; said: SetupSaid; at: number }>();
+  /** Keep what a set-up still needs ("which room?"), for the next thing they say. */
+  private noteSetup(convId: string, args: any, said: SetupSaid) {
+    if (this.setupAsked.size > 200) this.setupAsked.clear();
+    if (said.need && said.options?.length) this.setupAsked.set(convId, { args, said, at: Date.now() }); else this.setupAsked.delete(convId);
+  }
+  /** "Add the new light to bedroom 4", said plainly, and the answer to "which one?": the set-up tool through wrap
+   *  (its Yes, the action log), and FAITH's own words about what happened. A small model got the room or name wrong,
+   *  or said it was done when it wasn't. */
+  private async setUp(c: Caller, text: string, tools: Tool[], conv: { id: string }, emit: (e: AgentEvent) => void): Promise<TurnResult | null> {
+    const open = this.setupAsked.get(conv.id);
+    this.setupAsked.delete(conv.id);
+    const has = tools.some((x) => x.name === SETUP && x.connector === this.registry.ha?.id);
+    const plain = plainSetup(text) ?? (has ? (await this.registry.ha!.setup.named(text, c))?.args : undefined), picked = !plain && open && Date.now() - open.at < 2 * 60_000 ? pickedOption(text, open.said.options!) : undefined;
+    const waiting = !plain && !picked && asksWaiting(text), args = plain ?? (picked ? { ...open!.args, [open!.said.need!]: picked } : {});
+    const t = plain || picked || waiting ? tools.find((x) => x.name === (waiting ? NEW_DEVICES : SETUP) && x.connector === this.registry.ha?.id) : undefined;
+    if (!t) return null;
+    const pending: TurnResult["pending"] = [], requests: TurnResult["requests"] = [];
+    const [w] = this.wrap(c, [t], conv.id, pending, requests, emit);
+    const out: any = await w.run(args).catch((e) => ({ error: String(e?.message || e) }));
+    const said = waiting ? undefined : setupSaid(out), reply = said?.say ?? waitingSaid(out);
+    if (!reply) return null;
+    if (said) this.noteSetup(conv.id, args, said);
     emit({ type: "tool", name: t.name });
     this.save(conv.id, "user", text);
     this.save(conv.id, "assistant", reply);
@@ -423,7 +464,12 @@ export class Agent {
     // Their goals file, only in their own view: never a shared screen, a group chat or a speaker on one.
     const goals = c.scope.kind === "person" && !c.audience && !c.speaker ? this.goalsLine?.(c.scope.person.id) : undefined;
     // House tags ([plex], #kitchen, {6:30pm}, "dinner"): named for the model, times worked out (docs/tags.md).
-    const tagged = await this.tagLine(c, text);
+    // "Add the new light to bedroom 4": the same for the set-up tool, or a small model tries the grocery list.
+    const canSet = !memory && !o.readOnly ? set.tools.find((t) => t.name === SETUP && t.connector === this.registry.ha?.id) : undefined;
+    const setup = canSet && (wantsSetup(text) || (await this.registry.ha!.setup.named(text, c))) ? canSet : undefined;
+    // The set-up tool finds the device itself. With the list in front of it, a model picks one when it should ask.
+    if (setup) set.tools = set.tools.filter((t) => t.name !== NEW_DEVICES);
+    const tagged = [await this.tagLine(c, text), setup && setupLine].filter(Boolean).join("\n\n") || undefined;
     // The tablets' questions ("when is trash day?"): what's coming up on the calendars this view may see is already there.
     const soon = leanOn(cfg, c, !!o.images?.length) && set.tools.some((t) => t.name === "calendar_events" && t.connector === this.registry.ha?.id) ? await this.comingUp(c) : undefined;
     const extra = [o.extraSystem, soon, tagged, memory && rememberLine(memory.name), goals && `What ${c.scope.kind === "person" ? c.scope.person.name : "they"} is working toward (their own goals file; keep it in mind, don't recite it):\n${goals}`, house && `How the house is set up (from Home Assistant):\n${house}`].filter(Boolean).join("\n\n") || undefined;
@@ -436,7 +482,8 @@ export class Agent {
     const before = [...past].reverse().find((m) => m.role === "user");
     // The hand-over tool takes one of the small model's lean.max_tools places.
     const picked = await this.router.pick(lean ? withoutTwins(set.tools, text) : set.tools, `${typeof before?.content === "string" ? before.content : ""}\n${text}`, lean, small ? 1 : 0);
-    const offered = memory && !picked.includes(memory) ? [...picked, memory] : picked;
+    const must = memory ?? setup;
+    const offered = must && !picked.includes(must) ? [...picked, must] : picked;
     const fit = (ts: Tool[]) => (lean ? ts.map((t) => slim(t, cfg.lean.describe_chars)) : ts);
     // A photo goes to the vision model (Argos serves it) as an image part.
     // Up to 8: a video sends 6 frames.
@@ -468,25 +515,43 @@ export class Agent {
     const held = lean ? new FirstSentence((delta) => emit({ type: "text", delta }), () => looked || !mustLook, () => !untouched()) : undefined;
     const giveUp = () => { if (small && untouched()) { handed.why = "the small model had no answer"; handOver.abort(); } else held?.release(); };
     const heard = held ? (e: AgentEvent) => { if (e.type === "tool") looked = true; if (e.type !== "text") emit(e); else if (held.add(e.delta)) giveUp(); } : emit;
+    // A set-up the model did: FAITH says what happened, from the result, and the turn ends there unless more was asked.
+    const theirs = [...said.slice(-2), text].join("\n"), lastSaid = String([...past].reverse().find((m) => m.role === "assistant" && typeof m.content === "string")?.content ?? "");
+    const setups: SetupSaid[] = []; let settled = false, unfinished = false;
+    const watch = (ts: ReturnType<Agent["wrap"]>) => ts.map((w) => w.name !== SETUP ? w : { ...w, run: async (given: any) => {
+      const args = { ...given, device: inTheirWords(given?.device, theirs, lastSaid) };
+      if (!/\b(?:call|named?|rename|label)/i.test(theirs)) delete args.name;   // the small model made up "Kitchen Plug"
+      const out: any = await w.run(args).catch((e) => ({ error: String(e?.message || e) })), said = setupSaid(out);
+      if (said.say) { setups.push(said); unfinished ||= out?.ok !== true; this.noteSetup(conv.id, args, said); }
+      return out;
+    } });
+    const settle = () => {
+      if (!setups.length || (asksMore(text) && !unfinished)) return undefined;
+      settled = true;
+      const alone = !!held && !held.released, say = [...new Set(setups.map((s) => s.say))].join(" ");
+      if (alone) { held!.drop(); held!.release(); }
+      return { text: say, alone };
+    };
     o.act?.level(lean && cfg.lean.model && cfg.lean.model !== cfg.model.model ? 2 : 3);
     const ready = Date.now();
     const run = (again: Msg[] = []) => runLoop({
       thinking: cfg.model.thinking,
       baseUrl: cfg.model.base_url, model: images.length && cfg.model.vision_model ? cfg.model.vision_model : lean && cfg.lean.model ? cfg.lean.model : cfg.model.model, key: envValue(cfg.model.api_key_env, this.env), temperature: cfg.model.temperature, timeoutMs: cfg.model.timeout_s * 1000,
       messages: [{ role: "system", content: system }, ...past, userMsg, ...again],
-      tools: this.wrap(c, fit(small ? [...offered, bigger] : offered), conv.id, pending, requests, shows, seen),
-      callable: offered.length < set.tools.length ? this.wrap(c, fit(set.tools.filter((t) => !offered.includes(t))), conv.id, pending, requests, shows, seen) : undefined, maxRounds: lean ? cfg.lean.max_rounds : cfg.model.max_rounds, onEvent: heard,
+      tools: watch(this.wrap(c, fit(small ? [...offered, bigger] : offered), conv.id, pending, requests, shows, seen)),
+      settled: settle,
+      callable: offered.length < set.tools.length ? watch(this.wrap(c, fit(set.tools.filter((t) => !offered.includes(t))), conv.id, pending, requests, shows, seen)) : undefined, maxRounds: lean ? cfg.lean.max_rounds : cfg.model.max_rounds, onEvent: heard,
       signal: small ? (o.signal ? AbortSignal.any([o.signal, handOver.signal]) : handOver.signal) : o.signal,
       gate: this.gate, background: () => !!o.job?.background,
       lastWord: lean && !small,
-      mustUse: memory ? { tools: [memory.name], nudge: rememberNudge(memory.name) } : undefined,
+      mustUse: must ? { tools: [must.name], nudge: memory ? rememberNudge(must.name) : setupNudge } : undefined,
     });
     let result: Awaited<ReturnType<typeof run>>;
     try {
       result = await run();
       const last = result.text.split("\n\n").at(-1)!;
       // "I've added it" with nothing added: the small model hands over; one that can't is told, once.
-      const unbacked = claimsChange(result.text) && untouched();
+      const unbacked = !settled && claimsChange(result.text) && untouched();
       if (held && !held.released && unbacked) {
         if (small) giveUp();
         else { held.drop(); result = await run([{ role: "assistant", content: result.text }, { role: "user", content: CLAIM_NUDGE }]);
@@ -494,6 +559,8 @@ export class Agent {
           if (claimsChange(result.text) && untouched() && !/^\W*(?:did|have|has|was|were|is|are|what|when|who|which)\b/i.test(text)) { held.drop(); emit({ type: "text", delta: NOT_DONE }); result = { ...result, text: NOT_DONE }; }
         }
       }
+      // The big model's words were shown as they came: if it only said it set the device up, say that it didn't.
+      if (!held && setup && !settled && claimsChange(result.text) && untouched()) { emit({ type: "text", delta: `\n\n${NOT_DONE}` }); result = { ...result, text: `${result.text}\n\n${NOT_DONE}` }; }
       if (small && held && !held.released && (!result.text || result.ranOut || gaveUp(last) || (!result.toolsUsed.length && (mustLook || onlyPromised(last))))) giveUp();
       if (handOver.signal.aborted) throw new ModelError(499, "Handed over.");
       held?.release();

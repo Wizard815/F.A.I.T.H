@@ -2,6 +2,7 @@ import { envValue, type Config } from "./config.js";
 import { ModelError } from "./harness/llm.js";
 import { needModelCalls } from "./modelcalls.js";
 import { modelHeaders } from "./harness/argos.js";
+import { sayUnits } from "./harness/plain.js";
 
 /** Speech to text through the model server (Argos's OpenAI-compatible /audio/transcriptions). */
 export async function transcribe(cfg: Config, env: NodeJS.ProcessEnv, audio: Buffer, mime: string) {
@@ -30,16 +31,16 @@ export function wav(pcm: Buffer, rate: number, width: number, channels: number) 
   return Buffer.concat([h, pcm]);
 }
 
-/** What a voice should read: the words, without Markdown's marks. */
+/** What a voice should read: the words, without Markdown's marks, and units written out. */
 export function speakable(text: string) {
-  return text
+  return sayUnits(text
     .replace(/```[\s\S]*?```/g, "")
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/^\s{0,3}#{1,6}\s+/gm, "")
     .replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, "")
     .replace(/(\*\*|__|\*|_|`|~~)/g, "")
     .replace(/[ \t]+/g, " ")
-    .trim();
+    .trim());
 }
 
 /** Text to speech through the model server (Argos's OpenAI-compatible /audio/speech). */

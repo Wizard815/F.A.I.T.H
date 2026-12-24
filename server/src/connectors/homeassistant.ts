@@ -4,6 +4,7 @@ import { policyOf, type Caller } from "../scope.js";
 import { call, ToolError, type Connector, type Tool } from "./types.js";
 import { MediaError, photo } from "../media.js";
 import { look } from "../vision.js";
+import { DeviceSetup } from "./devices.js";
 
 type State = { entity_id: string; state: string; attributes: Record<string, any>; last_changed?: string };
 /** One event on the family's calendars, as the wall and the tools see it. Times are HA's (ISO with offset); all-day days are YYYY-MM-DD, end exclusive. */
@@ -65,7 +66,17 @@ export class HomeAssistant implements Connector {
   /** Friendly names seen so far, so a Yes card says "lock Front door", not "lock lock.front_door". */
   private names = new Map<string, string>(); private namesAt = 0;
   private say(entityId: string, service: string) { return `${service.replace(/_/g, " ")} ${this.names.get(entityId) || entityId}`; }
-  constructor(private cfg: HaCfg, private config: () => Config, private env: NodeJS.ProcessEnv = process.env) { this.id = cfg.id; }
+  /** "Add the new light to bedroom 4" (devices.ts). */
+  readonly setup: DeviceSetup;
+  constructor(private cfg: HaCfg, private config: () => Config, private env: NodeJS.ProcessEnv = process.env) {
+    this.id = cfg.id;
+    this.setup = new DeviceSetup((body, caller) => this.api("POST", "/api/faith/devices", body, caller), {
+      confirmDomains: cfg.confirm_domains,
+      shared: (e) => this.exposed(e),
+      // The house just changed: forget the overview, the rooms and the names.
+      changed: () => { this.assistCache.clear(); this.rooms.clear(); this.areas = undefined; this.namesAt = 0; },
+    });
+  }
 
   describe() {
     const extra = [this.cfg.shopping_lists.length ? "shopping lists" : "", this.cfg.meal_calendars.length ? "the meal plan (Mealie)" : ""].filter(Boolean).join(" and ");
@@ -436,6 +447,9 @@ export class HomeAssistant implements Connector {
           return { ok: true, entity_id: id, state: s?.state };
         } });
     }
+
+    // Voice (Assist) is what a new device is hidden from, so this goes with assist_api.
+    if (this.cfg.assist_api) for (const t of this.setup.tools(caller)) add(t);
 
     const cams = this.cameras(caller);
     if (cams.length) {
