@@ -1,0 +1,14 @@
+# FAITH on a Home Assistant Voice Preview Edition: "Hey Faith" or "Okay Faith".
+# ESPHome's own Voice PE firmware, with FAITH's wake word in place of Okay Nabu, Hey Jarvis and Hey Mycroft.
+# How to flash it, and what goes wrong: docs/voice-nodes.md
+substitutions:
+  name: faith-voice-pe
+  friendly_name: FAITH voice
+
+packages:
+  voice_pe:
+    url: https://github.com/esphome/home-assistant-voice-pe
+    ref: "26.12.0"
+    files: [home-assistant-voice.yaml]
+  common: !include common.yaml
+  faith: !include faith-voice-pe.wake.yaml

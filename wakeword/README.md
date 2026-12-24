@@ -86,6 +86,18 @@ With `WAKE_CONFIRM_URL` set, each wake is checked again before it counts. The la
 - Only the wake check's result is logged, never what was said.
 - If Argos is down, the first check decides (`WAKE_CONFIRM_ON_ERROR=accept`), so the wake word keeps working.
 
+## Second check for ESP32 voice nodes
+
+ESP32 nodes hear "Hey Faith" on their own chip, with a tiny model that also wakes on some noise and sound-alikes. This service checks those wakes too. It speaks the protocol of Home Assistant's **Voice support** integration (HA 2026.12 or newer) on port 10900, so HA sends it the 2 seconds before each wake.
+
+- Not heard: HA drops the wake. The node goes back to sleep and says nothing.
+- Heard, or the check fails or isn't running: the wake counts.
+- HA also asks it where every other spoken command ends (a tablet, a button, another wake word). It answers with Silero's small voice activity model, and ends a command after the quiet time set in HA.
+- It uses the speech model above, on the CPU. Checking a clip takes under 0.1 s. A dropped wake takes 0.3 s more, because it listens a little longer before saying no.
+- The log says which node woke and whether the phrase was there, never what else was said.
+
+Setup: [docs/voice-nodes.md](../docs/voice-nodes.md).
+
 ## Configuration
 
 | Variable | Default | What |
@@ -98,6 +110,8 @@ With `WAKE_CONFIRM_URL` set, each wake is checked again before it counts. The la
 | `WAKE_THRESHOLD` | `0.5` | default level for trained models |
 | `WAKE_VOSK_MODEL` | `/app/vosk-model` | a different Vosk model (another language: alphacephei.com/vosk/models) |
 | `WAKE_COMMON_WORDS` | `/app/common_en.txt` | everyday words for that language |
+| `WAKE_VERIFY_PORT` | `10900` | the second check for ESP32 voice nodes. Empty turns it off |
+| `WAKE_VERIFY_WORDS` | `Hey Faith or Okay Faith` | the wake words it checks, `;` between them. Each must match the node model's `wake_word` name. " or " means one model with two phrases |
 | `WAKE_LOG_LEVEL` | `INFO` | logs say which phrase was heard, never the audio |
 | `WAKE_CONFIRM_URL` | (off) | second check: an OpenAI-style transcription endpoint on Argos, e.g. `http://argos:8080/v1/audio/transcriptions` |
 | `WAKE_CONFIRM_MODEL` | `cohere-transcribe` | the speech model Argos should use for it |

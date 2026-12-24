@@ -1,0 +1,30 @@
+# The Voice PE's wake word parts, changed for FAITH. Used by faith-voice-pe.yaml.
+micro_wake_word:
+  models:
+    - id: !extend okay_nabu     # the firmware refers to this id; the model behind it is FAITH's
+      model: models/faith.json
+    - id: !remove hey_jarvis
+    - id: !remove hey_mycroft
+
+voice_assistant:
+  wake_word_audio:
+    buffer_duration: 2000ms     # "okay faith" said slowly still fits
+
+# How sure the node must be before it wakes (0 to 255). Lower hears more, and wakes on more by mistake.
+script:
+  - id: !extend apply_wake_word_sensitivity
+    then: !remove
+  - id: !extend apply_wake_word_sensitivity
+    then:
+      - lambda: |-
+          const StringRef level = id(wake_word_sensitivity).current_option();
+          const bool checked = id(va).is_wake_word_audio_active() && !id(timer_ringing).state;
+          uint8_t cutoff;
+          if (level == "Very sensitive") {
+            cutoff = checked ? 166 : 230;   // 0.65, or 0.90 when FAITH isn't checking wakes
+          } else if (level == "Moderately sensitive") {
+            cutoff = checked ? 191 : 242;   // 0.75, or 0.95
+          } else {
+            cutoff = checked ? 217 : 247;   // 0.85, or 0.97
+          }
+          id(okay_nabu).set_probability_cutoff(cutoff);

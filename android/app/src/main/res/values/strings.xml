@@ -3,4 +3,13 @@
     <string name="app_name">FAITH</string>
     <string name="channel_inbox">Messages from FAITH</string>
     <string name="channel_inbox_about">Answers to bigger jobs, the doorbell, approvals to decide</string>
+    <string name="widget_label">FAITH widget</string>
+    <string name="widget_description">A FAITH widget made in Hermes Studio, filled from your own board.</string>
+    <string name="widget_pick">Pick a widget to show</string>
+    <string name="widget_none">No FAITH widgets yet. Make one in Hermes Studio (Settings → Android app → Widgets, made for FAITH).</string>
+    <string name="widget_loading">Loading…</string>
+    <string name="widget_sign_in">Sign in to FAITH in the app first.</string>
+    <string name="widget_gone">This widget was removed in FAITH. Tap to pick another.</string>
+    <string name="widget_failed">FAITH isn\'t answering. Check that its container is running.</string>
+    <string name="widget_list_empty">Nothing here</string>
 </resources>

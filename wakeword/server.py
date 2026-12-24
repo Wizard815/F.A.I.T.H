@@ -18,6 +18,7 @@ import os
 import subprocess
 import sys
 import time
+from contextlib import AsyncExitStack
 from functools import partial
 from pathlib import Path
 
@@ -203,12 +204,23 @@ def handler_class():
     return Handler
 
 
-async def serve(lib: Library, uri: str) -> None:
+async def serve(lib: Library, uri: str, verify_port: int = 0, verify_words: str = "") -> None:
     from wyoming.server import AsyncServer
 
     server = AsyncServer.from_uri(uri)
     log.info("listening on %s", uri)
-    await server.run(partial(handler_class(), lib))
+    async with AsyncExitStack() as stack:
+        if verify_port:
+            # The second check for wakes heard on an ESP32 voice node (verify.py). Its trouble must not stop the wake words.
+            try:
+                import verify
+
+                verifier = await asyncio.to_thread(verify.Verifier, lib.vosk, [w for w in verify_words.split(";") if w.strip()], lib.common, lib.features_dir / "silero_vad.onnx")
+                await stack.enter_async_context(verify.server(verifier, "0.0.0.0", verify_port))
+                log.info("checking voice nodes' wakes on port %d: %s", verify_port, ", ".join(verifier.wake_words) or "nothing")
+            except Exception:
+                log.exception("the second check for voice nodes couldn't start on port %d", verify_port)
+        await server.run(partial(handler_class(), lib))
 
 
 # ---------------------------------------------------------------- command line
@@ -279,7 +291,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {at:6.2f} s  {phrase}")
         print(f"  {len(found)} wake{'s' if len(found) != 1 else ''} in {a.test.name} ({time.monotonic() - t0:.1f} s to check)")
         return 0
-    asyncio.run(serve(lib, env("WAKE_URI", "tcp://0.0.0.0:10400")))
+    asyncio.run(serve(lib, env("WAKE_URI", "tcp://0.0.0.0:10400"),
+                      int(env("WAKE_VERIFY_PORT", "10900") or 0), env("WAKE_VERIFY_WORDS", "Hey Faith or Okay Faith")))
     return 0
 
 

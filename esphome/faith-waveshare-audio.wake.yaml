@@ -1,0 +1,33 @@
+# The Waveshare board's wake word parts, changed for FAITH. Used by faith-waveshare-audio.yaml.
+micro_wake_word:
+  models:
+    - id: !extend alexa         # the firmware refers to this id; the model behind it is FAITH's
+      model: models/faith.json
+    - id: !remove okay_nabu
+    - id: !remove hey_jarvis
+    - id: !remove hey_mycroft
+
+voice_assistant:
+  wake_word_audio:
+    buffer_duration: 2000ms     # "okay faith" said slowly still fits
+  on_client_connected:
+    - script.execute: apply_wake_word_sensitivity   # whether FAITH checks wakes is known only now
+
+# How sure the node must be before it wakes (0 to 255). Lower hears more, and wakes on more by mistake.
+# Runs after the firmware's own step. "Custom" keeps using the slider.
+script:
+  - id: !extend apply_wake_word_sensitivity
+    then:
+      - lambda: |-
+          std::string level = id(wake_word_sensitivity).current_option();
+          if (level == "Custom") return;
+          const bool checked = id(va).is_wake_word_audio_active();
+          uint8_t cutoff;
+          if (level == "Very sensitive") {
+            cutoff = checked ? 166 : 230;   // 0.65, or 0.90 when FAITH isn't checking wakes
+          } else if (level == "Moderately sensitive") {
+            cutoff = checked ? 191 : 242;   // 0.75, or 0.95
+          } else {
+            cutoff = checked ? 217 : 247;   // 0.85, or 0.97
+          }
+          id(alexa).set_probability_cutoff(cutoff);

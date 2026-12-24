@@ -43,6 +43,8 @@ import { BoardError } from "./board/store.js";
 import { Projects, ProjectError } from "./projects/projects.js";
 import { ProjectTools } from "./projects/tools.js";
 import { registerProjectRoutes } from "./routes/projects.js";
+import { registerWidgetRoutes } from "./routes/widgets.js";
+import { Widgets } from "./widgets/widgets.js";
 import { modelHeaders } from "./harness/argos.js";
 
 const SESSION = "faith_session", DEVICE = "faith_device";
@@ -570,6 +572,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
     });
   }
   registerProjectRoutes(app, { projects, agent, need });
+  registerWidgetRoutes(app, { widgets: new Widgets(db), board, approvals, need, needAdmin });
 
   // ---------- the web app ----------
   if (opts.webDir && existsSync(opts.webDir)) {

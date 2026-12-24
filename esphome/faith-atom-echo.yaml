@@ -1,0 +1,15 @@
+# FAITH on an M5Stack Atom Echo: "Hey Faith" or "Okay Faith".
+# ESPHome's own Atom Echo voice firmware, with FAITH's wake word in place of the built-in ones.
+# It has no PSRAM, so it can't send FAITH the audio for her second check. If it wakes by itself, set
+# "Wake word engine location" to "In Home Assistant". How to flash it, and what goes wrong: docs/voice-nodes.md
+substitutions:
+  name: faith-atom-echo
+  friendly_name: FAITH echo
+
+packages:
+  echo:
+    url: https://github.com/esphome/wake-word-voice-assistants
+    ref: 349d49159fa5e3af9ccb6cfdf73fc001dd7674b3
+    files: [m5stack-atom-echo/m5stack-atom-echo.yaml]
+  common: !include common.yaml
+  faith: !include faith-atom-echo.wake.yaml

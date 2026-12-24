@@ -64,7 +64,7 @@ class MainActivity : ComponentActivity() {
         setContent { FaithTheme { Root(chat, board, projects, pendingIntent) { pendingIntent = null } } }
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); pendingIntent = intent }
-    override fun onStart() { super.onStart(); chat.startInbox() }
+    override fun onStart() { super.onStart(); chat.startInbox(); FaithWidgets.refreshAsync(this) }
     override fun onStop() { super.onStop(); chat.stopInbox() }
 }
 
@@ -93,6 +93,8 @@ fun Root(chat: ChatModel, board: BoardModel, projects: ProjectsModel, intent: In
     val scope = rememberCoroutineScope()
     // Opened as the assistant or shared a photo: that's for Ask.
     LaunchedEffect(intent) { if (intent?.action == Intent.ACTION_ASSIST || intent?.action == Intent.ACTION_SEND || intent?.action == "android.intent.action.VOICE_COMMAND") tab = 0 }
+    // A home screen widget opened a screen (FaithWidgets.kt).
+    LaunchedEffect(intent) { WidgetNodes.tabOf(intent?.getStringExtra(FaithWidgets.EXTRA_SCREEN))?.let { tab = it } }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         if (!signedIn) SignIn(chat.store, if (refused) "FAITH signed this phone out (its key was removed). Sign in again." else "") {
             Store.signedOutByFaith.value = false; signedIn = true; chat.startInbox(); chat.loadHistory()

@@ -1,0 +1,7 @@
+# FAITH's wake word in place of the Atom Echo's own. Used by faith-atom-echo.yaml.
+micro_wake_word:
+  models:
+    - id: !extend okay_nabu
+      model: models/faith.json
+    - id: !remove hey_jarvis
+    - id: !remove hey_mycroft

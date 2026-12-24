@@ -127,7 +127,7 @@ The demo prints a pairing code and PINs. A made-up family, wiki, ALLGlance and H
 | `android/` · `desktop/` | FAITH's own apps: [Android](docs/android.md), [desktop](docs/desktop.md) (Windows, macOS, Linux) |
 | `wakeword/` | wake words for HA's satellites: any phrase, as many as you like ([README](wakeword/README.md)) |
 | `config/faith.example.yaml` | every setting, commented |
-| `docs/` | [brand](docs/brand.md) · [rewards](docs/rewards.md) · [architecture](docs/architecture.md) · [small models](docs/lean.md) · [faster answers](docs/speed.md) · [setup](docs/setup.md) · [home assistant](docs/home-assistant.md) · [hub & sign-in](docs/hub.md) · [mattermost](docs/mattermost.md) · [apps](docs/clients.md) · [in a browser](docs/web.md) · [tools on another PC](docs/remote.md) · [wall calendar](docs/wall.md) · [approval checker](docs/checker.md) · [goals file](docs/goals.md) · [backup & restore drill](docs/backup.md) · [Immich checklist](docs/immich.md) · [decisions](docs/decisions.md) · [roadmap](docs/roadmap.md) |
+| `docs/` | [brand](docs/brand.md) · [rewards](docs/rewards.md) · [architecture](docs/architecture.md) · [small models](docs/lean.md) · [faster answers](docs/speed.md) · [setup](docs/setup.md) · [home assistant](docs/home-assistant.md) · [ESP32 voice nodes](docs/voice-nodes.md) · [hub & sign-in](docs/hub.md) · [mattermost](docs/mattermost.md) · [apps](docs/clients.md) · [in a browser](docs/web.md) · [tools on another PC](docs/remote.md) · [wall calendar](docs/wall.md) · [approval checker](docs/checker.md) · [goals file](docs/goals.md) · [backup & restore drill](docs/backup.md) · [Immich checklist](docs/immich.md) · [decisions](docs/decisions.md) · [roadmap](docs/roadmap.md) |
 
 ## API
 

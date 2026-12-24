@@ -1,0 +1,14 @@
+# FAITH on an ESP32-S3-BOX-3: "Hey Faith" or "Okay Faith".
+# ESPHome's own voice firmware for it, with FAITH's wake word in place of the built-in ones.
+# How to flash it, and what goes wrong: docs/voice-nodes.md
+substitutions:
+  name: faith-box-3
+  friendly_name: FAITH box
+
+packages:
+  box:
+    url: https://github.com/esphome/wake-word-voice-assistants
+    ref: 349d49159fa5e3af9ccb6cfdf73fc001dd7674b3
+    files: [esp32-s3-box-3/esp32-s3-box-3.yaml]
+  common: !include common.yaml
+  faith: !include faith-s3.wake.yaml
