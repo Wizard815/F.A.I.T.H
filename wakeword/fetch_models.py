@@ -4,7 +4,8 @@
     python fetch_models.py --example [folder]  # also openWakeWord's "hey jarvis" model (the tests use it)
 
 - vosk-model: Vosk's small US English model (Apache 2.0, alphacephei.com), for any-phrase spotting.
-- oww: openWakeWord's feature models (Apache 2.0), for trained wake word models.
+- oww: openWakeWord's feature models (Apache 2.0), for trained wake word models, and Silero's
+  voice activity model (MIT), which finds the end of a command (verify.py).
 """
 
 import hashlib
@@ -20,6 +21,7 @@ EXAMPLE = ("hey_jarvis_v0.1.onnx", "94a13cfe60075b132f6a472e7e462e8123ee70861bc3
 FEATURES = {
     "melspectrogram.onnx": "ba2b0e0f8b7b875369a2c89cb13360ff53bac436f2895cced9f479fa65eb176f",
     "embedding_model.onnx": "70d164290c1d095d1d4ee149bc5e00543250a7316b59f31d056cff7bd3075c1f",
+    "silero_vad.onnx": "a35ebf52fd3ce5f1469b2a36158dba761bc47b973ea3382b3186ca15b1f5af28",
 }
 
 
