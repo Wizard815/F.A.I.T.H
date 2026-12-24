@@ -27,6 +27,7 @@ services:
     restart: unless-stopped
     ports:
       - "10400:10400"   # Wyoming: add it in HA as a Wyoming Protocol integration
+      - "10900:10900"   # second check for ESP32 voice nodes: HA's Voice support integration (docs/voice-nodes.md)
     volumes:
       - ${FAITH_APPDATA:-/mnt/user/appdata/faith}/wake:/config
     networks: [ai_net]

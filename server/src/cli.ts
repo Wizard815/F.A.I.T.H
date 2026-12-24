@@ -115,17 +115,17 @@ async function main(argv: string[]) {
     case "unpair": auth.unpair(rest[0]); console.log(`Unpaired ${rest[0]}.`); return 0;
     case "signout": auth.endPerson(person(rest[0]).id); console.log(`Signed ${rest[0]} out everywhere.`); return 0;
     case "token": {
-      const [sub, a, b, c] = rest;
-      if (sub === "list") { for (const t of auth.tokens()) console.log(`${t.name.padEnd(20)} ${t.kind.padEnd(10)} ${t.person_id || ""}`); return 0; }
+      const own = rest.includes("--own"), [sub, a, b, c] = rest.filter((x) => x !== "--own");
+      if (sub === "list") { for (const t of auth.tokens()) console.log(`${t.name.padEnd(20)} ${t.kind.padEnd(10)} ${(t.person_id || "").padEnd(12)} ${t.kind === "household" || t.kind === "person" ? `tools:${t.tools}` : ""}`); return 0; }
       if (sub === "revoke") { console.log(auth.revokeToken(a) ? `Revoked ${a}.` : `No token named ${a}.`); return 0; }
       if (sub === "add") {
         let token: string;
-        if (a === "household") token = auth.addToken("household", b);
+        if (a === "household") token = auth.addToken("household", b, undefined, own ? "own" : "all");
         else if (a === "ha") token = auth.addToken("ha", b);
-        else if (a === "person") token = auth.addToken("person", c, person(b).id);
+        else if (a === "person") token = auth.addToken("person", c, person(b).id, own ? "own" : "all");
         else if (a === "omi") token = auth.addToken("omi", c, person(b).id);
         else if (a === "client") token = auth.addToken("client", c, person(b).id);
-        else throw new AuthError(400, "faith token add household <name> | person <person> <name> | ha <name> | omi <person> <name> | client <person> <name>");
+        else throw new AuthError(400, "faith token add household <name> [--own] | person <person> <name> [--own] | ha <name> | omi <person> <name> | client <person> <name>");
         console.log(`${token}\nShown once. FAITH keeps only its hash.`);
         return 0;
       }

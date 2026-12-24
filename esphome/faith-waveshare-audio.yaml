@@ -1,0 +1,16 @@
+# FAITH on Waveshare's ESP32-S3-AUDIO-Board (also sold as Wonrabai's "AI Smart Speaker Dev Board"):
+# "Hey Faith" or "Okay Faith".
+# Michal Zaniewicz's firmware for the board (MIT) at a fixed version, with FAITH's wake word in place of its own.
+# How to flash it, and what goes wrong: docs/voice-nodes.md
+substitutions:
+  name: faith-speaker
+  friendly_name: FAITH speaker
+  posix_timezone: "EST5EDT,M3.2.0,M11.1.0"   # Detroit, New York
+
+packages:
+  board:
+    url: https://github.com/MichalZaniewicz/esphome-waveshare-esp32-s3-audio-va
+    ref: 5adbf06d2e0e98156b01039ba4e132e5b64394fa   # v1.4.0
+    files: [base/core.yaml]
+  common: !include common.yaml
+  faith: !include faith-waveshare-audio.wake.yaml

@@ -49,7 +49,7 @@ COPY --from=node /usr/local/bin/node /usr/local/bin/node
 WORKDIR /wake
 COPY wakeword/requirements.txt wakeword/fetch_models.py ./
 RUN pip install --no-deps -r requirements.txt && python fetch_models.py /wake
-COPY wakeword/engines.py wakeword/server.py wakeword/common_en.txt wakeword/wake_words.example.txt ./
+COPY wakeword/engines.py wakeword/server.py wakeword/verify.py wakeword/common_en.txt wakeword/wake_words.example.txt ./
 
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -66,6 +66,6 @@ RUN useradd --uid 1000 --create-home --shell /usr/sbin/nologin faith \
  && mkdir -p /data /config /wake-config && chown -R faith:faith /data /config /wake-config
 USER faith
 VOLUME ["/data", "/config", "/wake-config"]
-EXPOSE 8097 10300 10400
+EXPOSE 8097 10300 10400 10900
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8097)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "server/dist/index.js"]

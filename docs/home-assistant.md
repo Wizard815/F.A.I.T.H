@@ -186,6 +186,7 @@ FAITH's wake word service (`wakeword/`, container `faith-wake`) listens for any 
 2. **Add it to HA:** Settings → Devices & services → Add integration → **Wyoming Protocol** → host `<server-ip>`, port `10400`.
 3. **Use it in the assistant:** Settings → Voice assistants → your FAITH assistant → ⋮ → **Add streaming wake word processing**. Choose `faith-wake` and a word, or **any** to listen for all of them.
 4. **The satellites:**
+   - An ESP32 node can hear "Hey Faith" itself, with no sound on the network until it wakes. See [voice-nodes.md](voice-nodes.md). What follows is for nodes that keep their own firmware.
    - Home Assistant Voice PE and other ESPHome satellites: on the device's page, set **Wake word engine location** to **In Home Assistant** (where it's offered). The satellite then streams sound to HA all the time, about 32 KB/s on your network.
    - A Raspberry Pi with `wyoming-satellite`: `--wake-uri tcp://<server-ip>:10400 --wake-word-name any` (or one `--wake-word-name` per word).
 

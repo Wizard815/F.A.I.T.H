@@ -219,7 +219,7 @@ export class HomeAssistant implements Connector {
     return d.tools.map((t: { name: string; description: string; parameters: any; read_only?: boolean }): Tool => {
       const write = !assistRead(t.name, t.read_only);
       return {
-        name: t.name.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64), connector: this.id, write, always: /^(?:[a-z0-9_]+__)?GetLiveContext$/.test(t.name),
+        name: t.name.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64), connector: this.id, passedOn: true, write, always: /^(?:[a-z0-9_]+__)?GetLiveContext$/.test(t.name),
         description: `${t.description} (Home Assistant)`.slice(0, 1024),
         parameters: t.parameters && typeof t.parameters === "object" ? t.parameters : { type: "object", properties: {} },
         explain: (a: any) => `${t.name.replace(/^Hass/, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()} ${[a?.name, a?.area && `in ${a.area}`, a?.domain && `(${[].concat(a.domain).join(", ")})`].filter(Boolean).join(" ")}`.trim(),

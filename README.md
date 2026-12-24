@@ -127,7 +127,7 @@ The demo prints a pairing code and PINs. A made-up family, wiki, ALLGlance and H
 | `android/` · `desktop/` | FAITH's own apps: [Android](docs/android.md), [desktop](docs/desktop.md) (Windows, macOS, Linux) |
 | `wakeword/` | wake words for HA's satellites: any phrase, as many as you like ([README](wakeword/README.md)) |
 | `config/faith.example.yaml` | every setting, commented |
-| `docs/` | [brand](docs/brand.md) · [rewards](docs/rewards.md) · [architecture](docs/architecture.md) · [small models](docs/lean.md) · [faster answers](docs/speed.md) · [setup](docs/setup.md) · [home assistant](docs/home-assistant.md) · [hub & sign-in](docs/hub.md) · [mattermost](docs/mattermost.md) · [apps](docs/clients.md) · [in a browser](docs/web.md) · [tools on another PC](docs/remote.md) · [wall calendar](docs/wall.md) · [approval checker](docs/checker.md) · [goals file](docs/goals.md) · [backup & restore drill](docs/backup.md) · [Immich checklist](docs/immich.md) · [decisions](docs/decisions.md) · [roadmap](docs/roadmap.md) |
+| `docs/` | [brand](docs/brand.md) · [rewards](docs/rewards.md) · [architecture](docs/architecture.md) · [small models](docs/lean.md) · [faster answers](docs/speed.md) · [setup](docs/setup.md) · [home assistant](docs/home-assistant.md) · [ESP32 voice nodes](docs/voice-nodes.md) · [hub & sign-in](docs/hub.md) · [mattermost](docs/mattermost.md) · [apps](docs/clients.md) · [in a browser](docs/web.md) · [tools on another PC](docs/remote.md) · [wall calendar](docs/wall.md) · [approval checker](docs/checker.md) · [goals file](docs/goals.md) · [backup & restore drill](docs/backup.md) · [Immich checklist](docs/immich.md) · [decisions](docs/decisions.md) · [roadmap](docs/roadmap.md) |
 
 ## API
 
@@ -147,8 +147,17 @@ The demo prints a pairing code and PINs. A made-up family, wiki, ALLGlance and H
 FAITH is also an MCP server at `http://faith:8097/mcp`. Hermes, Open WebUI, Claude Desktop or any MCP client can use it with a FAITH token:
 - `faith token add household open-webui`: shared things only. Changes go to the parents for approval.
 - `faith token add person wizard hermes`: Wizard's view, private things included.
+- Add `--own` to either for an **own tools** token. It gets only the tools written for FAITH (shopping, calendar, meals, photos, inventory, boards, projects, rewards) plus `faith_ask`, and none passed straight on from other apps' MCP servers or Home Assistant's Assist list. Use it for an agent that already links those apps itself. Without `--own` the token is **all tools**: the one-stop link to every source. The admin page's *Tokens & screens* form has the same choice.
 
 It offers FAITH's tools, plus `faith_ask`, which hands a whole question to FAITH. Actions that need a Yes on a screen (locks, alarm, garage, anything destructive) are refused, because nobody is there to tap it.
+
+It offers every tool from every FAITH source, which can be 100 or more. An agent that already has Home Assistant or the wiki as its own MCP server gets them twice, and a small model gets lost. Narrow the link instead. It can only take tools away, never add them:
+- `http://faith:8097/mcp?skip=homeassistant,wiki`: drop those sources' tools.
+- `http://faith:8097/mcp?connectors=faith,allglance`: keep only those sources.
+- `http://faith:8097/mcp?connectors=none`: only `faith_ask`.
+- `http://faith:8097/mcp?skip_tools=wiki_search,wiki_notes_*`: drop single tools (`*` matches anything).
+
+The names are the `id`s under `connectors:` in FAITH's config (FAITH's own tools are `faith`). A tool the link leaves out can't be called through it either.
 
 ## Look and feel
 
