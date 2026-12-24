@@ -49,6 +49,7 @@ Each person in `people:` has a `role`. Tokens decide what each person can *see*;
 - **Photos:** set `model.vision_model` to a vision model id (Qwen3-VL). Turns with a photo use it.
 - **Voice:**
   - Set `voice.stt_model` to the speech-to-text model Argos serves on `/v1/audio/transcriptions` (a whisper.cpp model).
+  - `voice.language` is what the family speaks (default `en`, or the first of `wyoming.languages`). FAITH sends it with every recording. Some models return nothing for a short command when they have to guess. `auto` leaves it out.
   - Set `voice.tts_model` and `voice.tts_voice` for `/v1/audio/speech`.
   - The screen's 🎤 button records, Argos transcribes, and the reply is spoken when 🔊 is on, or always when you spoke.
 - Argos serves models on demand: the first question after a while can take as long as a model load.
@@ -116,6 +117,11 @@ docker exec allglance node scripts/tokens.mjs add-person wizard faith-wizard    
 2. **Mealie.** Add HA's Mealie integration (Mealie URL and an API token from your Mealie profile).
    - Each Mealie shopping list becomes a `todo.*` entity: list them in `shopping_lists`.
    - A group can have its own list: `groups[].shopping_list: todo.household_groceries` (it must be in `shopping_lists` too). On a screen bound to that group, "the grocery list" and the shopping card mean that list. Without it, the first list is the default everywhere.
+   - `groups[].calendars` and `groups[].chore_lists` do the same for the calendar and the chores card. A screen bound to the group shows only those. A `private` calendar named in a group's `calendars` shows on that group's screens with nobody signed in, and stays private everywhere else. A chore on two of its lists shows once. A change asked for on a group's screen waits for approval on that group's screens only; someone signed in sees every waiting change.
+   - `groups[].also_lists` names other groups' shopping lists that screen may open when they're asked for by name ("what's in the family groceries?"). Without it, another group's own list is refused there.
+   - `groups[].task_list` is what "the task list", "the to-do list" and "the chores" mean on that group's screens, such as `todo.household_tasks`. FAITH then reads it and changes it without a model, along with the group's `own_lists` and `chore_lists` by name. Without it, FAITH has no task list tools there. On a shared screen, changes wait for approval unless `roles.household.approve_skip` names them (`"*shopping_add*"`, `"*shopping_done*"`, `"*task_add*"`, `"*task_done*"`).
+   - `groups[].own_lists` names other to-do lists that are only this group's, such as `todo.household_tasks`. No other group's screen can open or change them.
+   - Home Assistant's Assist tools (`assist_api`) can read anything on its "Expose to Assist" list. On a group's screen, FAITH stops them for the lists another group's settings name (shopping, chores, `own_lists`). A list that no group names can still be read on every screen, and so can how many items a list has. Don't expose a list there if a group's screen mustn't see it.
    - The meal plan becomes `calendar.mealie_*` entities: list them in `meal_calendars`. FAITH can then read and change both, and changes reach Mealie.
    - For `meal_plan` and `recipes_search`, set `mealie_config_entry_id`: Settings → Devices & services → Mealie → ⋮ → Copy entry ID.
    - **Adding recipes** (from a photo of a cookbook page or a card, or a link) needs Mealie itself, because HA can't add one. Add a `mealie` connector (below).

@@ -79,9 +79,19 @@ const STOP = new Set("a an the to of in on for and or is are be it this that my 
 const stem = (w: string) => w.replace(/(ing|ed|es|s)$/, "");
 const tokens = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !STOP.has(w)).map(stem);
 
+/** What people say, and the word tools use for it. Without these "what's the temperature outside" shares
+ *  no word with a weather tool, and "am I free tonight" none with a calendar. */
+const MEANS: [RegExp, string][] = [
+  [/\b(outside|outdoors?|rain\w*|snow\w*|umbrella|jacket|coat|forecast|sunny|windy|hot|cold|warm)\b/i, "weather"],
+  [/\b(calendar|schedule|appointments?|busy|free|going on|this week|tonight|tomorrow|weekend)\b/i, "calendar events"],
+  [/\b(grocer(?:y|ies)|shopping|store|buy)\b/i, "shopping list"],
+  [/\b(?:put|add|get|need|stick)\b.*\blist\b|\b(?:out of|running low on|low on)\b/i, "add item shopping list"],
+  [/\b(?:warmer|colder|hotter|cooler|freezing|chilly|degrees|temperature|temp)\b/i, "weather"],
+];
+
 /** Shared words between the question and the tool (its name counts double). */
 export function words(question: string, t: Tool) {
-  const q = new Set(tokens(question));
+  const q = new Set(tokens([question, ...MEANS.filter(([r]) => r.test(question)).map(([, w]) => w)].join(" ")));
   if (!q.size) return 0;
   const name = tokens(spaced(t.name)), desc = tokens(t.description);
   let s = 0;

@@ -1,5 +1,6 @@
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import cookie from "@fastify/cookie";
+import { Activity } from "./activity.js";
 import { authentikPerson } from "./auth/authentik.js";
 import fstatic from "@fastify/static";
 import { existsSync } from "node:fs";
@@ -46,6 +47,7 @@ import { registerProjectRoutes } from "./routes/projects.js";
 import { registerWidgetRoutes } from "./routes/widgets.js";
 import { Widgets } from "./widgets/widgets.js";
 import { modelHeaders } from "./harness/argos.js";
+import { sayUnits } from "./harness/plain.js";
 
 const SESSION = "faith_session", DEVICE = "faith_device";
 
@@ -196,7 +198,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
       presence: device && dev?.presence_entity ? presence.state(device.id)?.present ?? null : null,
       passkeys_possible: (() => { try { passkeys.rp(origin(req)); return true; } catch { return false; } })(),
       can_approve: !!c && approvals.canApprove(c),
-      pending_approvals: c ? approvals.pendingCount() : 0,
+      pending_approvals: c ? approvals.pendingCount(c) : 0,
       voice: { speak_replies: cfg().voice.speak_replies },
     };
   });
@@ -349,7 +351,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
   });
 
   // ---------- approvals: changes asked for from the shared view ----------
-  app.get("/api/approvals", async (req) => { const c = need(req); return { can_approve: approvals.canApprove(c), requests: approvals.list() }; });
+  app.get("/api/approvals", async (req) => { const c = need(req); return { can_approve: approvals.canApprove(c), requests: approvals.list(c) }; });
   app.post("/api/approvals/:id", async (req) => {
     const c = need(req);
     auth.touch(c.sessionHash);
@@ -383,7 +385,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
     try {
       r = await fetch(`${cfg().model.base_url}/audio/speech`, { method: "POST", signal: AbortSignal.timeout(120_000),
         headers: modelHeaders(modelKey()),
-        body: JSON.stringify({ model: cfg().voice.tts_model, input: text, ...(cfg().voice.tts_voice ? { voice: cfg().voice.tts_voice } : {}), response_format: "mp3" }) });
+        body: JSON.stringify({ model: cfg().voice.tts_model, input: sayUnits(text), ...(cfg().voice.tts_voice ? { voice: cfg().voice.tts_voice } : {}), response_format: "mp3" }) });
     } catch (e: any) { throw new ModelError(502, `Couldn't reach text-to-speech (${e?.cause?.code || e?.message}).`); }
     if (!r.ok) throw new ModelError(502, `Text-to-speech answered ${r.status}: ${(await r.text()).slice(0, 200)}`);
     reply.header("Content-Type", r.headers.get("content-type") || "audio/mpeg");
@@ -544,7 +546,9 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
     return { ...s, hubs, pending_approvals: approvals.pendingCount(), integrations: { checked: checked.length, down: health.down().map((x) => x.label) } };
   });
 
-  const ctx = { notes, cfg, db, env, auth, agent, approvals, registry, rewards, voices, faces, presence, notifier, routines, skills, passkeys, apiCaller, caller, whiteboards, needAdmin, needAdminReader, person, health };
+  const activity = new Activity();
+  agent.activity = activity;
+  const ctx = { activity, notes, cfg, db, env, auth, agent, approvals, registry, rewards, voices, faces, presence, notifier, routines, skills, passkeys, apiCaller, caller, whiteboards, needAdmin, needAdminReader, person, health };
   registerHaRoutes(app, ctx);
   registerAdminRoutes(app, ctx);
   registerMcpRoutes(app, { agent, registry, apiCaller, name: () => cfg().name });

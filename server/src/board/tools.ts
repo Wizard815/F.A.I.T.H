@@ -43,7 +43,7 @@ export class BoardTools implements Connector {
         parameters: { type: "object", properties: {}, additionalProperties: false },
         run: async () => s.brief(id, b.today()) ?? { note: "No brief yet today. It's written each morning for the people in board.brief, or when they press Write it now on the board." } });
     }
-    if (b.weatherOn(c)) add({ name: "board_weather", write: false, description: "The weather now and the next days (from Home Assistant).",
+    if (b.weatherOn(c)) add({ name: "board_weather", write: false, description: "The weather outside now (temperature, rain, wind) and the next days, from Home Assistant.",
       parameters: { type: "object", properties: {}, additionalProperties: false }, run: () => b.weather(c) });
     if (b.cfg().board.news.feeds.length) add({ name: "board_news", write: false, description: "News headlines from the family's feeds, newest first.",
       parameters: { type: "object", properties: {}, additionalProperties: false }, run: async () => { const n = await b.news(); return { headlines: n.items.map((i) => ({ title: i.title, source: i.source, summary: i.summary })), problems: n.errors }; } });

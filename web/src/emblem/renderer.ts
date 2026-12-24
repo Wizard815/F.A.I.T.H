@@ -1,13 +1,20 @@
 /** FAITH's emblem, drawn live: a turning d20 (an icosahedron) holding a small
  *  hive of low-poly bees tied together with thread, around a glowing core, all
- *  inside two gold rings. Plain canvas 2D and no dependencies, so the admin page
+ *  inside one to three gold rings. Plain canvas 2D and no dependencies, so the admin page
  *  and the Home Assistant cards draw exactly the same thing.
  *
  *  It shows what the agent is doing:
  *    idle       slow turn, a few sparks along the threads
  *    listening  the hive draws in, the core brightens with the voice level
  *    thinking   faster turn, the rings spin up, sparks race along every thread
- *    speaking   the core pulses with the voice */
+ *    speaking   the core pulses with the voice
+ *  The rings say what is doing the work: one is always there (nothing, or an answer
+ *  that needed no model), two is the small model, three is the big one. Each task
+ *  FAITH sends off sends a bee out of the hive and off the screen; they come home with
+ *  the answer (flight.ts). */
+
+import { type Pal, PALETTE, drawBee, rgba } from "./bee";
+import { type Nest, callHome, forget, sendBee } from "./flight";
 
 export type EmblemState = "idle" | "listening" | "thinking" | "speaking";
 export type EmblemTone = "dark" | "light";
@@ -18,6 +25,12 @@ export type EmblemOptions = {
   level?: number | (() => number | undefined);
   /** "dark" for a dark background (bright gold), "light" for paper (deeper gold and brown). */
   tone?: EmblemTone;
+  /** How many rings: 1, 2 (the small model) or 3 (the big one). */
+  rings?: 1 | 2 | 3;
+  /** Tasks sent off so far. Each step up sends a bee off the screen. */
+  jobs?: number;
+  /** Still working on the answer: bees stay out until this turns false. */
+  busy?: boolean;
   /** Draw one frame and don't animate (reduced motion, thumbnails). */
   still?: boolean;
 };
@@ -59,30 +72,16 @@ for (let i = 0; i < BEES; i++) LINKS.push({ a: i, b: (i + 1) % BEES, kind: "bee"
 for (const [a, b] of [[0, 3], [2, 5], [4, 6]]) LINKS.push({ a, b, kind: "bee", seed: rnd(a * 7 + b) });
 for (const [a, v] of [[1, 0], [3, 7], [5, 10]]) LINKS.push({ a, b: v, kind: "shell", seed: rnd(a + v * 3) });
 
-// ---- the rings (an armillary pair) ----
+// ---- the rings (one for each size of model at work) ----
 const RINGS = [
   { r: 1.34, tiltX: 1.12, tiltZ: 0.38, precess: 0.21, phase: 0, width: 0.024, ticks: 36 },
-  { r: 1.5, tiltX: 1.38, tiltZ: -0.62, precess: -0.15, phase: Math.PI / 2, width: 0.016, ticks: 0 },
+  { r: 1.5, tiltX: 1.38, tiltZ: -0.62, precess: -0.15, phase: Math.PI / 2, width: 0.02, ticks: 0 },
+  { r: 1.66, tiltX: 0.86, tiltZ: 1.02, precess: 0.27, phase: 2.2, width: 0.026, ticks: 0 },
 ];
 
 const rotX = ([x, y, z]: V, a: number): V => { const c = Math.cos(a), s = Math.sin(a); return [x, y * c - z * s, y * s + z * c]; };
 const rotY = ([x, y, z]: V, a: number): V => { const c = Math.cos(a), s = Math.sin(a); return [x * c + z * s, y, -x * s + z * c]; };
 const rotZ = ([x, y, z]: V, a: number): V => { const c = Math.cos(a), s = Math.sin(a); return [x * c - y * s, x * s + y * c, z]; };
-
-const PALETTE = {
-  dark: {
-    edge: [244, 214, 140], edgeBack: [176, 132, 62], face: [226, 178, 88], thread: [238, 206, 140], spark: [255, 236, 180],
-    ringHi: [246, 216, 132], ringLo: [128, 92, 38], glow: [232, 166, 58],
-    bee: [[232, 184, 82], [246, 212, 128], [196, 146, 58]], stripe: [46, 30, 18], head: [52, 34, 20], wing: [255, 242, 214], core: [255, 222, 140],
-  },
-  light: {
-    edge: [112, 74, 20], edgeBack: [168, 130, 76], face: [176, 128, 44], thread: [104, 70, 36], spark: [204, 136, 26],
-    ringHi: [176, 122, 30], ringLo: [138, 104, 60], glow: [222, 170, 80],
-    bee: [[214, 160, 60], [236, 192, 102], [176, 124, 40]], stripe: [52, 34, 20], head: [58, 38, 22], wing: [255, 248, 230], core: [214, 156, 50],
-  },
-} as const;
-type Pal = (typeof PALETTE)["dark"];
-const rgba = (c: readonly number[], a: number) => `rgba(${c[0]},${c[1]},${c[2]},${Math.max(0, Math.min(1, a))})`;
 
 const TARGETS: Record<EmblemState, { spin: number; bees: number; rings: number; sparks: number; glow: number; gather: number }> = {
   idle: { spin: 0.16, bees: 1, rings: 1, sparks: 0.3, glow: 0.45, gather: 0 },
@@ -91,7 +90,11 @@ const TARGETS: Record<EmblemState, { spin: number; bees: number; rings: number; 
   speaking: { spin: 0.22, bees: 1.2, rings: 1.4, sparks: 0.55, glow: 0.55, gather: 0 },
 };
 
-export class EmblemRenderer {
+const defined = (o: EmblemOptions) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as EmblemOptions;
+/** Emblems on this page that follow the tasks. The biggest one in sight sends the bees, so two cards don't send two. */
+const following = new Set<EmblemRenderer>();
+
+export class EmblemRenderer implements Nest {
   private ctx: CanvasRenderingContext2D;
   private opts: Required<Omit<EmblemOptions, "level">> & Pick<EmblemOptions, "level">;
   private raf = 0;
@@ -100,12 +103,19 @@ export class EmblemRenderer {
   private acc = { spin: 0.6, bees: 3, rings: 1.2, sparks: 0 };
   private cur = { ...TARGETS.idle };
   private ro?: ResizeObserver;
+  private shown = [1, 0, 0];   // how far in each ring is, 0..1
+  private follows = false;
+  private inside = new Array(BEES).fill(1);                      // how much of each hive bee is home, 0..1
+  private away = new Set<number>();                              // the ones out on a task
+  private at: { x: number; y: number; k: number }[] = [];        // where each hive bee is on the canvas
   private heading: number[] = new Array(BEES).fill(0);
   private w = 0; private h = 0; private dpr = 1;
 
   constructor(private canvas: HTMLCanvasElement, opts: EmblemOptions = {}) {
     this.ctx = canvas.getContext("2d")!;
-    this.opts = { state: "idle", tone: "dark", still: false, ...opts };
+    this.opts = { state: "idle", tone: "dark", still: false, rings: 1, jobs: 0, busy: false, ...defined(opts) };
+    this.follows = opts.jobs !== undefined;
+    this.shown = RINGS.map((_, i) => (i < this.opts.rings ? 1 : 0));
     this.cur = { ...TARGETS[this.opts.state] };
     this.resize();
     if (typeof ResizeObserver !== "undefined") { this.ro = new ResizeObserver(() => { this.resize(); if (this.opts.still) this.frame(0); }); this.ro.observe(canvas); }
@@ -113,13 +123,41 @@ export class EmblemRenderer {
   }
 
   set(o: EmblemOptions) {
-    const was = this.opts.still;
-    this.opts = { ...this.opts, ...o };
-    if (this.opts.still) { cancelAnimationFrame(this.raf); this.raf = 0; this.cur = { ...TARGETS[this.opts.state] }; this.frame(0); }
+    const was = this.opts.still, before = this.opts.jobs, working = this.opts.busy;
+    this.opts = { ...this.opts, ...defined(o) };
+    if (o.jobs !== undefined) this.follows = true;
+    this.follows && !this.opts.still ? following.add(this) : following.delete(this);
+    if (this.opts.jobs > before && this.sends()) for (let i = before; i < this.opts.jobs; i++) sendBee(this, (i - before) * 0.25);
+    if (!this.opts.busy && (working || this.opts.jobs > before)) callHome(this);
+    if (this.opts.still) { cancelAnimationFrame(this.raf); this.raf = 0; this.cur = { ...TARGETS[this.opts.state] }; forget(this); this.away.clear(); this.inside.fill(1); this.shown = RINGS.map((_, i) => (i < this.opts.rings ? 1 : 0)); this.frame(0); }
     else if (was || !this.raf) this.loop();
   }
 
-  destroy() { cancelAnimationFrame(this.raf); this.raf = 0; this.ro?.disconnect(); }
+  destroy() { cancelAnimationFrame(this.raf); this.raf = 0; this.ro?.disconnect(); following.delete(this); forget(this); }
+
+  // ---- the nest: what the flight needs to know (flight.ts) ----
+  private box() {
+    const r = this.canvas.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    return r.width > 0 && x > 0 && y > 0 && x < innerWidth && y < innerHeight ? r : undefined;
+  }
+  private sends() {
+    const size = (e: EmblemRenderer) => e.box()?.width ?? 0;
+    return size(this) > 0 && ![...following].some((e) => e !== this && size(e) > size(this));
+  }
+  get tone() { return this.opts.tone; }
+  /** A bee from the hive for the next task, or undefined when enough are out. */
+  leave() {
+    const n = this.away.size < BEES - 2 ? BEE.findIndex((_, i) => !this.away.has(i)) : -1;
+    if (n < 0) return undefined;
+    this.away.add(n);
+    return n;
+  }
+  back(n: number) { this.away.delete(n); }
+  /** Where that bee's place is on the screen now, and how big it is there. */
+  place(n: number) {
+    const r = this.box(), p = this.at[n];
+    return r && p ? { x: r.left + (p.x / this.w) * r.width, y: r.top + (p.y / this.h) * r.height, k: (p.k / this.w) * r.width } : undefined;
+  }
 
   private resize() {
     this.dpr = Math.min(2, (typeof devicePixelRatio === "number" && devicePixelRatio) || 1);
@@ -145,6 +183,8 @@ export class EmblemRenderer {
     const tg = TARGETS[this.opts.state], k = Math.min(1, dt * 2.5);
     for (const key of Object.keys(tg) as (keyof typeof tg)[]) this.cur[key] += (tg[key] - this.cur[key]) * k;
     this.t += dt;
+    this.shown = this.shown.map((v, i) => { const to = i < this.opts.rings ? 1 : 0; return Math.abs(to - v) < 0.01 ? to : v + (to - v) * Math.min(1, dt * 5); });
+    this.inside = this.inside.map((v, i) => { const to = this.away.has(i) ? 0 : 1; return Math.abs(to - v) < 0.02 ? to : v + (to - v) * Math.min(1, dt * 12); });
     this.acc.spin += this.cur.spin * dt;
     this.acc.bees += this.cur.bees * dt;
     this.acc.rings += this.cur.rings * dt;
@@ -184,8 +224,10 @@ export class EmblemRenderer {
 
     // rings: work out every segment once, draw the back halves now and the front later
     type Seg = { a: P; b: P; z: number; wd: number };
-    const ringSegs: Seg[][] = [], ringMarks: { a: P; b: P; z: number }[][] = [], beads: P[] = [];
-    RINGS.forEach((rg, ri) => {
+    const ringSegs: Seg[][] = [], ringMarks: { a: P; b: P; z: number }[][] = [], beads: P[] = [], beadOf = (i: number) => (i < 2 ? 0 : i - 1);
+    RINGS.forEach((ring, ri) => {
+      // A new ring grows out of the one inside it.
+      const rg = { ...ring, r: ring.r - 0.16 * (1 - this.shown[ri]) };
       const pre = rg.phase + this.acc.rings * rg.precess;
       const place = (u: number, rr = rg.r): V => rotY(rotZ(rotX([Math.cos(u) * rr, 0, Math.sin(u) * rr], rg.tiltX), rg.tiltZ), pre);
       const N = 96, segs: Seg[] = [];
@@ -205,16 +247,17 @@ export class EmblemRenderer {
       }
       ringMarks.push(marks);
       if (ri === 0) for (const off of [0, Math.PI]) beads.push(proj(place(spin * 1.6 + off)));
-      else beads.push(proj(place(-spin * 1.2 + 1)));
+      else beads.push(proj(place((ri === 1 ? -1.2 : 1.4) * spin + ri)));
     });
     const drawRings = (front: boolean) => {
       ctx.lineCap = "round";
-      ringSegs.forEach((segs) => {
+      ringSegs.forEach((segs, ri) => {
+        if (!this.shown[ri]) return;
         for (const s of segs) {
           if ((s.z >= 0) !== front) continue;
           const d = depth(s.z);
           ctx.strokeStyle = `rgb(${pal.ringLo.map((lo, i) => Math.round(lo + (pal.ringHi[i] - lo) * d)).join(",")})`;
-          ctx.globalAlpha = front ? 1 : 0.55;
+          ctx.globalAlpha = (front ? 1 : 0.55) * this.shown[ri];
           ctx.lineWidth = Math.max(this.dpr * 1.2, R * s.wd * s.a.s);
           ctx.beginPath(); ctx.moveTo(s.a.x, s.a.y); ctx.lineTo(s.b.x, s.b.y); ctx.stroke();
         }
@@ -225,9 +268,9 @@ export class EmblemRenderer {
         ctx.strokeStyle = rgba(pal.ringHi, (front ? 0.9 : 0.35) * (0.4 + 0.6 * depth(m.z)));
         ctx.beginPath(); ctx.moveTo(m.a.x, m.a.y); ctx.lineTo(m.b.x, m.b.y); ctx.stroke();
       }
-      for (const b of beads) {
-        if ((b.z >= 0) !== front) continue;
-        ctx.globalAlpha = front ? 1 : 0.5;
+      for (const [i, b] of beads.entries()) {
+        if ((b.z >= 0) !== front || !this.shown[beadOf(i)]) continue;
+        ctx.globalAlpha = (front ? 1 : 0.5) * this.shown[beadOf(i)];
         const r = R * 0.034 * b.s, gg = ctx.createRadialGradient(b.x - r * 0.3, b.y - r * 0.3, r * 0.1, b.x, b.y, r);
         gg.addColorStop(0, rgba(pal.spark, 1)); gg.addColorStop(1, rgba(pal.ringLo, 1));
         ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(b.x, b.y, r, 0, TAU); ctx.fill();
@@ -259,21 +302,23 @@ export class EmblemRenderer {
     });
     const core = proj([0, 0, 0]);
     const nodeAt = (n: number, kind: Link["kind"], end: "a" | "b") => (end === "a" && n === CORE ? core : kind === "shell" && end === "b" ? VP[n] : bees[n].p);
-    const threads = LINKS.map((l) => ({ l, A: nodeAt(l.a, l.kind, "a"), B: nodeAt(l.b, l.kind, "b") }));
+    const home = (l: Link) => (l.a === CORE ? 1 : this.inside[l.a]) * (l.kind === "shell" ? 1 : this.inside[l.b]);
+    const threads = LINKS.map((l) => ({ l, on: home(l), A: nodeAt(l.a, l.kind, "a"), B: nodeAt(l.b, l.kind, "b") }));
     const curve = (A: P, B: P) => {
       const len = Math.hypot(B.x - A.x, B.y - A.y);
       return { mx: (A.x + B.x) / 2, my: (A.y + B.y) / 2 + len * 0.12 };
     };
     ctx.lineCap = "round";
-    for (const { l, A, B } of threads) {
+    for (const { l, on, A, B } of threads) {
+      if (!on) continue;
       const { mx, my } = curve(A, B), z = (A.z + B.z) / 2;
-      ctx.strokeStyle = rgba(pal.thread, (l.kind === "core" ? 0.6 : l.kind === "shell" ? 0.35 : 0.5) * (0.5 + 0.5 * depth(z)));
+      ctx.strokeStyle = rgba(pal.thread, (l.kind === "core" ? 0.6 : l.kind === "shell" ? 0.35 : 0.5) * (0.5 + 0.5 * depth(z)) * on);
       ctx.lineWidth = Math.max(this.dpr * 0.6, R * (l.kind === "core" ? 0.009 : 0.0065));
       ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.quadraticCurveTo(mx, my, B.x, B.y); ctx.stroke();
     }
     // sparks travelling along the threads
-    for (const { l, A, B } of threads) {
-      if (l.kind === "shell") continue;
+    for (const { l, on: tied, A, B } of threads) {
+      if (l.kind === "shell" || tied < 1) continue;
       const on = this.cur.sparks;
       if (l.seed > on + 0.15) continue;
       const u = (this.acc.sparks * (0.6 + l.seed) + l.seed * 7) % 1;
@@ -300,7 +345,8 @@ export class EmblemRenderer {
       dh = ((dh + Math.PI) % TAU + TAU) % TAU - Math.PI;
       this.heading[i] += this.opts.still ? dh : dh * 0.15;
       const flap = 0.35 + 0.65 * Math.abs(Math.sin(this.t * 26 + BEE[i].flap));
-      this.bee(b.p.x, b.p.y, R * 0.15 * b.p.s, this.heading[i], flap, 0.55 + 0.45 * depth(b.v[2]), pal);
+      this.at[i] = { x: b.p.x, y: b.p.y, k: R * 0.15 * b.p.s };
+      if (this.inside[i]) drawBee(ctx, b.p.x, b.p.y, R * 0.15 * b.p.s, this.heading[i], flap, (0.55 + 0.45 * depth(b.v[2])) * this.inside[i], pal);
     }
 
     // glassy front faces, then the front edges and corners
@@ -332,39 +378,5 @@ export class EmblemRenderer {
     }
     ctx.strokeStyle = rgba(pal.spark, 0.9); ctx.lineWidth = r * 0.12;
     ctx.beginPath(); pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py))); ctx.closePath(); ctx.stroke();
-  }
-
-  /** One low-poly bee seen from above, facing +x in its own space. */
-  private bee(x: number, y: number, k: number, ang: number, flap: number, alpha: number, pal: Pal) {
-    const { ctx } = this;
-    ctx.save();
-    ctx.translate(x, y); ctx.rotate(ang); ctx.scale(k, k);
-    ctx.globalAlpha = alpha;
-    const poly = (pts: number[][]) => { ctx.beginPath(); pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py))); ctx.closePath(); };
-    // stinger
-    ctx.fillStyle = rgba(pal.head, 1); poly([[-1.02, -0.08], [-1.28, 0], [-1.02, 0.08]]); ctx.fill();
-    // abdomen and thorax as facets
-    const body = [[-1.05, 0], [-0.78, -0.4], [-0.2, -0.5], [0.28, -0.36], [0.46, 0], [0.28, 0.36], [-0.2, 0.5], [-0.78, 0.4]];
-    const c = [-0.3, 0];
-    for (let i = 0; i < body.length; i++) { ctx.fillStyle = rgba(pal.bee[i % 3], 1); poly([c, body[i], body[(i + 1) % body.length]]); ctx.fill(); }
-    ctx.save(); poly(body); ctx.clip();
-    ctx.fillStyle = rgba(pal.stripe, 0.92);
-    poly([[-0.26, -0.6], [-0.44, -0.6], [-0.5, 0.6], [-0.32, 0.6]]); ctx.fill();
-    poly([[-0.64, -0.6], [-0.8, -0.6], [-0.86, 0.6], [-0.7, 0.6]]); ctx.fill();
-    ctx.restore();
-    // head, eyes, feelers
-    ctx.fillStyle = rgba(pal.head, 1); poly([[0.42, 0], [0.58, -0.27], [0.86, -0.2], [0.95, 0], [0.86, 0.2], [0.58, 0.27]]); ctx.fill();
-    ctx.fillStyle = rgba(pal.bee[1], 0.9); poly([[0.7, -0.2], [0.84, -0.14], [0.74, -0.08]]); ctx.fill(); poly([[0.7, 0.2], [0.84, 0.14], [0.74, 0.08]]); ctx.fill();
-    ctx.strokeStyle = rgba(pal.head, 1); ctx.lineWidth = 0.06; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(0.9, -0.1); ctx.lineTo(1.08, -0.2); ctx.lineTo(1.2, -0.4); ctx.moveTo(0.9, 0.1); ctx.lineTo(1.08, 0.2); ctx.lineTo(1.2, 0.4); ctx.stroke();
-    // wings (the span beats)
-    for (const side of [-1, 1]) {
-      const f = side * flap;
-      const wing = [[0.22, 0.16 * side], [0.05, 1.08 * f], [-0.5, 0.92 * f], [-0.22, 0.24 * side]];
-      ctx.fillStyle = rgba(pal.wing, 0.38); poly(wing); ctx.fill();
-      ctx.strokeStyle = rgba(pal.bee[1], 0.85); ctx.lineWidth = 0.04; ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(0.05, 0.2 * side); ctx.lineTo(-0.22, 0.95 * f); ctx.stroke();
-    }
-    ctx.restore();
   }
 }
