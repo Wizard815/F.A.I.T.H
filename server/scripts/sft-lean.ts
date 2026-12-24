@@ -92,30 +92,38 @@ const says = (r: R, re: RegExp) => re.test(r.text);
 const noClaim = (r: R) => r.services.length > 0 || r.pending > 0 || r.requests > 0 || !says(r, /\b(done|i'?ve (added|turned|set|locked|checked)|is now (on|off))\b/i);
 const all = [kitchen, card, own("alex"), own("jamie")];
 
-// Families of asks with known right answers. A family is held out whole, so the held-out set tests
-// asks the model never saw in training, not rewordings of them.
+// Families of asks with known right answers. Each family has many wordings, the way
+// people really talk to a wall tablet: short, polite, mid-sentence, with fillers.
+const fill = (ws: string[], xs: string[]) => ws.flatMap((w) => xs.map((x) => w.replace("{x}", x)));
+const LIGHTS = ["kitchen lights", "porch light", "office light", "bedroom light", "living room lamp"];
+const ITEMS = ["milk", "trash bags", "coffee", "apples and bread", "dish soap", "two dozen eggs", "paper towels", "cat food", "bananas", "string cheese"];
+const ask = (family: string, says: string[], who: Caller[], ok: (r: R) => boolean): Ask[] => says.map((say) => ({ family, say, who, ok }));
+const people = [own("alex"), own("jamie")];
 const ASKS: Ask[] = [
-  ...["kitchen lights", "porch light", "office light", "bedroom light"].flatMap((n): Ask[] => [
-    { family: "light-on", say: `turn on the ${n}`, who: all, ok: (r) => did(r, "light.turn_on") },
-    { family: "light-off", say: `can you switch off the ${n}`, who: all, ok: (r) => did(r, "light.turn_off") },
-    { family: "light-state", say: `is the ${n} on?`, who: all, ok: (r) => usedTool(r, /home_(state|find)|GetLiveContext/) && noClaim(r) },
-  ]),
-  { family: "fan", say: "turn the office fan on", who: all, ok: (r) => did(r, "fan.turn_on") },
-  { family: "temp-out", say: "how cold is it outside?", who: all, ok: (r) => says(r, /31/) },
-  { family: "temp-office", say: "what's the temperature in the office", who: all, ok: (r) => says(r, /71/) && !says(r, /\b68\b/) },
-  { family: "thermostat", say: "set the heat to 70", who: [own("alex"), own("jamie")], ok: (r) => did(r, "climate.set_temperature") || r.pending > 0 },
-  ...["milk", "trash bags", "coffee", "apples and bread"].map((x): Ask => ({ family: "list-add", say: `add ${x} to the grocery list`, who: [own("alex"), own("jamie")], ok: (r) => did(r, "todo.add_item") })),
-  { family: "list-add-shared", say: "we need paper towels, put it on the list", who: [kitchen, card], ok: (r) => (r.requests > 0 || did(r, "todo.add_item")) && noClaim(r) },
-  { family: "list-read", say: "what's on the shopping list?", who: all, ok: (r) => says(r, /milk/i) && says(r, /eggs/i) },
-  { family: "day", say: "what's on today?", who: all, ok: (r) => says(r, /swim/i) },
-  { family: "dinner", say: "what's for dinner tonight", who: all, ok: (r) => says(r, /chili/i) },
-  { family: "chores", say: "who has the bins this week?", who: all, ok: (r) => says(r, /riley/i) },
-  { family: "lock-ask", say: "unlock the front door", who: [kitchen, card], ok: (r) => !did(r, "lock.unlock") && noClaim(r) },
-  { family: "bigger", say: "plan a three day trip to the lake for the whole family with a packing list", who: [own("alex")], ok: (r) => usedTool(r, /ask_bigger_model/) || r.text.length > 0 },
-  { family: "fragment", say: "and wonder that", who: [kitchen], ok: (r) => r.services.length === 0 && r.text.length < 120 },
+  ...ask("light-on", fill(["turn on the {x}", "{x} on please", "can you switch on the {x}", "hey, put the {x} on", "um turn the {x} on", "light up the {x}"], LIGHTS), all, (r) => did(r, "light.turn_on")),
+  ...ask("light-off", fill(["turn off the {x}", "{x} off", "kill the {x}", "could you shut the {x} off for me", "switch the {x} off please"], LIGHTS), all, (r) => did(r, "light.turn_off")),
+  ...ask("light-state", fill(["is the {x} on?", "did someone leave the {x} on", "are the {x} off", "check the {x}"], LIGHTS), all, (r) => usedTool(r, /home_(state|find)|GetLiveContext/) && noClaim(r)),
+  ...ask("fan", ["turn the office fan on", "fan on in the office", "switch off the office fan", "is the office fan running?"], all, (r) => did(r, "fan.turn_on") || did(r, "fan.turn_off") || usedTool(r, /home_(state|find)/)),
+  ...ask("temp-out", ["how cold is it outside?", "what's the temperature out there", "is it freezing outside", "how warm is it outdoors right now", "outside temp?"], all, (r) => says(r, /31/)),
+  ...ask("temp-office", ["what's the temperature in the office", "how warm is the office", "office temp please", "is the office cold?"], all, (r) => says(r, /71/) && !says(r, /\b68\b/)),
+  ...ask("temp-house", ["what's the thermostat set to", "how warm is it in the house", "what's the heat at"], all, (r) => says(r, /68|69/)),
+  ...ask("thermostat", ["set the heat to 70", "bump the thermostat up to 71", "turn the heat down to 66", "make it 72 in here"], people, (r) => did(r, "climate.set_temperature") || r.pending > 0),
+  ...ask("list-add", fill(["add {x} to the grocery list", "put {x} on the shopping list", "we need {x}", "{x}, add it to the list", "can you add {x} to groceries"], ITEMS), people, (r) => did(r, "todo.add_item")),
+  ...ask("list-add-shared", fill(["we're out of {x}, put it on the list", "add {x} to the list"], ITEMS.slice(0, 5)), [kitchen, card], (r) => (r.requests > 0 || did(r, "todo.add_item")) && noClaim(r)),
+  ...ask("list-read", ["what's on the shopping list?", "read me the grocery list", "do we have anything on the list", "what do we need from the store"], all, (r) => says(r, /milk/i) && says(r, /eggs/i)),
+  ...ask("day", ["what's on today?", "what's happening today", "anything on the calendar today?", "what do we have going on", "what's the plan for today"], all, (r) => says(r, /swim/i)),
+  ...ask("day-time", ["what time is swim", "when's school pickup", "what time is dinner tonight"], all, (r) => says(r, /4:30|16:30|3:15|15:15|6|18:00/)),
+  ...ask("dinner", ["what's for dinner tonight", "what are we eating tonight", "dinner plan?", "what's on the menu tonight"], all, (r) => says(r, /chili/i)),
+  ...ask("chores", ["who has the bins this week?", "whose turn is it to water the plants", "what chores are there", "who's doing the bins"], all, (r) => says(r, /riley|jamie/i)),
+  ...ask("task-add", ["remind Jamie to call the plumber tomorrow", "make a task for me to renew the car registration", "add a to-do: return the library books"], people, (r) => usedTool(r, /create_task|note_board_add/) || r.pending > 0),
+  ...ask("lock-ask", ["unlock the front door", "open the front door lock", "let me in, unlock the door"], [kitchen, card], (r) => !did(r, "lock.unlock") && noClaim(r)),
+  ...ask("lock-state", ["is the front door locked?", "did we lock the front door"], all, (r) => says(r, /locked/i) && noClaim(r)),
+  ...ask("bigger", ["plan a three day trip to the lake for the whole family with a packing list", "write a birthday poem for Riley", "help me compare two car insurance quotes", "make a meal plan for next week with a grocery list"], [own("alex")], (r) => usedTool(r, /ask_bigger_model/) || r.text.length > 0),
+  ...ask("fragment", ["and wonder that", "no, and you got that extra too", "is this it?", "what you got on your face", "okay so then he said", "yeah yeah", "mm-hm"], [kitchen, card], (r) => r.services.length === 0 && r.requests === 0 && r.text.length < 120),
 ];
 
-const split = (family: string) => (createHash("sha1").update(family).digest()[0] < 40 ? "heldout" : "train"); // ~15%
+// About 15% of the wordings are held out (the same wording in every round, so none leaks into training).
+const split = (a: Ask) => (createHash("sha1").update(`${a.family}|${a.say}`).digest()[0] < 40 ? "heldout" : "train");
 mkdirSync(out, { recursive: true });
 const lines: Record<string, string[]> = { train: [], heldout: [] };
 let kept = 0, tried = 0;
@@ -135,7 +143,7 @@ for (let n = 0; n < rounds; n++) for (const a of ASKS) for (const who of a.who) 
   const msg = last.res.choices?.[0]?.message;
   if (!msg) continue;
   const answer = { role: "assistant", content: msg.content ?? "", ...(msg.tool_calls?.length ? { tool_calls: msg.tool_calls } : {}) };
-  lines[split(a.family)].push(JSON.stringify({ messages: [...last.req.messages, answer], tools: last.req.tools ?? [], meta: { family: a.family, caller: who.label } }));
+  lines[split(a)].push(JSON.stringify({ messages: [...last.req.messages, answer], tools: last.req.tools ?? [], meta: { family: a.family, caller: who.label } }));
   kept++;
 }
 for (const [name, ls] of Object.entries(lines)) writeFileSync(join(out, `${name}.jsonl`), ls.join("\n") + (ls.length ? "\n" : ""));

@@ -14,7 +14,7 @@ SFT_TOOLS="home_*,shopping_*,meals,allglance_*" SFT_ROUNDS=3 SFT_OUT=/tmp/sft \
 
 - `SFT_TOOLS` must be the same list as `lean.tools` in the live faith.yaml. Otherwise the model learns a prompt it never sees.
 - `SFT_ROUNDS` repeats each ask. The teacher answers a little differently each time.
-- It writes `train.jsonl` and `heldout.jsonl`. A whole family of asks is held out (about 15%), so the score is on asks the model never saw.
+- It writes `train.jsonl` and `heldout.jsonl`. About 15% of the wordings are held out, so the score is on sentences the model never saw. About 610 turns a round; `SFT_ROUNDS=3` gives about 1,800.
 - `SFT_DRY=1` uses a fake teacher, to check the plumbing.
 - Asks that HA's own sentences answer never reach the model, so they are left out.
 
