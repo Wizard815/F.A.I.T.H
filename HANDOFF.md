@@ -10,16 +10,16 @@ FAITH is the family's assistant: a server, a web app, a Home Assistant integrati
 - Handoff share: `threads/ha-instant-updates.md`, `faith-device-setup.md`, `faith-spoken-answers.md`, `hey-faith-and-ha-model.md`, `esp32-voice-nodes.md`, `rewards-and-money.md`.
 
 ## Where things stand
-- **`main` is not what runs live.** The live code is branch `handoff/faith-live-20261224`.
-- PR 18 (`claude/project-thread-gq5err`) holds the tablet work: instant cards, faster voice answers, lists per group and device set-up. It also carries the old PRs 20 and 21. `main` has PRs 16 and 19, which that branch lacked when this was written.
+- **`main` is ahead of what runs live, and safe to build from with Wizard's OK.** PR 18 (tablet work, with PRs 20 and 21) was merged on 2026-12-24. The live code is branch `handoff/faith-live-20261224`.
+- On `main` but not live: the Android home screen widgets, the newest spoken-answer fixes and newer docs.
 - PR 14: a fixed tool list for the small model, and a second wake word check. Open.
-- PR 17 and branch `rewards`: points, edits that ask first, money view on a tablet. Wizard wants this kept **out of main**. `rewards` already includes main, PR 17 and PR 18.
+- PR 17 and branch `rewards`: points, edits that ask first, money view on a tablet. Wizard wants this kept **out of main**. `rewards` has PR 17 and PR 18, but may lack the newest `main`.
 - The small model stays Gemma 4 E2B for now. LFM3-VL-2B, Wizard's pick to follow it, still lost to E2B on FAITH's own test requests on 2026-12-24.
 
 ## Next steps
-- Wait for Wizard's word on merging PR 18, then merge it and resolve against main. The live branch shows the right end result.
+- Have someone try the voice fixes by voice: list changes, "this coming week", tomorrow's weather.
+- Rebuild live from `main` when Wizard agrees.
 - Merge PR 14 (Wizard's yes), then turn on `lean.tools` with E2B. Train LFM3-VL-2B only when the graphics cards are safe, and switch only if it beats E2B in `server/scripts/eval.ts`.
-- Build live images from `main` only after PR 18 is in. Until then, build from the live branch.
 - Record 20 to 50 real samples per person to improve the wake word.
 
 ## Build and check
