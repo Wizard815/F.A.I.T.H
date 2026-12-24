@@ -98,3 +98,15 @@ test("the end of the month, after Christmas, and a next Monday that can only be 
   assert.equal(args("What are we doing next Friday?"), undefined, "this one or the one after: not guessed");
   assert.equal(args("what does the plumber look like"), undefined);
 });
+
+test("chores and tasks, also \"for the family\": answered from the list, not by a model (E2B offered to check, 2026-12-24)", () => {
+  const ask = (q: string) => directAsk(q, today) as any;
+  assert.deepEqual(ask("What chores are left for the family?"), { kind: "tasks", tool: "task_list", args: { list: "family chores" }, name: "family" });
+  assert.deepEqual(ask("what chores are left"), { kind: "tasks", tool: "task_list", args: { list: "chores" } });
+  assert.deepEqual(ask("what's on the task list for today"), { kind: "tasks", tool: "task_list", args: {} });
+  assert.deepEqual(ask("what tasks are left for us?"), { kind: "tasks", tool: "task_list", args: {} });
+  assert.deepEqual(ask("what's on the chores for the household"), { kind: "tasks", tool: "task_list", args: { list: "household chores" }, name: "household" });
+  assert.equal(ask("what chores are left for tomorrow"), undefined, "another day: a model answers");
+  assert.equal(ask("what's on my to-do list for the family"), undefined, "somebody's own list: a model asks whose");
+  assert.equal(directSay(ask("What chores are left for the family?"), { items: [{ item: "Bins out" }, { item: "Feed the cat" }] }, today), "On the family task list: Bins out and Feed the cat.");
+});
