@@ -2,8 +2,9 @@ import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { parseConfig } from "../src/config.js";
 import { buildApp, type App } from "../src/app.js";
-import { directAsk, directSay, listChange, pickItems } from "../src/harness/direct.js";
+import { directAsk, directSay, listChange, pickItems, trailedOff } from "../src/harness/direct.js";
 import { PlainStream, plainSpeech } from "../src/harness/plain.js";
+import { speakable } from "../src/speech.js";
 import type { Caller } from "../src/scope.js";
 import { fakeHa, fakeModel } from "./fakes.js";
 
@@ -60,6 +61,46 @@ test("read aloud: no bullets, no asterisks, also while it streams", async () => 
   script = () => ({ content: "Sure:\n- **One**\n- Two" });
   assert.equal(await ask("tell me two things about owls"), "Sure: One. Two");
   assert.match(JSON.stringify(model.calls.at(-1)), /Read aloud: answer in one or two short sentences/);
+});
+
+// Kiosk 2, 2026-12-24: room talk woke FAITH, and "And wonder that..." got a made-up week with Christmas on Saturday.
+test("half a sentence that asks nothing gets a short answer, not a model's guess", async () => {
+  const today = "2026-12-24";
+  for (const q of ["And wonder that...", "And then the…", "so he was like..."]) assert.equal(trailedOff(q, today), true, q);
+  for (const q of ["And wonder that", "What about...", "Turn on the...", "Yes...", "Never mind...", "Christmas...", "Friday...", "Milk and eggs and bread and butter...", "Add milk...", "..."]) assert.equal(trailedOff(q, today), false, q);
+  const calls = model.calls.length;
+  script = () => ({ content: "Which one do you mean?" });
+  const r = await A.agent.turn({ caller: wizard(), text: "tell me a riddle about owls" });
+  assert.equal(r.text, "Which one do you mean?");
+  script = () => ({ content: "The barn owl it is." });
+  assert.equal((await A.agent.turn({ caller: wizard(), text: "the barn one...", conversationId: r.conversationId })).text, "The barn owl it is.", "FAITH had just asked: a model reads the answer");
+  assert.equal(await ask("And wonder that..."), "Sorry, I didn't catch that.");
+  assert.equal(model.calls.length, calls + 2, "no model for that one");
+});
+
+// Wizard, 2026-12-23: "Faith says just F instead of Fahrenheit".
+test("read aloud: units are words, also while it streams", () => {
+  const cases: [string, string][] = [
+    ["It's 72°F outside and sunny.", "It's 72 degrees Fahrenheit outside and sunny."],
+    ["Tomorrow: a high of **41** °F and a low of -5°F.", "Tomorrow: a high of 41 degrees Fahrenheit and a low of -5 degrees Fahrenheit."],
+    ["Set to 68.5F", "Set to 68.5 degrees Fahrenheit"], ["72 degrees F, 1°F, 20℃ or 20 °C", "72 degrees Fahrenheit, 1 degree Fahrenheit, 20 degrees Celsius or 20 degrees Celsius"],
+    ["Highs of **70-75**°F, wind 5–10 mph, gusts 1 mph", "Highs of 70 to 75 degrees Fahrenheit, wind 5 to 10 miles per hour, gusts 1 mile per hour"],
+    ["15mph or 24 km/h", "15 miles per hour or 24 kilometers per hour"],
+    ["Seat 12F, room 3F, 5 fridges, 72 Fridays, 30% on 2026-12-25, 5 minutes, 3 km, 10 kg, F is a letter.", "Seat 12F, room 3F, 5 fridges, 72 Fridays, 30% on 2026-12-25, 5 minutes, 3 km, 10 kg, F is a letter."],
+    ["72° now, 58° tonight", "72° now, 58° tonight"],
+  ];
+  for (const [text, want] of cases) {
+    assert.equal(plainSpeech(text), want);
+    assert.equal(speakable(text), want);
+    assert.equal(speakable(want), want, "written out twice changes nothing");
+    for (const n of [1, 2, 3, 7, 500]) { let s = ""; const p = new PlainStream((d) => { s += d; }); for (let i = 0; i < text.length; i += n) p.add(text.slice(i, i + n)); p.end(); assert.equal(s, want, `${n} at a time`); }
+  }
+});
+
+test("a spoken weather answer says Fahrenheit; a screen still shows °F", () => {
+  const today = "2026-12-22", say = directSay(directAsk("how cold is it", today)!, { temperature: 41, unit: "°F", days: [] }, today, true)!;
+  assert.match(say, /41°F/);
+  assert.match(plainSpeech(say), /41 degrees Fahrenheit outside/);
 });
 
 test("the coming week and tomorrow's weather, however they're asked", () => {

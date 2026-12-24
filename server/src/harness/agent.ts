@@ -7,7 +7,7 @@ import { quickRead } from "../connectors/homeassistant.js";
 import { newId } from "../secrets.js";
 import { scopeKey, speakerLabel, who, type Caller } from "../scope.js";
 import { ModelError, runLoop, type LoopEvent, type Msg, type Timing } from "./llm.js";
-import { askedBefore, asksMoney, dateNote, directAsk, directSay, listChange, pickItems, sayList, settledOn, type Direct, type ListChange } from "./direct.js";
+import { askedBefore, asksMoney, dateNote, directAsk, directSay, listChange, pickItems, sayList, settledOn, trailedOff, type Direct, type ListChange } from "./direct.js";
 import { clockLine, systemPrompt } from "./prompt.js";
 import { biggerJob, claimsChange, CLAIM_NUDGE, FirstSentence, gaveUp, onlyPromised, withoutTwins, leanOn, leanPrompt, slim } from "./lean.js";
 import type { Act, Activity } from "../activity.js";
@@ -249,6 +249,15 @@ export class Agent {
     // A bare "what's next?" in the middle of something else (a recipe) isn't about the calendar.
     const midway = !before && said && Date.now() - said.created_at < 5 * 60_000 && /^\W*what(?:['’]s| is) next\W*$/i.test(text);
     const ask = midway ? undefined : directAsk(text, today, before), t = ask && tools.find((x) => x.name === ask.tool && !x.write && (x.connector === this.registry.ha?.id || x.connector === "board"));
+    if (!ask && c.channel === "voice" && trailedOff(text, today)) {
+      // Unless FAITH just asked something: then half an answer is still an answer. Not kept: it's no part of the talk.
+      const last = this.db.prepare("SELECT content FROM messages WHERE conversation_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1").get(conv.id) as { content: string } | undefined;
+      if (!/\?\s*$/.test(last?.content ?? "")) {
+        const reply = "Sorry, I didn't catch that.";
+        emit({ type: "text", delta: reply });
+        return { conversationId: conv.id, text: reply, toolsUsed: [], pending: [], requests: [], quick: true };
+      }
+    }
     if (!ask || !t) return null;
     const pending: TurnResult["pending"] = [], requests: TurnResult["requests"] = [];
     const [w] = this.wrap(c, [t], conv.id, pending, requests, () => {});
