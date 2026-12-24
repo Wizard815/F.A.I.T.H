@@ -218,7 +218,9 @@ export type HubDevice = {
 /** guest: a group for people who aren't in people: (relatives on the Family tablet). Its screens use the
  *  guest policy: only the sources listed in roles.guest.connectors, only with the group's own token
  *  (group_token_env; never the household's), and no changes. */
-export type Group = { id: string; name: string; members: string[]; guest?: boolean };
+/** shopping_list: this group's own list (a todo.* in the homeassistant connector's shopping_lists). On a
+ *  screen bound to the group, "the grocery list" means it (Kiosk 1 = Household groceries, not Mealie's). */
+export type Group = { id: string; name: string; members: string[]; guest?: boolean; shopping_list?: string };
 
 export type Card = { id: string; title: string; tool?: string; args?: Record<string, unknown>; who: "anyone" | "person" | "household"; people?: string[]; roles?: PolicyName[]; builtin?: "today" | "chores" | "meals" | "shopping" | "home" | "approvals" };
 
@@ -234,17 +236,21 @@ export type Config = {
   /** House tags (docs/tags.md): the apps [[plex]] and places #kitchen point at, on top of the house's own apps
    *  and Home Assistant's areas. Entries are names, aliases after "|" ("Home Assistant|ha"). */
   tags: { apps: string[]; places: string[]; ha_areas: boolean };
-  lean: { channels: string[]; model?: string; max_tools: number; always: string[]; history_messages: number; context_chars: number; max_rounds: number; describe_chars: number };
+  lean: { channels: string[]; model?: string; max_tools: number; always: string[]; history_messages: number; context_chars: number; max_rounds: number; describe_chars: number;
+    /** With lean.model set: the small model answers first and hands a bigger question to model.model (docs/lean.md). */
+    escalate: boolean };
   model: { base_url: string; model: string; vision_model?: string; embed_model?: string; api_key_env?: string; max_rounds: number; temperature?: number; history_messages: number; context_chars: number; timeout_s: number;
     /** A chat answer that takes longer is a bigger job: "I'll send it when it's done", and it carries on (0 = always wait). */
     answer_within_s: number;
     /** Model calls at once. A local GPU usually serves one; quick questions go ahead of big jobs in the queue. */
-    parallel: number };
+    parallel: number;
+    /** false: ask the model to answer without thinking first (much faster with Qwen3-style models). Unset: the model server decides. */
+    thinking?: boolean };
   people: Person[];
   groups: Group[];
   roles: Record<PolicyName, RolePolicy>;
   connectors: Connector[];
-  hub: { idle_seconds: number; away_seconds: number; max_idle_seconds: number; max_hours: number; show_people_to_unpaired: boolean; pin_on_personal_devices: boolean; devices: HubDevice[] };
+  hub: { idle_seconds: number; away_seconds: number; max_idle_seconds: number; max_hours: number; new_face_signs_out: boolean; show_people_to_unpaired: boolean; pin_on_personal_devices: boolean; devices: HubDevice[] };
   personal: { idle_days: number; max_days: number };
   voice: { confirm_on_voice: boolean; stt_model: string; tts_model: string; tts_voice: string; speak_replies: boolean;
     /** Spoken requests (HA Assist) wait less: a bigger job says so and goes to the person's chat and phone. */
@@ -413,6 +419,13 @@ const DEFAULT_CARDS: Card[] = [
 const str = (v: unknown, d = "") => (typeof v === "string" ? v : v == null ? d : String(v));
 const num = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() && Number.isFinite(Number(v)) ? Number(v) : d);
 const bool = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : v === "true" ? true : v === "false" ? false : d);
+/** on/off (or true/false); unset leaves it to the model server. YAML reads a bare off as the string "off". */
+function thinking(v: unknown, where: string): boolean | undefined {
+  if (v === undefined || v === null || v === "") return undefined;
+  if (v === true || v === "on" || v === "true") return true;
+  if (v === false || v === "off" || v === "false") return false;
+  throw new ConfigError(`${where} must be on or off (or leave it out to let the model server decide).`);
+}
 /** A tag list: YAML list or "Plex, Home Assistant|ha". */
 const tagList = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : typeof v === "string" ? v.split(",") : []).map((x) => x.trim()).filter(Boolean);
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => String(x)) : typeof v === "string" && v ? [v] : []);
@@ -425,7 +438,7 @@ function parseLean(l: any = {}, env: NodeJS.ProcessEnv = {}): Config["lean"] {
   const whole = (v: unknown, d: number, min: number) => Math.max(min, Math.floor(num(v, d)));
   return { channels, model: l.model ? String(l.model) : undefined, max_tools: whole(l.max_tools, 8, 1), always: list(l.always),
     history_messages: whole(l.history_messages, 6, 0), context_chars: whole(l.context_chars, 1200, 0), max_rounds: whole(l.max_rounds, 3, 1),
-    describe_chars: whole(l.describe_chars, 140, 40) };
+    describe_chars: whole(l.describe_chars, 140, 40), escalate: bool(l.escalate, true) };
 }
 const ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
@@ -548,7 +561,12 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
     const guest = bool(g.guest, false);
     if (!members.length && !guest) throw new ConfigError(`groups.${id} has no members. A group for people who aren't in people: (like the Family tablet) needs guest: true.`);
     if (members.length && guest) throw new ConfigError(`groups.${id}: a guest group has no members (its screens are shared by people FAITH doesn't know). Remove members: or guest: true.`);
-    return { id, name: str(g.name, id), members, ...(guest ? { guest } : {}) };
+    const shop = g.shopping_list != null ? str(g.shopping_list).trim() : undefined;
+    if (shop !== undefined) {
+      const lists = (connectors.find((c) => c.type === "homeassistant") as any)?.shopping_lists ?? [];
+      if (!lists.includes(shop)) throw new ConfigError(`groups.${id}.shopping_list: "${shop}" isn't in the homeassistant connector's shopping_lists (${lists.join(", ") || "none"}). Add it there too.`);
+    }
+    return { id, name: str(g.name, id), members, ...(guest ? { guest } : {}), ...(shop ? { shopping_list: shop } : {}) };
   });
   const dupG = groups.map((g) => g.id).find((id, i, a) => a.indexOf(id) !== i);
   if (dupG) throw new ConfigError(`Two groups have the id "${dupG}".`);
@@ -639,9 +657,10 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
       api_key_env: m.api_key_env ? str(m.api_key_env) : "ARGOS_API_KEY", max_rounds: num(m.max_rounds, 6), temperature: m.temperature != null ? num(m.temperature, 0.4) : undefined,
       history_messages: num(m.history_messages, 16), context_chars: num(m.context_chars, 4000), timeout_s: num(m.timeout_s, 180),
       answer_within_s: Math.max(0, num(m.answer_within_s, 30)), parallel: Math.max(1, Math.floor(num(m.parallel, 1))),
+      thinking: thinking(m.thinking, "model.thinking"),
     },
     people, groups, roles, connectors,
-    hub: { idle_seconds: num(h.idle_seconds, 120), away_seconds: num(h.away_seconds, 45), max_idle_seconds: num(h.max_idle_seconds, 900), max_hours: num(h.max_hours, 8),
+    hub: { idle_seconds: num(h.idle_seconds, 120), away_seconds: num(h.away_seconds, 45), max_idle_seconds: num(h.max_idle_seconds, 900), max_hours: num(h.max_hours, 8), new_face_signs_out: bool(h.new_face_signs_out, true),
       show_people_to_unpaired: bool(h.show_people_to_unpaired, false), pin_on_personal_devices: bool(h.pin_on_personal_devices, false), devices },
     personal: { idle_days: num(raw.personal?.idle_days, 14), max_days: num(raw.personal?.max_days, 30) },
     memory: { file_conversations: bool(raw.memory?.file_conversations, true) },

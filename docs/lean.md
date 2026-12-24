@@ -35,6 +35,23 @@ lean:
 
 The channels are `hub`, `personal`, `api`, `voice`, `mattermost`, `ha` and `routine`. FAITH refuses to start on any other name.
 
+## Small model first, big model when needed
+
+With `lean.model` set, the small model answers first on the lean channels. It gets one more tool, `ask_bigger_model`. For anything more than a quick look-up or a simple change, it hands the question to `model.model`, which answers with its full prompt and tools. The person sees one answer.
+
+```yaml
+lean:
+  channels: [ha, voice]      # the tablets and satellites
+  model: gemma-4-e2b         # small and fast, e.g. on the T400
+  # escalate: true           # the default; false keeps every lean answer on the small model
+```
+
+- The small model also hands over when it fails (not loaded, an error).
+- `ask_bigger_model` takes one of the `max_tools` places.
+- **Never twice for a change.** Once the small model has changed something, or a change waits for a Yes or an approval, it can't hand over. It finishes the job itself.
+- FAITH's log line `turn timing` has `handed_over` with the small model's reason.
+- HA's own sentence matcher still goes first (`fast_path`): "turn off the kitchen light" needs no model at all.
+
 ## Which small model
 
 Run it in Argos like any other model, then name it in `lean.model`.

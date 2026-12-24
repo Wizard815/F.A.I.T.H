@@ -19,6 +19,7 @@ model:
   answer_within_s: 30            # longer is a bigger job: "I'll send you the answer when it's done" (0 = always wait)
   parallel: 1                    # model calls at once; quick questions go ahead of big jobs in the queue
   temperature: 0.4
+  # thinking: off                # answer without thinking first (Qwen3-style models): much faster (docs/speed.md)
   history_messages: 16           # past messages sent with each turn
   context_chars: 4000            # how much of the wiki's context_for to include
 
@@ -249,6 +250,7 @@ hub:
   away_seconds: 45               # with a camera: sign out once nobody's there and nobody's tapped for this long
   max_idle_seconds: 900          # with a camera: sign out after this long without a tap, even if someone's there
   max_hours: 8
+  new_face_signs_out: true       # with face ID on a screen: someone else's face signs the person out
   show_people_to_unpaired: false
   pin_on_personal_devices: false # PINs only on paired screens
   devices:

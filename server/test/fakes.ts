@@ -6,6 +6,21 @@ async function listen(s: Server) { await new Promise<void>((r) => s.listen(0, "1
 
 /** An OpenAI-compatible model that follows a script: each call gets the request and returns a message. */
 type Said = { content?: string; tool_calls?: { name: string; args: any }[] };
+/** FAITH puts the clock in front of the newest message ("[It's 17:18 on Sunday, 20 December 2026.]").
+ *  The fake model reads the person's own words, and keeps the clock line in `clock` for the tests that check it. */
+const CLOCK = /^\[It's \d\d:\d\d on [^\]\n]+\]\n/;
+function unclock(b: any) {
+  for (const m of b?.messages ?? []) {
+    if (m.role !== "user") continue;
+    const parts = typeof m.content === "string" ? null : (m.content ?? []).filter((x: any) => x.type === "text");
+    const text = parts ? parts[0]?.text : m.content;
+    const hit = typeof text === "string" ? text.match(CLOCK) : null;
+    if (!hit) continue;
+    b.clock = hit[0].trim();
+    if (parts) parts[0].text = text.slice(hit[0].length); else m.content = text.slice(hit[0].length);
+  }
+}
+
 export async function fakeModel(script: (req: any, n: number) => Said | Promise<Said>) {
   const calls: any[] = [], embeds: string[] = [];
   const stt = { text: "hello" };
@@ -28,7 +43,7 @@ export async function fakeModel(script: (req: any, n: number) => Said | Promise<
       res.setHeader("content-type", "audio/mpeg"); return res.end(Buffer.from(`mp3:${b?.input}`));
     }
     if (req.url?.endsWith("/audio/transcriptions")) { req.resume(); res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ text: stt.text })); }
-    const b = await body(req); calls.push(b);
+    const b = await body(req); unclock(b); calls.push(b);
     const m = await script(b, calls.length - 1);   // a script may take its time (a slow model)
     res.setHeader("content-type", "application/json");
     res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: m.content ?? null, tool_calls: m.tool_calls?.map((t, i) => ({ id: `c${calls.length}_${i}`, type: "function", function: { name: t.name, arguments: JSON.stringify(t.args) } })) } }] }));
@@ -60,7 +75,7 @@ export async function fakeMcp(tools: FakeTool[]) {
 }
 
 /** Enough of Home Assistant's REST API for FAITH. */
-export async function fakeHa(states: Record<string, { state: string; attributes?: any }>, opts: { token?: string; shopping?: string[]; meals?: { cal: string; date: string; summary: string }[]; areas?: Record<string, string>; cameras?: Record<string, Buffer>; forecast?: any[]; events?: { cal: string; summary: string; start: { date?: string; dateTime?: string }; end?: { date?: string; dateTime?: string }; location?: string }[] } = {}) {
+export async function fakeHa(states: Record<string, { state: string; attributes?: any }>, opts: { token?: string; shopping?: string[]; meals?: { cal: string; date: string; summary: string }[]; areas?: Record<string, string>; cameras?: Record<string, Buffer>; forecast?: any[]; assistTools?: { name: string; read_only?: boolean }[]; events?: { cal: string; summary: string; start: { date?: string; dateTime?: string }; end?: { date?: string; dateTime?: string }; location?: string }[] } = {}) {
   const services: { domain: string; service: string; data: any; token: string }[] = [];
   const recognized: string[] = [];
   const shopping = [...(opts.shopping || [])];
@@ -78,7 +93,7 @@ export async function fakeHa(states: Record<string, { state: string; attributes?
       const name = (e: string) => states[e]?.attributes?.friendly_name || e;
       const match = (a: any) => Object.keys(states).filter((e) => (a?.name && name(e).toLowerCase() === String(a.name).toLowerCase()) || (a?.domain && [].concat(a.domain).includes(e.split(".")[0] as never) && !a?.name));
       if (b?.action === "describe") return json({ prompt: `Static Context: An overview of the areas and the devices in this smart home:\n${Object.keys(states).map((e) => `- names: ${name(e)}\n  domain: ${e.split(".")[0]}`).join("\n")}`,
-        tools: ["HassTurnOn", "HassTurnOff", "GetLiveContext"].map((t) => ({ name: t, description: `${t} tool`, parameters: { type: "object", properties: { name: { type: "string" }, domain: { type: "array", items: { type: "string" } } } } })) });
+        tools: [...["HassTurnOn", "HassTurnOff", "GetLiveContext"].map((name) => ({ name })), ...(opts.assistTools ?? [])].map((t) => ({ ...t, description: `${t.name} tool`, parameters: { type: "object", properties: { name: { type: "string" }, domain: { type: "array", items: { type: "string" } } } } })) });
       // HA's own sentence matcher (the fast path): a few English sentences, like HA's built-in agent.
       const understand = (text: string) => {
         const t = String(text || "").toLowerCase().replace(/[.!?]/g, "").trim();
@@ -104,6 +119,7 @@ export async function fakeHa(states: Record<string, { state: string; attributes?
       }
       if (b?.action === "targets") return json({ targets: b.tool === "GetLiveContext" ? [] : match(b.args) });
       if (b?.action === "call") {
+        if (/get_items$/.test(b.tool)) return json({ result: { success: true, result: [{ summary: "Milk", status: "needs_action" }] } });
         if (b.tool === "GetLiveContext") return json({ result: { success: true, result: Object.entries(states).map(([e, v]) => `${name(e)}: ${v.state}`).join("\n") } });
         for (const e of match(b.args)) {
           const d = e.split(".")[0], svc = d === "lock" ? (b.tool === "HassTurnOn" ? "lock" : "unlock") : b.tool === "HassTurnOn" ? "turn_on" : "turn_off";

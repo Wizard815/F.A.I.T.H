@@ -1,3 +1,4 @@
+import { isLiveContext, redactLive } from "./livecontext.js";
 import { anyGlob, envValue, isKid, KID_NEVER_DOMAINS, personEnv, type Config, type HomeAssistantConnector as HaCfg, type WallCalendar } from "../config.js";
 import { policyOf, type Caller } from "../scope.js";
 import { call, ToolError, type Connector, type Tool } from "./types.js";
@@ -15,8 +16,17 @@ const ENTRY_TYPES = ["breakfast", "lunch", "dinner", "side", "dessert", "snack",
  *  shopping lists and meal plan. FAITH only sees entities in `expose`, a
  *  role can be narrowed to some domains, and `confirm_domains` (locks,
  *  alarm, garage) always wait for an on-screen Yes. */
-/** Assist tools that only read (or set a timer on the satellite itself). */
-const ASSIST_READS = /^(GetLiveContext|GetDateTime|todo_get_items|calendar_get_events|HassGet\w*|HassTimerStatus|Hass(Start|Cancel|Increase|Decrease|Pause|Unpause)Timer|HassCancelAllTimers)$/;
+/** Assist tools that only read (or set a timer on the satellite itself). HA 2026 names the
+ *  list and calendar reads `todo__get_items` and `calendar__get_events` (once `todo_get_items`),
+ *  and puts `<api>__` in front of a tool when several APIs are merged: all of these are reads.
+ *  Missing one here means a plain "what's on the grocery list?" waits for a parent's approval. */
+const ASSIST_READS = /^(?:[a-z0-9_]+__)?(GetLiveContext|GetDateTime|todo_{1,2}get_items|calendar_{1,2}get_events|HassGet\w*|HassClimateGetTemperature|HassShoppingListLastItems|HassTimerStatus|Hass(Start|Cancel|Increase|Decrease|Pause|Unpause)Timer|HassCancelAllTimers)$/;
+/** Changes, whatever HA says about them: a tool named like one of these is never taken as a read. */
+const ASSIST_CHANGES = /(Turn|Set|Add|Remove|Complete|Lock|Unlock|Open|Close|Toggle|Press|Start|Stop|Run|Create|Update|Delete|Broadcast|Media|Vacuum|Nevermind|Respond)/i;
+/** Does this Assist tool only read? Our list, or HA's own read_only flag (HA 2026's ToolAnnotations)
+ *  on a tool whose name doesn't say it changes something. */
+export const assistRead = (name: string, readOnly?: boolean) =>
+  ASSIST_READS.test(name) || (readOnly === true && !ASSIST_CHANGES.test(name.replace(/^[a-z0-9_]+__/, "").replace(/^(Hass)?Get/, "")));
 
 /** Sensors that say where someone is: never shown to anyone through FAITH. */
 /** Intents the fast path may hand to HA: switching and setting devices, media, and plain questions. */
@@ -176,10 +186,10 @@ export class HomeAssistant implements Connector {
     const safer = (tool: string, e: string) => ["lock", "close", "arm"].includes(verb(tool, e));
     // The call names a kind that needs a Yes, but HA couldn't say which ones it would touch: ask anyway.
     const unknownRisk = (a: any) => ([] as string[]).concat(a?.domain ?? []).some((d) => confirmDomains.includes(String(d)));
-    return d.tools.map((t: { name: string; description: string; parameters: any }): Tool => {
-      const write = !ASSIST_READS.test(t.name);
+    return d.tools.map((t: { name: string; description: string; parameters: any; read_only?: boolean }): Tool => {
+      const write = !assistRead(t.name, t.read_only);
       return {
-        name: t.name.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64), connector: this.id, write, always: t.name === "GetLiveContext",
+        name: t.name.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64), connector: this.id, passedOn: true, write, always: /^(?:[a-z0-9_]+__)?GetLiveContext$/.test(t.name),
         description: `${t.description} (Home Assistant)`.slice(0, 1024),
         parameters: t.parameters && typeof t.parameters === "object" ? t.parameters : { type: "object", properties: {} },
         explain: (a: any) => `${t.name.replace(/^Hass/, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()} ${[a?.name, a?.area && `in ${a.area}`, a?.domain && `(${[].concat(a.domain).join(", ")})`].filter(Boolean).join(" ")}`.trim(),
@@ -198,7 +208,8 @@ export class HomeAssistant implements Connector {
             if (no.length) return { error: `You can't control ${no.map((e) => this.names.get(e) || e).join(", ")} from here.` };
           }
           const r = await this.assist(caller, { action: "call", tool: t.name, args: a ?? {} });
-          return r?.result ?? r;
+          const out = r?.result ?? r;
+          return isLiveContext(t.name) ? redactLive(out) : out;
         },
       };
     });
@@ -247,9 +258,15 @@ export class HomeAssistant implements Connector {
     return out;
   }
 
+  /** The list "the grocery list" means for this caller: its screen's group's own, else the first. */
+  private defaultList(caller?: Caller) {
+    const own = caller?.group ? this.config().groups.find((g) => g.id === caller.group)?.shopping_list : undefined;
+    return own && this.cfg.shopping_lists.includes(own) ? own : this.cfg.shopping_lists[0];
+  }
+
   private async todo(list: string | undefined, caller: Caller) {
     const lists = this.cfg.shopping_lists;
-    if (!list) return lists[0];
+    if (!list) return this.defaultList(caller);
     const want = list.toLowerCase();
     const hit = lists.find((l) => l === list || l.toLowerCase().includes(want.replace(/\s+/g, "_")));
     if (hit) return hit;
@@ -349,7 +366,7 @@ export class HomeAssistant implements Connector {
     }
 
     if (this.cfg.shopping_lists.length) {
-      add({ name: "shopping_list", write: false, description: `Items on a shopping list (Mealie, through Home Assistant). Lists: ${this.cfg.shopping_lists.join(", ")}; the first is the default.`,
+      add({ name: "shopping_list", write: false, description: `Items on a shopping list (Mealie, through Home Assistant). Lists: ${this.cfg.shopping_lists.join(", ")}; the default here is ${this.defaultList(caller)}.`,
         parameters: { type: "object", properties: { list: { type: "string" }, include_done: { type: "boolean" } }, additionalProperties: false },
         run: async (a) => {
           const entity = await this.todo(a?.list, caller);
@@ -510,7 +527,7 @@ export class HomeAssistant implements Connector {
   }
 
   async shoppingItems(caller?: Caller) {
-    const entity = this.cfg.shopping_lists[0];
+    const entity = this.defaultList(caller);
     if (!entity) return [];
     const r = await this.api("POST", "/api/services/todo/get_items?return_response", { entity_id: entity, status: ["needs_action"] }, caller);
     return (r?.service_response?.[entity]?.items || []).map((i: any) => String(i.summary));

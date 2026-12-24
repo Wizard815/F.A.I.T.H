@@ -24,7 +24,7 @@ const setup = async () => {
 test("TestBackup: every table FAITH makes has a decision: exported, or left out with a reason", async () => {
   const A = await setup();
   const all = (A.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as any[]).map((r) => r.name).sort();
-  const exported = ["audit", "board_briefs", "board_log", "board_projects", "conversations", "faceprints", "goals", "inbox", "messages", "mm_state", "omi_seen", "payouts", "person_prefs", "points_ledger", "project_threads", "projects", "requests", "reward_activities", "reward_catalog", "routines", "settings", "voiceprints", "wall_notes", "widgets"];
+  const exported = ["audit", "board_briefs", "board_log", "board_projects", "conversations", "faceprints", "goals", "inbox", "messages", "mm_state", "omi_seen", "payouts", "person_prefs", "points_ledger", "project_threads", "projects", "requests", "reward_activities", "reward_catalog", "routines", "settings", "voiceprints", "wall_notes", "whiteboards", "widgets"];
   const undecided = all.filter((t) => !exported.includes(t) && !(t in NOT_IN_THE_EXPORT));
   assert.deepEqual(undecided, [], "a new table: add it to this list (it's exported) or to NOT_IN_THE_EXPORT with the reason");
   await A.app.close();

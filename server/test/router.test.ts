@@ -23,7 +23,10 @@ test("the router keeps FAITH's tools and finds the right ones by shared words", 
   assert.equal(picked.length, 6);
   assert.ok(picked.includes("skill_load"), "FAITH's own tools are always there");
   assert.ok(picked.includes("ha_restart"), "tools.always is always there");
-  assert.equal(picked[2], "ha_set_automation", "the best match comes first after the kept ones");
+  assert.ok(picked.includes("ha_set_automation"), "the best match is offered");
+  assert.deepEqual(picked, many.map((t) => t.name).filter((n) => picked.includes(n)), "in the toolbox's own order, so the prompt stays cacheable");
+  const again = (await r.pick(many, "an automation for the porch light at 11 please")).map((t) => t.name);
+  assert.deepEqual(again, picked, "the same tools for a reworded question: the same list, in the same order");
   assert.ok(words("turn the lights off", tool("light_off", "Turn off lights")) > words("turn the lights off", tool("ha_get_history", "History")));
   assert.equal((await r.pick(many.slice(0, 4), "anything")).length, 4, "few tools: all of them");
   const ha = [...many, tool("HassClimateSetTemperature", "Sets the target of a climate device"), { ...tool("GetLiveContext", "Live state"), always: true }];

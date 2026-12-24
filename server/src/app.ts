@@ -3,6 +3,7 @@ import cookie from "@fastify/cookie";
 import { authentikPerson } from "./auth/authentik.js";
 import fstatic from "@fastify/static";
 import { existsSync } from "node:fs";
+import { PassThrough } from "node:stream";
 import type { Config } from "./config.js";
 import { openDb, type Db } from "./db.js";
 import { loadModelCalls, needModelCalls } from "./modelcalls.js";
@@ -21,7 +22,7 @@ import { outside } from "./fence.js";
 import { dashboard, haSummary } from "./dashboard.js";
 import { Approvals, ApprovalError } from "./approvals.js";
 import { envValue } from "./config.js";
-import { personById, policyOf, type Caller } from "./scope.js";
+import { groupOf, personById, policyOf, type Caller } from "./scope.js";
 import { Skills, SkillError } from "./skills.js";
 import { Rewards, RewardsError } from "./rewards.js";
 import { FaithTools } from "./connectors/faith.js";
@@ -35,6 +36,7 @@ import { registerMcpRoutes } from "./routes/mcp.js";
 import { registerOmiRoutes } from "./routes/omi.js";
 import { registerRemoteRoutes } from "./routes/remote.js";
 import { registerBoardRoutes } from "./routes/board.js";
+import { Whiteboards, WhiteboardError } from "./whiteboard.js";
 import { Board } from "./board/board.js";
 import { BoardTools } from "./board/tools.js";
 import { BoardError } from "./board/store.js";
@@ -62,7 +64,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
   const skills = new Skills(() => cfg().skills.dir, undefined, () => cfg().skills.packs);
   const rewards = new Rewards(db, cfg, Date.now, env);
   const faithTools = new FaithTools(cfg, skills, rewards);
-  const goals = new Goals(db, cfg), notes = new Notes(db, cfg);
+  const goals = new Goals(db, cfg), notes = new Notes(db, cfg), whiteboards = new Whiteboards(db, cfg);
   faithTools.goals = goals; faithTools.notes = notes;
   registry.add(faithTools);
   const voices = new Voices(db, cfg, env);
@@ -86,6 +88,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
   const health = new Health(cfg, registry, notifier, env);
   notifier.presence = presence;
   agent.homeLine = () => presence.homeLine();
+  agent.timed = (t) => app.log.info(t, "turn timing");
   agent.goalsLine = (id) => goals.promptLine(id);
   faithTools.approvals = approvals; faithTools.notifier = notifier;
   approvals.on((e) => { notifier.onApproval(e).catch((err) => app.log.warn({ err: err.message }, "approval push failed")); });
@@ -119,7 +122,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
   });
 
   app.setErrorHandler((err: any, _req, reply) => {
-    const status = err instanceof AuthError || err instanceof ModelError || err instanceof ApprovalError || err instanceof RewardsError || err instanceof RoutineError || err instanceof VoiceError || err instanceof BoardError || err instanceof ProjectError ? err.status : err instanceof SkillError ? 400 : err instanceof ToolError ? 502 : err.statusCode && err.statusCode < 500 ? err.statusCode : 500;
+    const status = err instanceof AuthError || err instanceof ModelError || err instanceof ApprovalError || err instanceof RewardsError || err instanceof RoutineError || err instanceof VoiceError || err instanceof BoardError || err instanceof ProjectError || err instanceof WhiteboardError ? err.status : err instanceof SkillError ? 400 : err instanceof ToolError ? 502 : err.statusCode && err.statusCode < 500 ? err.statusCode : 500;
     if (status >= 500) app.log.error(err);
     reply.status(status).send({ error: status === 500 ? "Something went wrong on FAITH's side." : err.message });
   });
@@ -189,6 +192,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
       remaining_seconds: p && c?.session ? auth.remaining(c.session) : null,
       suggested: device ? presence.face(device.id) ?? null : null,
       face_unlock: !!dev?.face_unlock,
+      face_scan: dev?.face_camera === "card" && faces.enabled(),
       presence: device && dev?.presence_entity ? presence.state(device.id)?.present ?? null : null,
       passkeys_possible: (() => { try { passkeys.rp(origin(req)); return true; } catch { return false; } })(),
       can_approve: !!c && approvals.canApprove(c),
@@ -469,9 +473,15 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
     if ((c as any).apiKind !== "ha") throw new AuthError(403, "Use a Home Assistant token (`faith token add ha <name>`).");
     const ha = cfg().connectors.find((x) => x.type === "homeassistant");
     const p = haUser && (ha as any)?.trust_ha_users !== false ? cfg().people.find((x) => x.ha_user_id === haUser) : undefined;
-    return p ? { ...c, scope: { kind: "person", person: p }, label: `${p.id} via HA` } : { ...c, label: "someone talking to Home Assistant" };
+    if (p) return { ...c, scope: { kind: "person", person: p }, label: `${p.id} via HA` };
+    // A wall tablet's own kiosk account (hub.devices[].ha_user_id): Assist on that tablet is that
+    // screen, with its group's things (Kiosk 1's Household lists, not the Family ones), like its card.
+    const dev = haUser ? cfg().hub.devices.find((d) => d.ha_user_id === haUser) : undefined;
+    if (dev) return { ...c, deviceId: `ha:${dev.id}`, ...groupOf(cfg(), dev.group), label: `household on ${dev.id}${dev.group ? ` (${dev.group})` : ""}` };
+    return { ...c, label: "someone talking to Home Assistant" };
   };
-  app.post("/api/ha/conversation", async (req) => {
+  /** Assist's question to FAITH. `onText` gets the answer as it's written (the streaming route). */
+  const haConverse = async (req: FastifyRequest, onText?: (delta: string) => void) => {
     const b = req.body as any;
     let c = haCaller(req, b?.user_id ? String(b.user_id) : undefined);
     // HA's device id of the satellite or phone: Assist then knows its room, and timers work.
@@ -496,9 +506,31 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
     // A bigger job ("plan the week's dinners") says so, and its answer goes to the person's chat and phone.
     const asker = c.scope.kind === "person" ? c.scope.person : c.speaker;
     // Each voice on a satellite has its own conversation: Robin's question doesn't land in the middle of Sam's.
-    const opts = { caller: c, text: String(b?.text || ""), extId: b?.conversation_id ? `ha:${b.conversation_id}${speaker ? `:${speaker.id}` : ""}` : undefined, extraSystem: extra };
+    const opts = { caller: c, text: String(b?.text || ""), extId: b?.conversation_id ? `ha:${b.conversation_id}${speaker ? `:${speaker.id}` : ""}` : undefined, extraSystem: extra,
+      ...(onText ? { onEvent: (e: AgentEvent) => { if (e.type === "text" && e.delta) onText(e.delta); } } : {}) };
     const r = asker ? await agent.turnOrLater(opts, cfg().voice.answer_within_s * 1000, (late) => agent.deliverLate(asker, late)) : await agent.turn(opts);
     return { speech: r.text, conversation_id: r.conversationId, person: c.scope.kind === "person" ? c.scope.person.id : null, speaker: speaker?.id ?? null, room: room ?? null };
+  };
+  app.post("/api/ha/conversation", async (req) => haConverse(req));
+  // The same, as lines of JSON: {"text": "..."} while the answer is written, then {"done": {...}} (or {"error": "..."}).
+  // HA's voice pipeline starts speaking after the first sentence instead of waiting for the last word.
+  // What was streamed and the final answer always add up: a late answer ("a bigger job") or the big
+  // model's answer after the small one handed over comes as more text, never as a correction.
+  app.post("/api/ha/conversation/stream", async (req, reply) => {
+    haCaller(req, (req.body as any)?.user_id ? String((req.body as any).user_id) : undefined);   // a bad token gets its 403 before the stream starts
+    const out = new PassThrough();
+    let sent = "", open = true;
+    const line = (o: object) => { if (open) out.write(JSON.stringify(o) + "\n"); };
+    const text = (d: string) => { if (open && d) { sent += d; line({ text: d }); } };
+    haConverse(req, text).then((r) => {
+      const rest = !sent ? r.speech : sent.endsWith(r.speech) ? "" : r.speech.startsWith(sent) ? r.speech.slice(sent.length) : `\n\n${r.speech}`;
+      text(rest);
+      line({ done: { ...r, speech: sent } });
+    }, (e: any) => {
+      app.log.warn({ err: e?.message || String(e) }, "streamed HA answer failed");
+      line({ error: e?.message || "Something went wrong." });
+    }).finally(() => { open = false; out.end(); });
+    return reply.header("content-type", "application/x-ndjson").header("cache-control", "no-store").send(out);
   });
   app.get("/api/ha/summary", async (req) => {
     const c = haCaller(req);
@@ -512,13 +544,33 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
     return { ...s, hubs, pending_approvals: approvals.pendingCount(), integrations: { checked: checked.length, down: health.down().map((x) => x.label) } };
   });
 
-  const ctx = { notes, cfg, db, env, auth, agent, approvals, registry, rewards, voices, faces, presence, notifier, routines, skills, passkeys, apiCaller, needAdmin, needAdminReader, person, health };
+  const ctx = { notes, cfg, db, env, auth, agent, approvals, registry, rewards, voices, faces, presence, notifier, routines, skills, passkeys, apiCaller, caller, whiteboards, needAdmin, needAdminReader, person, health };
   registerHaRoutes(app, ctx);
   registerAdminRoutes(app, ctx);
   registerMcpRoutes(app, { agent, registry, apiCaller, name: () => cfg().name });
   registerRemoteRoutes(app, { registry, needAdmin });
   const omi = registerOmiRoutes(app, { cfg, db, auth, notifier });
   registerBoardRoutes(app, { cfg, env, board, agent, registry, need, needPerson });
+
+  // ---------- the family whiteboard (whiteboard.ts decides which boards a caller gets) ----------
+  const drawer = (c: Caller) => (c.scope.kind === "person" ? c.scope.person.id : "everyone");
+  app.get("/api/whiteboard", async (req) => {
+    const c = need(req), q: any = req.query || {};
+    return whiteboards.view(c, q.board ? String(q.board) : undefined, q.since !== undefined && q.since !== "" ? Number(q.since) : undefined);
+  });
+  app.post("/api/whiteboard/strokes", { bodyLimit: 200_000 }, async (req) => {
+    const c = need(req), b: any = req.body || {};
+    auth.touch(c.sessionHash);
+    return whiteboards.add(c, String(b.board || ""), b.stroke, drawer(c));
+  });
+  for (const op of ["undo", "clear", "restore"] as const) {
+    app.post(`/api/whiteboard/${op}`, async (req) => {
+      const c = need(req), b: any = req.body || {};
+      auth.touch(c.sessionHash);
+      app.log.info({ board: b.board, by: c.label }, `whiteboard ${op}`);
+      return whiteboards[op](c, String(b.board || ""), drawer(c));
+    });
+  }
   registerProjectRoutes(app, { projects, agent, need });
   registerWidgetRoutes(app, { widgets: new Widgets(db), board, approvals, need, needAdmin });
 

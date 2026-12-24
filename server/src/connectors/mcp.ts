@@ -1,3 +1,4 @@
+import { isLiveContext, redactLive } from "./livecontext.js";
 import { envValue, glob, isKid, personEnv, type McpConnector as McpCfg } from "../config.js";
 import { sha256 } from "../secrets.js";
 import type { Caller } from "../scope.js";
@@ -56,13 +57,25 @@ export class McpClient implements ToolClient {
 
 const NO_TOKEN = "\u0000no-token";
 
-const READ_NAME = /(^|_)(get|list|search|read|query|find|who|whoami|who_is|context|context_for|notes|lookup|status|summary|health|ping|day|filter_syntax)(_|$)/;
+const READ_NAME = /(^|_)(get|list|lists|search|read|query|find|who|whoami|who_is|context|context_for|notes|lookup|status|summary|health|ping|day|filter_syntax|items|events|tasks|todos|chores|agenda|calendar|calendars|groceries|members|milestones|fleet|machine|machines|problems|history|activity)(_|$)/;
 
-/** Is a tool read-only? The server's annotation wins; otherwise guess from the name. */
+/** Home Assistant reads by name (its MCP server and Assist API), with or without `<api>__` in front. */
+const HA_READS = /^(?:[a-z0-9_]+__)?(GetLiveContext|GetDateTime|todo_{1,2}get_items|calendar_{1,2}get_events|HassGet[A-Za-z]*|HassClimateGetTemperature|HassShoppingListLastItems|HassTimerStatus)$/;
+
+/** Verbs that change or start something, as whole words only ("closest" isn't "close"). */
+const CHANGE_WORD = /(^|_)(play|turn|start|stop|cancel|pause|unpause|broadcast|toggle|open|close|lock|unlock|press|run|set|tick|done|check_off|clear|send|post|edit|rename|archive|assign|claim|redeem)(_|$)/;
+
+/** Is a tool read-only? The server's annotation wins; otherwise guess from the name.
+ *  CamelCase names (Home Assistant's MCP server: `homeassistant__GetLiveContext`) are split
+ *  into words first, or every HA read looks like a change and waits for approval. */
 export function isReadOnly(t: McpTool) {
   if (t.annotations?.readOnlyHint === true) return true;
+  // Home Assistant's fixed reads. HA marks a tool that declares nothing as not read-only, and
+  // some versions send that for these too: a grocery-list look would then wait for a parent.
+  if (HA_READS.test(t.name) && !t.annotations?.destructiveHint) return true;
   if (t.annotations?.readOnlyHint === false || t.annotations?.destructiveHint) return false;
-  return READ_NAME.test(t.name) && !/(create|update|add|set|delete|remove|log|capture|write|do_action|complete|move|schedule)/.test(t.name);
+  const n = t.name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2").replace(/-/g, "_").toLowerCase();
+  return READ_NAME.test(n) && !CHANGE_WORD.test(n) && !/(create|update|add|set|delete|remove|log|capture|write|do_action|complete|move|schedule)/.test(n);
 }
 
 /** Any MCP server, reached with the caller's token: the household (blanket)
@@ -189,7 +202,7 @@ export class McpConnector implements Connector {
     return hit.tools
       .filter((t) => !this.cfg.tools || this.cfg.tools.some((p) => glob(p, t.name)))
       .map((t) => ({
-        name: this.publicName(t.name), connector: this.id,
+        name: this.publicName(t.name), connector: this.id, passedOn: true,
         description: (t.description || t.name).slice(0, 1024),
         parameters: t.inputSchema && typeof t.inputSchema === "object" ? t.inputSchema : { type: "object", properties: {} },
         write: !isReadOnly(t),
@@ -206,7 +219,8 @@ export class McpConnector implements Connector {
           if (teller && this.cfg.teller_tools?.some((p) => glob(p, t.name)) && String(args.person ?? "").toLowerCase() !== "household") args.person = teller;
           const r = await c.call(t.name, args);
           if (r.isError) return { error: r.text || "the tool failed" };
-          return r.structured ?? r.text;
+          // HA's own MCP server: where someone is stays in HA.
+          return isLiveContext(t.name) ? redactLive(r.structured ?? r.text) : r.structured ?? r.text;
         },
       }));
   }

@@ -18,15 +18,18 @@ export class ToolRouter {
 
   /** `lean`: a small model's shortlist (docs/lean.md): `lean.max_tools` in all, and only `lean.always`
    *  is kept whatever the question; FAITH's own tools have to fit the question like the rest. */
-  async pick(tools: Tool[], question: string, lean = false): Promise<Tool[]> {
-    const cfg = this.cfg(), max = lean ? cfg.lean.max_tools : cfg.tools.max, always = lean ? cfg.lean.always : cfg.tools.always;
+  /** `reserve`: places kept for tools FAITH adds itself (the small model's hand-over tool). */
+  async pick(tools: Tool[], question: string, lean = false, reserve = 0): Promise<Tool[]> {
+    const cfg = this.cfg(), max = Math.max(1, (lean ? cfg.lean.max_tools : cfg.tools.max) - reserve), always = lean ? cfg.lean.always : cfg.tools.always;
     if (tools.length <= max) return tools;
     const keep = tools.filter((t) => always.some((p) => glob(p, t.name)) || (!lean && (t.connector === "faith" || t.always))).slice(0, max);
     const rest = tools.filter((t) => !keep.includes(t));
     const room = Math.max(0, max - keep.length);
     const scores = (await this.byEmbedding(rest, question)) ?? rest.map((t) => words(question, t));
-    const ranked = rest.map((t, i) => ({ t, s: scores[i] })).sort((a, b) => b.s - a.s).slice(0, room).map((x) => x.t);
-    return [...keep, ...ranked];
+    const ranked = new Set(rest.map((t, i) => ({ t, s: scores[i] })).sort((a, b) => b.s - a.s).slice(0, room).map((x) => x.t));
+    // Offered in the toolbox's own order, not by score: two questions that need the same tools
+    // then send the same tool list, and the model server reuses its cached prompt.
+    return tools.filter((t) => keep.includes(t) || ranked.has(t));
   }
 
   private async byEmbedding(tools: Tool[], question: string): Promise<number[] | undefined> {

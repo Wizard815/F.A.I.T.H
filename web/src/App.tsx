@@ -15,7 +15,7 @@ import { Emblem } from "./emblem/Emblem";
 // Per-browser niceties only (theme, last page).
 const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
 
-/** FAITH's own page is its admin console. The family uses Home Assistant (FAITH's cards) and Mattermost. */
+/** FAITH's admin console, at /admin (main.tsx). The family app is at /. */
 export function App() {
   const [s, setS] = useState<Session | null>(null), [err, setErr] = useState("");
   const [page, setPage] = useState<Page>((store.get("faith.page") as Page) || "overview");
@@ -29,7 +29,8 @@ export function App() {
   if (s.person.role !== "admin") return (
     <div className="mx-auto flex min-h-full max-w-md flex-col justify-center gap-4 px-5">
       <h1 className="text-[34px] font-semibold">Hi {s.person.name}.</h1>
-      <p className="text-[17px] text-muted">This page is FAITH's admin console. The family's FAITH lives in Home Assistant (the FAITH cards on your dashboard) and in Mattermost.</p>
+      <p className="text-[17px] text-muted">This is FAITH's admin console, for admins only. Your FAITH is on the main page: ask, the board, projects and your inbox.</p>
+      <a className="btn-primary w-fit" href="/">Open FAITH</a>
       <button className="btn-soft w-fit" onClick={signOut}>Sign out</button>
     </div>
   );

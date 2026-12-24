@@ -115,6 +115,7 @@ docker exec allglance node scripts/tokens.mjs add-person wizard faith-wizard    
    - Optional: give each person their own HA token (`person_token_env: HA_TOKEN_{ID}`) so HA's logbook shows who did what.
 2. **Mealie.** Add HA's Mealie integration (Mealie URL and an API token from your Mealie profile).
    - Each Mealie shopping list becomes a `todo.*` entity: list them in `shopping_lists`.
+   - A group can have its own list: `groups[].shopping_list: todo.household_groceries` (it must be in `shopping_lists` too). On a screen bound to that group, "the grocery list" and the shopping card mean that list. Without it, the first list is the default everywhere.
    - The meal plan becomes `calendar.mealie_*` entities: list them in `meal_calendars`. FAITH can then read and change both, and changes reach Mealie.
    - For `meal_plan` and `recipes_search`, set `mealie_config_entry_id`: Settings → Devices & services → Mealie → ⋮ → Copy entry ID.
    - **Adding recipes** (from a photo of a cookbook page or a card, or a link) needs Mealie itself, because HA can't add one. Add a `mealie` connector (below).

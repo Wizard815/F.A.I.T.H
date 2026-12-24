@@ -4,7 +4,7 @@
 const c = (v) => `rgb(var(--${v}) / <alpha-value>)`;
 export default {
   darkMode: ["class"],
-  content: ["./index.html", "./src/**/*.{ts,tsx}"],
+  content: ["./index.html", "./src/**/*.{ts,tsx}", "../desktop/src/renderer/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {
