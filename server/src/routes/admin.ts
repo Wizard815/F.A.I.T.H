@@ -136,7 +136,7 @@ export function registerAdminRoutes(app: FastifyInstance, x: AdminCtx) {
   app.post("/api/admin/tokens", async (req) => {
     needAdmin(req);
     const b: any = req.body || {};
-    return { token: auth.addToken(b.kind, String(b.name || ""), b.person) };
+    return { token: auth.addToken(b.kind, String(b.name || ""), b.person, b.tools === "own" ? "own" : "all") };
   });
   app.delete("/api/admin/tokens/:name", async (req) => { needAdmin(req); return { ok: auth.revokeToken((req.params as any).name) }; });
   app.post("/api/admin/send", async (req) => { const a = needAdmin(req), b: any = req.body || {}; return { sent: await x.notifier.send(String(b.to), String(b.text || ""), { from: a.scope.person.id }) }; });

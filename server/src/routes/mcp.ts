@@ -3,8 +3,9 @@ import type { Agent } from "../harness/agent.js";
 import type { Registry } from "../connectors/registry.js";
 import type { Caller } from "../scope.js";
 import { AuthError } from "../auth/sessions.js";
+import { anyGlob } from "../config.js";
 
-type Ctx = { agent: Agent; registry: Registry; apiCaller: (req: FastifyRequest) => Caller & { apiKind?: string }; name: () => string };
+type Ctx = { agent: Agent; registry: Registry; apiCaller: (req: FastifyRequest) => Caller & { apiKind?: string; mcpTools?: string }; name: () => string };
 
 /** FAITH as an MCP server (Streamable HTTP, stateless JSON): Hermes, Open
  *  WebUI, Claude Desktop or any MCP client can use FAITH's tools with a FAITH
@@ -13,7 +14,16 @@ type Ctx = { agent: Agent; registry: Registry; apiCaller: (req: FastifyRequest) 
  *    token sees shared things; a person's token sees theirs.
  *  - Every call goes through Agent.wrap: household changes go for approval,
  *    and actions that need a Yes on a screen are refused (nobody can tap it).
- *  - faith_ask hands a whole question to FAITH (its tools, skills, memory). */
+ *  - faith_ask hands a whole question to FAITH (its tools, skills, memory).
+ *  - An "own" token (`faith token add ... --own`) gets only the tools written
+ *    for FAITH (shopping, calendar, meals, photos, inventory, boards...) and
+ *    faith_ask, none passed straight on from MCP servers or HA's Assist list;
+ *    an "all" token is the one-stop link to every source.
+ *  - The link can only narrow what it offers: `?connectors=faith,wiki` keeps
+ *    those sources' tools, `?skip=homeassistant` drops some, `?connectors=none`
+ *    leaves faith_ask alone, `?skip_tools=wiki_search,ha_*` drops single tools (globs). A client that already has Home Assistant or the
+ *    wiki as its own MCP server doesn't need FAITH's copies (README, "FAITH as
+ *    an MCP server"). A tool the link leaves out can't be called through it. */
 export function registerMcpRoutes(app: FastifyInstance, x: Ctx) {
   const ASK = { name: "faith_ask", description: "Ask FAITH, the family's assistant, a question or give it a job in plain words. It uses all of its own sources (calendar, wiki, the house, meals, shopping) and answers in text.",
     inputSchema: { type: "object", properties: { question: { type: "string" } }, required: ["question"], additionalProperties: false }, annotations: { readOnlyHint: false } };
@@ -24,7 +34,18 @@ export function registerMcpRoutes(app: FastifyInstance, x: Ctx) {
     return c;
   };
 
-  const handle = async (c: Caller, m: any): Promise<any> => {
+  /** Which sources this link offers; null = all of them. */
+  type Pick = { only: string[] | null; skip: string[]; skipTools: string[]; own: boolean };
+  const ids = (v: unknown) => String(v ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
+  const pickOf = (req: FastifyRequest): Pick => {
+    const q: any = req.query || {};
+    const only = q.connectors === undefined ? null : ids(q.connectors).filter((x) => x !== "none");
+    return { only, skip: ids(q.skip), skipTools: ids(q.skip_tools), own: false };
+  };
+  const offered = (p: Pick, connector: string) => (!p.only || p.only.includes(connector)) && !p.skip.includes(connector);
+  const toolsFor = async (c: Caller, p: Pick) => (await x.registry.toolsFor(c)).tools.filter((t) => offered(p, t.connector) && !anyGlob(p.skipTools, t.name.toLowerCase()) && !(p.own && t.passedOn));
+
+  const handle = async (c: Caller, m: any, p: Pick): Promise<any> => {
     const ok = (result: unknown) => ({ jsonrpc: "2.0", id: m.id, result });
     const fail = (code: number, message: string) => ({ jsonrpc: "2.0", id: m.id, error: { code, message } });
     switch (m?.method) {
@@ -34,8 +55,8 @@ export function registerMcpRoutes(app: FastifyInstance, x: Ctx) {
           instructions: `${x.name()} is a family's assistant. Its tools act in the view of the token you use: a household token sees shared things only. Changes from the household view wait for a family member's approval.` });
       case "ping": return ok({});
       case "tools/list": {
-        const set = await x.registry.toolsFor(c);
-        return ok({ tools: [ASK, ...set.tools.map((t) => ({ name: t.name, description: t.description + (t.approval ? " (A family member approves this first.)" : ""), inputSchema: t.parameters,
+        const tools = await toolsFor(c, p);
+        return ok({ tools: [ASK, ...tools.map((t) => ({ name: t.name, description: t.description + (t.approval ? " (A family member approves this first.)" : ""), inputSchema: t.parameters,
           annotations: { readOnlyHint: !t.write, ...(t.confirm && !t.edit ? { destructiveHint: true } : {}) } }))] });
       }
       case "tools/call": {
@@ -48,6 +69,8 @@ export function registerMcpRoutes(app: FastifyInstance, x: Ctx) {
             const r = await x.agent.turn({ caller: c, text: q });
             return ok({ content: [{ type: "text", text: r.text }] });
           }
+          if ((p.only || p.skip.length || p.skipTools.length || p.own) && !(await toolsFor(c, p)).some((t) => t.name === name))
+            return ok({ content: [{ type: "text", text: `${name} isn't offered on this FAITH link. Check the link's ?connectors=, ?skip= or ?skip_tools=.` }], isError: true });
           const r = await x.agent.runTool(c, name, args);
           const out: any = r.out;
           return ok({ content: [{ type: "text", text: text(out) }], ...(out && typeof out === "object" && !Array.isArray(out) ? { structuredContent: out } : {}), isError: !!(out && typeof out === "object" && "error" in out) });
@@ -58,9 +81,9 @@ export function registerMcpRoutes(app: FastifyInstance, x: Ctx) {
   };
 
   app.post("/mcp", async (req, reply) => {
-    const c = who(req), body: any = req.body;
+    const c = who(req), p = { ...pickOf(req), own: c.mcpTools === "own" }, body: any = req.body;
     const msgs = Array.isArray(body) ? body : [body];
-    const answers = (await Promise.all(msgs.filter((m) => m && m.id !== undefined).map((m) => handle(c, m))));
+    const answers = (await Promise.all(msgs.filter((m) => m && m.id !== undefined).map((m) => handle(c, m, p))));
     if (!answers.length) return reply.status(202).send();
     return Array.isArray(body) ? answers : answers[0];
   });

@@ -223,7 +223,7 @@ export class McpConnector implements Connector {
     return hit.tools
       .filter((t) => !this.cfg.tools || this.cfg.tools.some((p) => glob(p, t.name)))
       .map((t) => ({
-        name: this.publicName(t.name), connector: this.id,
+        name: this.publicName(t.name), connector: this.id, passedOn: true,
         description: (t.description || t.name).slice(0, 1024),
         parameters: t.inputSchema && typeof t.inputSchema === "object" ? t.inputSchema : { type: "object", properties: {} },
         write: !isReadOnly(t),
