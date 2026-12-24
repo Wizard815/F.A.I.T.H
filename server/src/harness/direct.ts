@@ -130,6 +130,8 @@ const wordsOf = (t: string) => t.toLowerCase().replace(/[\u2018\u2019]/g, "'").r
 /** What a plain question asks for, or undefined when a model should answer it. `today` is YYYY-MM-DD at home.
  *  `last`: the look-up just before it in this chat, for "and the day after?" and "what about Friday?". */
 const TASKS = "(?:tasks?|to-? ?dos?|chores?)";
+const FOR = "(?: for (?:the |our )?([a-z]+))?";
+const FOR_NOBODY = new Set(["today", "now", "us", "me", "everyone", "everybody", "tonight"]);
 export function directAsk(text: string, today: string, last?: Direct): Direct | undefined {
   const q = text.toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ").trim()
     .replace(/^(?:hey|ok|okay|hi) \w+[,.!]? /, "").replace(/^(?:so|um|please),? /, "").replace(/[?.!]+$/, "").replace(/,? please$/, "").trim();
@@ -142,9 +144,12 @@ export function directAsk(text: string, today: string, last?: Direct): Direct | 
   const named = q.match(/^(?:what(?:'s| is| do we have)|show(?: me)?|check(?: me)?|read(?: me)?|tell me what's|(?:is there |do we have )?anything)(?: on| in)? (?:the |our )?([a-z]+)(?:'s)? (?:grocery|groceries|shopping)(?: list)?(?: right now)?$/);
   if (named && !SMALL.has(named[1])) return { kind: "groceries", tool: "shopping_list", args: { list: named[1] }, name: named[1] };
   // The task list, this screen's own or one by its name. "My to-do list" is somebody's own: a model asks whose.
-  const task = q.match(new RegExp(`^(?:what(?:'s| is| are| do we have)|show(?: me)?|check(?: me)?|read(?: me)?|tell me(?: what's| what is)?|(?:is there |are there |do we have )?any(?:thing)?)(?: left)?(?: on| in)? (?:(?:the|our) )?(?:([a-z]+)(?:'s)? )?(${TASKS})(?: list)?(?: (?:left(?: today)?|today|right now|(?:left )?to do|(?:do we|are|we) (?:have )?(?:left|(?:left )?to do)))?$`))
-    ?? q.match(new RegExp(`^(?:what|which|how many) ()(${TASKS}) (?:are (?:there|left)|do we have|are (?:there|still) (?:left|to do)|are still left|do we (?:still )?(?:have|need) (?:left|to do)|are on the list|need(?:s)? (?:doing|to be done))(?: left| to do| today)?$`));
-  if (task && task[1] !== "my" && !(task[1] && SMALL.has(task[1]))) return { kind: "tasks", tool: "task_list", args: task[1] || /^chore/.test(task[2]) ? { list: `${task[1] ? `${task[1]} ` : ""}${task[2]}` } : {}, ...(task[1] ? { name: task[1] } : {}) };
+  const task = q.match(new RegExp(`^(?:what(?:'s| is| are| do we have)|show(?: me)?|check(?: me)?|read(?: me)?|tell me(?: what's| what is)?|(?:is there |are there |do we have )?any(?:thing)?)(?: left)?(?: on| in)? (?:(?:the|our) )?(?:([a-z]+)(?:'s)? )?(${TASKS})(?: list)?(?: (?:left(?: today)?|today|right now|(?:left )?to do|(?:do we|are|we) (?:have )?(?:left|(?:left )?to do)))?${FOR}$`))
+    ?? q.match(new RegExp(`^(?:what|which|how many) ()(${TASKS}) (?:are (?:there|left)|do we have|are (?:there|still) (?:left|to do)|are still left|do we (?:still )?(?:have|need) (?:left|to do)|are on the list|need(?:s)? (?:doing|to be done))(?: left| to do| today)?${FOR}$`));
+  // "What chores are left for the family?": the same as "the family chores". "For today" or "for us" names no list.
+  if (task?.[3] === "tomorrow") return undefined;
+  const whose = task && (task[1] || (task[3] && !FOR_NOBODY.has(task[3]) ? task[3] : ""));
+  if (task && whose !== "my" && !(task[3] && task[1]) && !(whose && SMALL.has(whose))) return { kind: "tasks", tool: "task_list", args: whose || /^chore/.test(task[2]) ? { list: `${whose ? `${whose} ` : ""}${task[2]}` } : {}, ...(whose ? { name: whose } : {}) };
   const item = q.match(/^(?:is|are|do we have) (?:there )?(?:any )?(.+?) (?:already )?on (?:the|our) (?:grocery |shopping )?list$/) ?? q.match(/^do we need (?:any |more |any more )?(?!to\b|an? )(.+)$/);
   if (item && !/\b(?:and|or|anything|something|on|for|to|at)\b/.test(item[1])) {
     const words = wordsOf(item[1]).filter((w) => !SMALL.has(w));

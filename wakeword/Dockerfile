@@ -19,7 +19,7 @@ WORKDIR /app
 COPY requirements.txt fetch_models.py ./
 RUN pip install --no-deps -r requirements.txt && python fetch_models.py /app
 
-COPY engines.py server.py verify.py common_en.txt wake_words.example.txt ./
+COPY engines.py server.py verify.py confirm.py common_en.txt wake_words.example.txt ./
 
 RUN useradd --system --uid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin wake \
  && mkdir -p /config && chown wake /config
