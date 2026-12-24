@@ -10,16 +10,17 @@ FAITH is the family's assistant: a server, a web app, a Home Assistant integrati
 - Handoff share: `threads/ha-instant-updates.md`, `faith-device-setup.md`, `faith-spoken-answers.md`, `hey-faith-and-ha-model.md`, `esp32-voice-nodes.md`, `rewards-and-money.md`.
 
 ## Where things stand
-- **`main` is ahead of what runs live, and safe to build from with Wizard's OK.** PR 18 (tablet work, with PRs 20 and 21) was merged on 2026-12-24. The live code is branch `handoff/faith-live-20261224`.
-- On `main` but not live: the Android home screen widgets, the newest spoken-answer fixes and newer docs.
-- PR 14: a fixed tool list for the small model, and a second wake word check. Open.
+- **What runs live since 2026-12-24 is `main` at `37305b8`** (PRs 12, 14, 16 and 18 to 21), plus one Dockerfile line that is in PR 22.
+- **Merge PR 22 before the next build from `main`.** Without it the image misses `wakeword/confirm.py` and wake words don't start.
+- `lean.tools` (a fixed tool list for the small model) is on in the live setup.
 - PR 17 and branch `rewards`: points, edits that ask first, money view on a tablet. Wizard wants this kept **out of main**. `rewards` has PR 17 and PR 18, but may lack the newest `main`.
 - The small model stays Gemma 4 E2B for now. LFM3-VL-2B, Wizard's pick to follow it, still lost to E2B on FAITH's own test requests on 2026-12-24.
 
 ## Next steps
 - Have someone try the voice fixes by voice: list changes, "this coming week", tomorrow's weather.
-- Rebuild live from `main` when Wizard agrees.
-- Merge PR 14 (Wizard's yes), then turn on `lean.tools` with E2B. Train LFM3-VL-2B only when the graphics cards are safe, and switch only if it beats E2B in `server/scripts/eval.ts`.
+- Merge PR 22 (Wizard's yes).
+- The small model often offers to check tasks and chores instead of checking. Give those direct answers in code, as for groceries and weather, and send a warm-up question after a restart.
+- Train LFM3-VL-2B only when the graphics cards are safe, and switch only if it beats E2B in `server/scripts/eval.ts`.
 - Record 20 to 50 real samples per person to improve the wake word.
 
 ## Build and check
