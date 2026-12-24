@@ -20,6 +20,8 @@ export class Voices {
     db.exec("CREATE TABLE IF NOT EXISTS voiceprints (person_id TEXT PRIMARY KEY, sum TEXT NOT NULL, samples INTEGER NOT NULL, updated_at INTEGER NOT NULL)");
   }
   enabled() { return !!this.cfg().voice_id; }
+  /** Someone has taught FAITH their voice. Until then nobody can be recognised, so nobody should wait for the check. */
+  taught() { return this.enabled() && !!this.db.prepare("SELECT 1 FROM voiceprints LIMIT 1").get(); }
 
   async embed(audio: Buffer, mime: string): Promise<number[]> { return (await this.voiceprint(audio, mime)).embedding; }
 

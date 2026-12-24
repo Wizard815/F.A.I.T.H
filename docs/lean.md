@@ -47,6 +47,18 @@ lean:
 ```
 
 - The small model also hands over when it fails (not loaded, an error).
+- **Plain look-ups need no model at all.** "What's on the grocery list?", "what's the weather?", "what's on the calendar this week?", "what's happening on Christmas?" and "when is trash day?" are answered from the data (`server/src/harness/direct.ts`), with the same tokens. So are days said sideways ("the day after Christmas", "a week from Wednesday", "the 28th"), "do we need anything from the store?", "is there milk on the list?", rain and jacket questions, and a follow-up like "and the day after?". Anything worded another way goes to the small model, with the dates in the question already worked out for it. `lean.direct: false` turns this off.
+- **Some questions skip the small model.** Planning, choosing the best option and writing ("help me plan a party", "what's the best evening for a movie") go straight to the big one, by their words. A small model tends to answer those badly instead of handing them over. A plain change ("add milk") never skips.
+- **"I don't know" goes to the big model.** The small model's first sentence is held back. If it says it doesn't have the information, the big model answers and the person never sees the first try. This costs the big model's time when nobody knows the answer.
+- Running out of steps, or "I'll check that for you" without checking, goes to the big model too.
+- On the lean channels both models get the next two weeks of the calendars that view may see, a line a day. "When is trash day?" then needs no tool.
+- **Money on a shared screen** gets "sign in to FAITH" straight away. Without that, a model looked at the tasks and said there were no subscriptions.
+- **Plain list changes need no model either.** "Remove the milk and trash bags from the grocery list" and "add bread and eggs to the grocery list" are done item by item, through the same approval and action log as any change. A name that fits two things on the list, "everything", or a longer sentence goes to a model. When nothing named is on the screen's own list but all of it is on the one other list it may use, that list is changed, and the answer says which.
+- **Task lists** work the same way when the group has a `task_list`: "what's on the task list?", "add wash and fold the towels to the to-do list" (one task, never split), "check off vacuum on the tasks list". "We need milk" and "we're out of eggs" go on the grocery list. "What's next?" is the next event.
+- **Read aloud** (`voice`), an answer loses its bullets, asterisks and links, also while it streams. A model is asked for 40 words at most, and a long calendar look-up names the first five things and how many more there are.
+- **A list by its name** ("what's in the family groceries?") is that list. A group's screen can only open another group's own list when `groups[].also_lists` names it.
+- **"I've added it" has to be true.** If no tool changed anything, the small model's claim is held back and the big model takes over. With `escalate: false`, the model is told once and then FAITH says plainly that nothing changed. Out of steps, it gets one last call without tools to say what it found.
+- The small model gets the next seven days with their dates, so it doesn't work out weekdays itself.
 - `ask_bigger_model` takes one of the `max_tools` places.
 - **Never twice for a change.** Once the small model has changed something, or a change waits for a Yes or an approval, it can't hand over. It finishes the job itself.
 - FAITH's log line `turn timing` has `handed_over` with the small model's reason.
@@ -64,6 +76,7 @@ Run it in Argos like any other model, then name it in `lean.model`.
 ## What goes wrong
 
 - **The answer uses the wrong tool or none.** Raise `max_tools` a little (10-12), or put the tool in `lean.always`. With `model.embed_model` set, the shortlist is picked by meaning, which helps a lot more than adding tools.
+- **It says it has no weather.** Set `board.weather_entity` (like `weather.home`): that gives FAITH a small `board_weather` tool. If `roles.household.connectors` is set, add `board` to it, or the shared screens never get the tool. Without it the small model has to read Home Assistant's whole list of devices.
 - **It forgets what was said three questions ago.** That's `history_messages`. Each message costs the small model reading time; 6 is a trade.
 - **The answer is slow anyway.** Check that `lean.model` names a model Argos really serves, and that it isn't swapping models for every request (`parallel`, Argos's groups).
 - **A big job on a small model.** Lean mode doesn't make a small model good at long jobs (a week's meal plan, a receipt with 40 lines). Keep those channels on the big model.

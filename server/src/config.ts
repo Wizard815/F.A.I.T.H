@@ -219,8 +219,14 @@ export type HubDevice = {
  *  guest policy: only the sources listed in roles.guest.connectors, only with the group's own token
  *  (group_token_env; never the household's), and no changes. */
 /** shopping_list: this group's own list (a todo.* in the homeassistant connector's shopping_lists). On a
- *  screen bound to the group, "the grocery list" means it (Kiosk 1 = Household groceries, not Mealie's). */
-export type Group = { id: string; name: string; members: string[]; guest?: boolean; shopping_list?: string };
+ *  screen bound to the group, "the grocery list" means it (Kiosk 1 = Household groceries, not Mealie's).
+ *  also_lists: other groups' lists this screen may use when they're asked for by name ("the family groceries" on Kiosk 1).
+ *  Any other group's own list is refused there.
+ *  calendars: the only calendars that screen shows (from the homeassistant connector's calendars), a private one too if it's named.
+ *  chore_lists: todo.* lists that screen shows as its chores, instead of ALLGlance's.
+ *  task_list: the todo.* list "the task list", "the to-do list" or "the chores" means on its screens (its own, like own_lists).
+ *  own_lists: other todo.* lists (the couple's tasks) that no other group's screen may open. */
+export type Group = { id: string; name: string; members: string[]; guest?: boolean; shopping_list?: string; also_lists?: string[]; own_lists?: string[]; task_list?: string; calendars?: string[]; chore_lists?: string[] };
 
 export type Card = { id: string; title: string; tool?: string; args?: Record<string, unknown>; who: "anyone" | "person" | "household"; people?: string[]; roles?: PolicyName[]; builtin?: "today" | "chores" | "meals" | "shopping" | "home" | "approvals" };
 
@@ -238,7 +244,9 @@ export type Config = {
   tags: { apps: string[]; places: string[]; ha_areas: boolean };
   lean: { channels: string[]; model?: string; max_tools: number; always: string[]; history_messages: number; context_chars: number; max_rounds: number; describe_chars: number;
     /** With lean.model set: the small model answers first and hands a bigger question to model.model (docs/lean.md). */
-    escalate: boolean };
+    escalate: boolean;
+    /** Plain look-ups (the grocery list, the weather, what's on a day) are answered from the data, without a model. */
+    direct: boolean };
   model: { base_url: string; model: string; vision_model?: string; embed_model?: string; api_key_env?: string; max_rounds: number; temperature?: number; history_messages: number; context_chars: number; timeout_s: number;
     /** A chat answer that takes longer is a bigger job: "I'll send it when it's done", and it carries on (0 = always wait). */
     answer_within_s: number;
@@ -252,7 +260,7 @@ export type Config = {
   connectors: Connector[];
   hub: { idle_seconds: number; away_seconds: number; max_idle_seconds: number; max_hours: number; new_face_signs_out: boolean; show_people_to_unpaired: boolean; pin_on_personal_devices: boolean; devices: HubDevice[] };
   personal: { idle_days: number; max_days: number };
-  voice: { confirm_on_voice: boolean; stt_model: string; tts_model: string; tts_voice: string; speak_replies: boolean;
+  voice: { confirm_on_voice: boolean; stt_model: string; /** What people speak to it, sent to speech-to-text ("en"); "auto" lets the model work it out. */ language: string; tts_model: string; tts_voice: string; speak_replies: boolean;
     /** Spoken requests (HA Assist) wait less: a bigger job says so and goes to the person's chat and phone. */
     answer_within_s: number };
   dashboard: { entities: string[]; cards: Card[] };
@@ -438,7 +446,7 @@ function parseLean(l: any = {}, env: NodeJS.ProcessEnv = {}): Config["lean"] {
   const whole = (v: unknown, d: number, min: number) => Math.max(min, Math.floor(num(v, d)));
   return { channels, model: l.model ? String(l.model) : undefined, max_tools: whole(l.max_tools, 8, 1), always: list(l.always),
     history_messages: whole(l.history_messages, 6, 0), context_chars: whole(l.context_chars, 1200, 0), max_rounds: whole(l.max_rounds, 3, 1),
-    describe_chars: whole(l.describe_chars, 140, 40), escalate: bool(l.escalate, true) };
+    describe_chars: whole(l.describe_chars, 140, 40), escalate: bool(l.escalate, true), direct: bool(l.direct, true) };
 }
 const ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
@@ -566,7 +574,18 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
       const lists = (connectors.find((c) => c.type === "homeassistant") as any)?.shopping_lists ?? [];
       if (!lists.includes(shop)) throw new ConfigError(`groups.${id}.shopping_list: "${shop}" isn't in the homeassistant connector's shopping_lists (${lists.join(", ") || "none"}). Add it there too.`);
     }
-    return { id, name: str(g.name, id), members, ...(guest ? { guest } : {}), ...(shop ? { shopping_list: shop } : {}) };
+    const also = list(g.also_lists), shops = (connectors.find((c) => c.type === "homeassistant") as any)?.shopping_lists ?? [], noList = also.find((e) => !shops.includes(e));
+    if (noList) throw new ConfigError(`groups.${id}.also_lists: "${noList}" isn't in the homeassistant connector's shopping_lists (${shops.join(", ") || "none"}). Add it there too.`);
+    const cals = g.calendars != null ? list(g.calendars) : undefined, known = ((connectors.find((c) => c.type === "homeassistant") as any)?.calendars ?? []).map((c: WallCalendar) => c.entity);
+    const noCal = cals?.find((e) => !known.includes(e));
+    if (noCal) throw new ConfigError(`groups.${id}.calendars: "${noCal}" isn't in the homeassistant connector's calendars (${known.join(", ") || "none"}). Add it there too.`);
+    const chores = g.chore_lists != null ? list(g.chore_lists) : undefined, badChore = chores?.find((e) => !/^todo\.[a-z0-9_]+$/.test(e));
+    if (badChore) throw new ConfigError(`groups.${id}.chore_lists: "${badChore}" isn't a to-do list (todo.family_chores).`);
+    const owns = list(g.own_lists), badOwn = owns.find((e) => !/^todo\.[a-z0-9_]+$/.test(e));
+    if (badOwn) throw new ConfigError(`groups.${id}.own_lists: "${badOwn}" isn't a to-do list (todo.household_tasks).`);
+    const task = g.task_list != null ? str(g.task_list).trim() : undefined;
+    if (task !== undefined && !/^todo\.[a-z0-9_]+$/.test(task)) throw new ConfigError(`groups.${id}.task_list: "${task}" isn't a to-do list (todo.household_tasks).`);
+    return { id, name: str(g.name, id), members, ...(guest ? { guest } : {}), ...(shop ? { shopping_list: shop } : {}), ...(also.length ? { also_lists: also } : {}), ...(owns.length ? { own_lists: owns } : {}), ...(task ? { task_list: task } : {}), ...(cals ? { calendars: cals } : {}), ...(chores ? { chore_lists: chores } : {}) };
   });
   const dupG = groups.map((g) => g.id).find((id, i, a) => a.indexOf(id) !== i);
   if (dupG) throw new ConfigError(`Two groups have the id "${dupG}".`);
@@ -664,7 +683,7 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
       show_people_to_unpaired: bool(h.show_people_to_unpaired, false), pin_on_personal_devices: bool(h.pin_on_personal_devices, false), devices },
     personal: { idle_days: num(raw.personal?.idle_days, 14), max_days: num(raw.personal?.max_days, 30) },
     memory: { file_conversations: bool(raw.memory?.file_conversations, true) },
-    voice: { confirm_on_voice: bool(raw.voice?.confirm_on_voice, false), stt_model: str(raw.voice?.stt_model, "whisper"), tts_model: str(raw.voice?.tts_model, "tts"), tts_voice: str(raw.voice?.tts_voice, ""), speak_replies: bool(raw.voice?.speak_replies, false), answer_within_s: Math.max(0, num(raw.voice?.answer_within_s, 10)) },
+    voice: { confirm_on_voice: bool(raw.voice?.confirm_on_voice, false), stt_model: str(raw.voice?.stt_model, "whisper"), language: str(raw.voice?.language, list(raw.wyoming?.languages)[0] ?? "en").toLowerCase().split("-")[0], tts_model: str(raw.voice?.tts_model, "tts"), tts_voice: str(raw.voice?.tts_voice, ""), speak_replies: bool(raw.voice?.speak_replies, false), answer_within_s: Math.max(0, num(raw.voice?.answer_within_s, 10)) },
     dashboard: { entities: list(d.entities), cards },
     apps, approvals: { approvers, ttl_hours: num(ap.ttl_hours, 24) },
     embed: { allow_from: list(raw.embed?.allow_from), cookie_samesite: samesite as Config["embed"]["cookie_samesite"] },

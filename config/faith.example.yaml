@@ -62,6 +62,12 @@ people:
 #   - id: household
 #     name: Household
 #     members: [wizard, partner]
+#     shopping_list: todo.household_groceries                    # "the grocery list" on this group's screens
+#     calendars: [calendar.household]                            # the only calendars its screens show (default: all that aren't private)
+#     chore_lists: [todo.household_chores, todo.family_chores]   # its screens' chores, instead of ALLGlance's
+#     also_lists: [todo.family_groceries]   # another group's list this screen may open when asked by name ("the family groceries")
+#     task_list: todo.household_tasks       # "the task list" on this group's screens
+#     own_lists: [todo.household_projects]   # other lists only this group's screens may open
 
 # What each role may do (the table: docs/setup.md, "Who can do what"). admin and parent allow
 # everything their tokens can reach. Each field you set replaces that role's default.
@@ -279,6 +285,7 @@ voice:
   confirm_on_voice: false        # locks etc. by voice need a screen unless this is true
   answer_within_s: 10            # spoken requests: a bigger job says so and goes to the person's chat and phone
   # stt_model: whisper           # Argos model names for speech-to-text and text-to-speech
+  # language: en                # what people speak; sent to speech-to-text (auto: let the model guess)
   # tts_model: tts
 
 # Every source is checked on a schedule; the parents get one message when one goes down

@@ -3,7 +3,7 @@ import type { Db } from "./db.js";
 import type { Registry } from "./connectors/registry.js";
 import type { Tool } from "./connectors/types.js";
 import { newId } from "./secrets.js";
-import { speakerLabel, type Caller, type Channel } from "./scope.js";
+import { groupOf, speakerLabel, type Caller, type Channel } from "./scope.js";
 
 export class ApprovalError extends Error { constructor(public status: number, message: string) { super(message); } }
 
@@ -30,7 +30,8 @@ export class Approvals {
     db.exec(`CREATE TABLE IF NOT EXISTS requests (
       id TEXT PRIMARY KEY, tool TEXT NOT NULL, args TEXT NOT NULL, summary TEXT NOT NULL,
       requested_by TEXT NOT NULL, channel TEXT NOT NULL, device_id TEXT, conversation_id TEXT,
-      status TEXT NOT NULL, created_at INTEGER NOT NULL, decided_by TEXT, decided_at INTEGER, result TEXT, overruled INTEGER NOT NULL DEFAULT 0)`);
+      status TEXT NOT NULL, created_at INTEGER NOT NULL, decided_by TEXT, decided_at INTEGER, result TEXT, overruled INTEGER NOT NULL DEFAULT 0, group_id TEXT)`);
+    if (!(db.prepare("PRAGMA table_info(requests)").all() as any[]).some((c) => c.name === "group_id")) db.exec("ALTER TABLE requests ADD COLUMN group_id TEXT");
   }
 
   explain(t: Tool, args: any) {
@@ -41,8 +42,8 @@ export class Approvals {
 
   create(c: Caller, t: Tool, args: any, conversationId?: string) {
     const id = newId(), summary = this.explain(t, args);
-    this.db.prepare("INSERT INTO requests (id, tool, args, summary, requested_by, channel, device_id, conversation_id, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)")
-      .run(id, t.name, JSON.stringify(args ?? {}), summary, speakerLabel(c) ?? c.label, c.channel, c.deviceId ?? null, conversationId ?? null, this.now());
+    this.db.prepare("INSERT INTO requests (id, tool, args, summary, requested_by, channel, device_id, conversation_id, group_id, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)")
+      .run(id, t.name, JSON.stringify(args ?? {}), summary, speakerLabel(c) ?? c.label, c.channel, c.deviceId ?? null, conversationId ?? null, c.group ?? null, this.now());
     const r = this.row(id);
     if (r) this.emit({ kind: "created", request: r, channel: c.channel, device_id: c.deviceId ?? null });
     return { id, summary };
@@ -54,13 +55,17 @@ export class Approvals {
   canApprove(c: Caller) {
     return c.scope.kind === "person" && (c.channel === "hub" || c.channel === "personal" || c.channel === "mattermost" || c.channel === "ha") && this.cfg().approvals.approvers.includes(c.scope.person.role);
   }
-  pendingCount() { this.expire(); return Number((this.db.prepare("SELECT COUNT(*) AS n FROM requests WHERE status = 'pending'").get() as any).n); }
+  pendingCount(c?: Caller) { return this.list(c).filter((r) => r.status === "pending").length; }
 
   /** Waiting requests and the last day's decisions. Anyone can see their summaries
-   *  (they come from the shared view, so nothing private is in them). */
-  list(): Request[] {
+   *  (they come from the shared view, so nothing private is in them), except on a shared screen:
+   *  there, only requests made for the same group (the relatives' tablet never shows what the couple's
+   *  kitchen screen asked for). Someone signed in, and `list()` without a caller, get them all. */
+  list(c?: Caller): Request[] {
     this.expire();
-    return (this.db.prepare("SELECT * FROM requests WHERE status = 'pending' OR created_at > ? ORDER BY created_at DESC LIMIT 50").all(this.now() - 86400_000) as any[])
+    const screen = c?.scope.kind === "household" && !c.audience;
+    return (this.db.prepare(`SELECT * FROM requests WHERE (status = 'pending' OR created_at > ?) ${screen ? "AND group_id IS ?" : ""} ORDER BY created_at DESC LIMIT 50`)
+      .all(this.now() - 86400_000, ...(screen ? [c!.group ?? null] : [])) as any[])
       .map((r) => ({ id: r.id, summary: r.summary, tool: r.tool, requested_by: r.requested_by, requested_at: r.created_at, status: r.status, decided_by: r.decided_by, decided_at: r.decided_at, result: r.result, overruled: !!r.overruled }));
   }
 
@@ -100,8 +105,8 @@ export class Approvals {
       const r = this.row(id); if (r) this.emit({ kind: "decided", request: r, channel: row.channel, device_id: row.device_id, text });
       return { ok: true, status: "denied" as const, text: `Denied: ${row.summary}.` };
     }
-    // Run it as the household asked for it: the household's tools and tokens.
-    const asker: Caller = { scope: { kind: "household" }, channel: row.channel as Channel, deviceId: row.device_id ?? undefined, label: row.requested_by };
+    // Run it as the household asked for it: the household's tools and tokens, for the same group (its own grocery list).
+    const asker: Caller = { scope: { kind: "household" }, ...groupOf(this.cfg(), row.group_id ?? undefined), channel: row.channel as Channel, deviceId: row.device_id ?? undefined, label: row.requested_by };
     const set = await this.registry.toolsFor(asker);
     const t = set.tools.find((x) => x.name === row.tool);
     let ok = false, result: string;
