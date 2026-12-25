@@ -151,7 +151,8 @@ fun SignIn(store: Store, note: String = "", done: () -> Unit) {
             scope.launch {
                 try {
                     val r = withContext(Dispatchers.IO) { FaithApi(url, null).signIn(person, password, Build.MODEL ?: "phone") }
-                    store.baseUrl = url; store.token = r.getString("token"); store.clientName = r.optString("name")
+                    val key = r.optString("token").ifBlank { throw FaithError("Something answered at that address, but it isn't FAITH.") }
+                    store.baseUrl = url; store.token = key; store.clientName = r.optString("name")
                     store.personName = r.optJSONObject("person")?.optString("name") ?: person
                     store.inboxLast = 0; password = ""
                     done()
@@ -270,7 +271,7 @@ fun ShownPhotos(photos: List<Shown>, thumbs: Map<String, ImageBitmap>) {
     Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         photos.take(8).forEach { p ->
             Box(Modifier.size(88.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-                .clickable(enabled = p.link != null, onClickLabel = "Open in Immich") { p.link?.let { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } }
+                .clickable(enabled = p.link != null, onClickLabel = "Open in Immich") { p.link?.let { try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } catch (_: android.content.ActivityNotFoundException) { /* no browser */ } } }
                 .semantics { contentDescription = p.label }) {
                 thumbs[p.id]?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
                 if (p.kind == "video") Text("Video", fontSize = 11.sp, color = Color.White, modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).background(Color(0x99000000), RoundedCornerShape(8.dp)).padding(horizontal = 6.dp))
