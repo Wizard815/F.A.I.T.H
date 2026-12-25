@@ -120,3 +120,22 @@ test("Overseer reads the action log with an admin's person token; nobody else's 
   assert.equal((await A.app.inject({ url: "/api/admin/audit", headers: as(house) })).statusCode, 401);
   assert.equal((await A.app.inject({ url: "/api/admin/devices", headers: as(admin) })).statusCode, 401, "the token reads the log, not the rest of the admin console");
 });
+
+test("an action-log token reads the action log and nothing else: no /mcp, no faith_ask, no chat, no admin", async () => {
+  const log = A.auth.addToken("audit", "overseer-log");
+  assert.match(log, /^faudit_/);
+  const r = await A.app.inject({ url: "/api/admin/audit", headers: as(log) });
+  assert.equal(r.statusCode, 200, r.body);
+  assert.ok(Array.isArray(r.json()));
+  const mcp = (body: any) => A.app.inject({ method: "POST", url: "/mcp", headers: { ...as(log), accept: "application/json, text/event-stream" }, payload: body });
+  assert.equal((await mcp({ jsonrpc: "2.0", id: 1, method: "tools/list" })).statusCode, 401, "no tools at all");
+  assert.equal((await mcp({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "faith_ask", arguments: { question: "what's in my bank account?" } } })).statusCode, 401, "can't ask FAITH");
+  assert.equal((await A.app.inject({ method: "POST", url: "/v1/chat/completions", headers: as(log), payload: { model: "faith", messages: [{ role: "user", content: "balances?" }] } })).statusCode, 401, "can't chat");
+  assert.equal((await A.app.inject({ url: "/v1/models", headers: as(log) })).statusCode, 401);
+  for (const url of ["/api/me", "/api/admin/tokens", "/api/admin/devices"]) assert.equal((await A.app.inject({ url, headers: as(log) })).statusCode, 401, url);
+  assert.equal((await A.app.inject({ method: "POST", url: "/api/chat", headers: as(log), payload: { text: "balances?" } })).statusCode, 401);
+  assert.equal(A.auth.tokens().find((t: any) => t.name === "overseer-log").kind, "audit");
+  assert.ok(A.auth.revokeToken("overseer-log"));
+  assert.equal((await A.app.inject({ url: "/api/admin/audit", headers: as(log) })).statusCode, 401, "revoked");
+  assert.throws(() => A.auth.addToken("bogus" as any, "x"), /Token kinds/);
+});

@@ -96,3 +96,22 @@ test("an own-tools token gets only FAITH's own tools and faith_ask; an all token
   assert.equal(A.auth.tokens().find((t) => t.name === "wizard-hermes")?.tools, "all");
   assert.throws(() => A.auth.addToken("ha", "ha-own", undefined, "own"), /Only household and person/);
 });
+
+test("faith_ask and /v1/chat/completions are narrowed like the tools: a question in plain words can't reach a source the token or link leaves out", async () => {
+  const offered = async (ask: () => Promise<unknown>) => {
+    const before = model.calls.length;
+    await ask();
+    const sent = model.calls.slice(before);
+    assert.ok(sent.length, "the model was asked");
+    return [...new Set(sent.flatMap((r: any) => (r.tools || []).map((t: any) => t.function?.name)))] as string[];
+  };
+  const wikiIn = (names: string[]) => names.some((n) => n.startsWith("wiki_"));
+  const own = A.auth.addToken("person", "wizard-own-ask", "wizard", "own");
+  assert.ok(wikiIn(await offered(() => new McpClient(url, wiz).call("faith_ask", { question: "find my gift ideas note" }))), "an all token's faith_ask has every source");
+  assert.ok(!wikiIn(await offered(() => new McpClient(url, own).call("faith_ask", { question: "find my gift ideas note" }))), "own token: no passed-on sources in faith_ask");
+  assert.ok(!wikiIn(await offered(() => new McpClient(url + "?skip=wiki", wiz).call("faith_ask", { question: "find my gift ideas note" }))), "?skip= holds in faith_ask");
+  assert.ok(!wikiIn(await offered(() => new McpClient(url + "?skip_tools=wiki_*", wiz).call("faith_ask", { question: "find my gift ideas note" }))), "?skip_tools= holds in faith_ask");
+  const v1 = (tok: string) => A.app.inject({ method: "POST", url: "/v1/chat/completions", headers: { authorization: `Bearer ${tok}` }, payload: { model: "faith", messages: [{ role: "user", content: "find my gift ideas note" }] } });
+  assert.ok(!wikiIn(await offered(() => v1(own))), "own token: none on /v1/chat/completions either");
+  assert.ok(wikiIn(await offered(() => v1(wiz))));
+});
