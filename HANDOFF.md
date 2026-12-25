@@ -12,7 +12,7 @@ FAITH is the family's assistant: a server, a web app, a Home Assistant integrati
 ## Where things stand
 - **`main` is the branch to build from.** Live since the evening of 2026-12-24 is `main` at `200d7f2` (PRs up to 24). `main` also has PR 25, an Android fix.
 - `lean.tools` (a fixed tool list for the small model) is on in the live setup.
-- PR 17 and branch `rewards`: points, edits that ask first, money view on a tablet. Wizard wants this kept **out of main**. `rewards` has PR 17 and PR 18, but may lack the newest `main`.
+- Branch `moneyandpoints`: points, edits that ask first, money view on a tablet. Wizard wants FAITH's part kept **out of main** (PR 17 is closed). The ALLGlance, Coinpile and bank connector parts are in their `main`.
 - The small model stays Gemma 4 E2B for now. LFM3-VL-2B, Wizard's pick to follow it, still lost to E2B on FAITH's own test requests on 2026-12-24.
 
 ## Next steps
