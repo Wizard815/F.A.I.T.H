@@ -125,7 +125,8 @@ async function main(argv: string[]) {
         else if (a === "person") token = auth.addToken("person", c, person(b).id, own ? "own" : "all");
         else if (a === "omi") token = auth.addToken("omi", c, person(b).id);
         else if (a === "client") token = auth.addToken("client", c, person(b).id);
-        else throw new AuthError(400, "faith token add household <name> [--own] | person <person> <name> [--own] | ha <name> | omi <person> <name> | client <person> <name>");
+        else if (a === "audit") token = auth.addToken("audit", b);
+        else throw new AuthError(400, "faith token add household <name> [--own] | person <person> <name> [--own] | ha <name> | omi <person> <name> | client <person> <name> | audit <name>");
         console.log(`${token}\nShown once. FAITH keeps only its hash.`);
         return 0;
       }

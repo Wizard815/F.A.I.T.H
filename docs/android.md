@@ -78,7 +78,7 @@ The APK is `android/app/build/outputs/apk/debug/app-debug.apk`. Copy it to the p
 
 ## On the phone
 
-- FAITH's address is usually `http://<server>:8097` on the home Wi-Fi. The app allows plain http for that. Outside the house, use your reverse proxy's `https://` address.
+- FAITH's address is usually `http://<server>:8097` on the home Wi-Fi. The app allows plain http for that. Outside the house, use your reverse proxy's `https://` address. That only works if the proxy lets the app reach `/api/` without its own login page: behind Authentik, the app says the address sends it to a web login page, and you need the home address (or a VPN).
 - Every person needs a FAITH password to sign in (FAITH's admin page → People → Set).
 - Children can use it. FAITH's rules for children still apply.
 - Home screen widgets: long-press the home screen → Widgets → FAITH, then pick one ([docs/widgets.md](widgets.md)).

@@ -22,6 +22,7 @@ from contextlib import AsyncExitStack
 from functools import partial
 from pathlib import Path
 
+from confirm import Confirmer, Recent, confirmer_from_env
 from engines import RATE, Features, Spotter, TrainedStream, Word, missing_words, parse_words
 
 log = logging.getLogger("wakeword")
@@ -39,7 +40,8 @@ class Library:
     again when it changes, so a new wake word works on the next stream."""
 
     def __init__(self, words_file: Path, vosk_dir: Path, models_dir: Path, features_dir: Path, common_file: Path,
-                 min_confidence: float, threshold: float, fallback: str = ""):
+                 min_confidence: float, threshold: float, fallback: str = "", confirmer: Confirmer | None = None):
+        self.confirmer = confirmer
         self.words_file, self.vosk_dir, self.models_dir, self.features_dir = words_file, vosk_dir, models_dir, features_dir
         self.min_confidence, self.threshold, self.fallback = min_confidence, threshold, fallback
         self.common = [w for line in common_file.read_text().splitlines() if not line.startswith("#") for w in line.split()]
@@ -123,13 +125,19 @@ class Listener:
         self.trained = TrainedStream(lib.features(), [(w, *lib.trained(w)) for w in trained], lib.threshold) if trained else None
         self.heard_ms = 0.0
         self.quiet_until = 0.0
+        self.confirmer = lib.confirmer
+        self.recent = Recent(lib.confirmer.clip_ms) if lib.confirmer else None
 
     def feed(self, pcm: bytes) -> Word | None:
         self.heard_ms += len(pcm) / (RATE * 2) * 1000
+        if self.recent:
+            self.recent.add(pcm)
         hits = [e.feed(pcm) for e in (self.spotter, self.trained) if e]
         hit = next((h for h in hits if h), None)
         if hit and self.heard_ms >= self.quiet_until:
             self.quiet_until = self.heard_ms + self.QUIET_AFTER_MS
+            if self.confirmer and self.recent and not self.confirmer.confirms(self.recent.clip(), [hit.phrase]):
+                return None
             return hit
         return None
 
@@ -247,6 +255,7 @@ def library_from_env() -> Library:
         min_confidence=float(env("WAKE_MIN_CONFIDENCE", "0.9")),
         threshold=float(env("WAKE_THRESHOLD", "0.5")),
         fallback=env("WAKE_WORDS", "hey faith"),
+        confirmer=confirmer_from_env(env),
     )
 
 

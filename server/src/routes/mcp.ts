@@ -3,7 +3,6 @@ import type { Agent } from "../harness/agent.js";
 import type { Registry } from "../connectors/registry.js";
 import type { Caller } from "../scope.js";
 import { AuthError } from "../auth/sessions.js";
-import { anyGlob } from "../config.js";
 
 type Ctx = { agent: Agent; registry: Registry; apiCaller: (req: FastifyRequest) => Caller & { apiKind?: string; mcpTools?: string }; name: () => string };
 
@@ -18,14 +17,15 @@ type Ctx = { agent: Agent; registry: Registry; apiCaller: (req: FastifyRequest) 
  *  - An "own" token (`faith token add ... --own`) gets only the tools written
  *    for FAITH (shopping, calendar, meals, photos, inventory, boards...) and
  *    faith_ask, none passed straight on from MCP servers or HA's Assist list;
- *    an "all" token is the one-stop link to every source.
+ *    an "all" token is the one-stop link to every source. faith_ask is narrowed
+ *    the same way: the whole turn runs with the link's sources only.
  *  - The link can only narrow what it offers: `?connectors=faith,wiki` keeps
  *    those sources' tools, `?skip=homeassistant` drops some, `?connectors=none`
  *    leaves faith_ask alone, `?skip_tools=wiki_search,ha_*` drops single tools (globs). A client that already has Home Assistant or the
  *    wiki as its own MCP server doesn't need FAITH's copies (README, "FAITH as
  *    an MCP server"). A tool the link leaves out can't be called through it. */
 export function registerMcpRoutes(app: FastifyInstance, x: Ctx) {
-  const ASK = { name: "faith_ask", description: "Ask FAITH, the family's assistant, a question or give it a job in plain words. It uses all of its own sources (calendar, wiki, the house, meals, shopping) and answers in text.",
+  const ASK = { name: "faith_ask", description: "Ask FAITH, the family's assistant, a question or give it a job in plain words. It uses the sources this link offers (calendar, wiki, the house, meals, shopping) and answers in text.",
     inputSchema: { type: "object", properties: { question: { type: "string" } }, required: ["question"], additionalProperties: false }, annotations: { readOnlyHint: false } };
 
   const who = (req: FastifyRequest) => {
@@ -42,10 +42,13 @@ export function registerMcpRoutes(app: FastifyInstance, x: Ctx) {
     const only = q.connectors === undefined ? null : ids(q.connectors).filter((x) => x !== "none");
     return { only, skip: ids(q.skip), skipTools: ids(q.skip_tools), own: false };
   };
-  const offered = (p: Pick, connector: string) => (!p.only || p.only.includes(connector)) && !p.skip.includes(connector);
-  const toolsFor = async (c: Caller, p: Pick) => (await x.registry.toolsFor(c)).tools.filter((t) => offered(p, t.connector) && !anyGlob(p.skipTools, t.name.toLowerCase()) && !(p.own && t.passedOn));
+  /** The caller as this link narrows it. The registry applies `link` to every
+   *  tool list, so faith_ask (a whole turn) is narrowed the same as tools/call. */
+  const linked = (c: Caller, p: Pick): Caller => ({ ...c, link: { only: c.link?.only && p.only ? p.only.filter((i) => c.link!.only!.includes(i)) : (p.only ?? c.link?.only ?? null),
+    skip: [...(c.link?.skip ?? []), ...p.skip], skipTools: [...(c.link?.skipTools ?? []), ...p.skipTools], own: p.own || !!c.link?.own } });
+  const toolsFor = async (c: Caller) => (await x.registry.toolsFor(c)).tools;
 
-  const handle = async (c: Caller, m: any, p: Pick): Promise<any> => {
+  const handle = async (c: Caller, m: any): Promise<any> => {
     const ok = (result: unknown) => ({ jsonrpc: "2.0", id: m.id, result });
     const fail = (code: number, message: string) => ({ jsonrpc: "2.0", id: m.id, error: { code, message } });
     switch (m?.method) {
@@ -55,7 +58,7 @@ export function registerMcpRoutes(app: FastifyInstance, x: Ctx) {
           instructions: `${x.name()} is a family's assistant. Its tools act in the view of the token you use: a household token sees shared things only. Changes from the household view wait for a family member's approval.` });
       case "ping": return ok({});
       case "tools/list": {
-        const tools = await toolsFor(c, p);
+        const tools = await toolsFor(c);
         return ok({ tools: [ASK, ...tools.map((t) => ({ name: t.name, description: t.description + (t.approval ? " (A family member approves this first.)" : ""), inputSchema: t.parameters,
           annotations: { readOnlyHint: !t.write, ...(t.confirm && !t.edit ? { destructiveHint: true } : {}) } }))] });
       }
@@ -69,7 +72,7 @@ export function registerMcpRoutes(app: FastifyInstance, x: Ctx) {
             const r = await x.agent.turn({ caller: c, text: q });
             return ok({ content: [{ type: "text", text: r.text }] });
           }
-          if ((p.only || p.skip.length || p.skipTools.length || p.own) && !(await toolsFor(c, p)).some((t) => t.name === name))
+          if (!(await toolsFor(c)).some((t) => t.name === name))
             return ok({ content: [{ type: "text", text: `${name} isn't offered on this FAITH link. Check the link's ?connectors=, ?skip= or ?skip_tools=.` }], isError: true });
           const r = await x.agent.runTool(c, name, args);
           const out: any = r.out;
@@ -81,9 +84,9 @@ export function registerMcpRoutes(app: FastifyInstance, x: Ctx) {
   };
 
   app.post("/mcp", async (req, reply) => {
-    const c = who(req), p = { ...pickOf(req), own: c.mcpTools === "own" }, body: any = req.body;
+    const c0 = who(req), p = { ...pickOf(req), own: c0.mcpTools === "own" }, c = linked(c0, p), body: any = req.body;
     const msgs = Array.isArray(body) ? body : [body];
-    const answers = (await Promise.all(msgs.filter((m) => m && m.id !== undefined).map((m) => handle(c, m, p))));
+    const answers = (await Promise.all(msgs.filter((m) => m && m.id !== undefined).map((m) => handle(c, m))));
     if (!answers.length) return reply.status(202).send();
     return Array.isArray(body) ? answers : answers[0];
   });

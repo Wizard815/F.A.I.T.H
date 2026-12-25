@@ -14,6 +14,7 @@ FAITH is the family's front-end agent: one container (server + web app) and a Ho
 | `server/scripts/eval-live.ts` | the same idea against a real setup (`FAITH_CONFIG`), checking HA, Firefly and the wiki afterwards; it changes things, so use a test setup | `FAITH_CONFIG=… FAITH_DATA=… EVAL_VAULT=… node --import tsx server/scripts/eval-live.ts` |
 | `server/scripts/eval-projects.ts` | family projects against a real model: thread stages, throwaways, a private note that tries to leak into Family | `EVAL_MODEL_URL=… EVAL_MODEL=… node --import tsx server/scripts/eval-projects.ts`; after projects prompt or tool changes |
 | `server/scripts/eval-devices.ts` | "add the new light to bedroom 4" against a real model and a made-up house | `EVAL_MODEL_URL=… EVAL_MODEL=… EVAL_LEAN=1 node --import tsx server/scripts/eval-devices.ts`; after device set-up or lean changes |
+| `server/scripts/sft-lean.ts` | a training set for the small model: FAITH's lean prompt and tools, a made-up house, a local teacher model, right answers only ([docs/train-small-model.md](docs/train-small-model.md)) | `SFT_DRY=1 node --import tsx server/scripts/sft-lean.ts` |
 | `wakeword/` | wake words for HA's voice pipeline (Wyoming, Python): any phrase (Vosk) and trained openWakeWord models | `cd wakeword && python fetch_models.py --example && python -m pytest` (needs espeak-ng, ffmpeg) |
 | `esphome/` | firmware for ESP32 voice nodes with "Hey Faith" ([docs/voice-nodes.md](docs/voice-nodes.md)); `wakeword/verify.py` is their second check | `cd esphome && esphome config faith-voice-pe.yaml` (needs a `secrets.yaml`) |
 | `server/src/wyoming.ts` | speech-to-text for HA's voice pipeline (Wyoming), which also notes who spoke | `npm test`; HA's own client: see `docs/home-assistant.md` |
@@ -45,3 +46,5 @@ FAITH is the family's front-end agent: one container (server + web app) and a Ho
 - **Dependencies:** pin exact versions, at least two weeks old.
 - **New behaviour gets a test** against the fakes; security rules (scopes, roles, approvals, confirmations) especially.
 - Keep docs in plain, short sentences that say what goes wrong.
+
+Where the work stands and what is next (2026-12-24): [HANDOFF.md](HANDOFF.md).

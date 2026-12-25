@@ -505,7 +505,10 @@ export class Agent {
     // The tablets' questions ("when is trash day?"): what's coming up on the calendars this view may see is already there.
     const soon = leanOn(cfg, c, !!o.images?.length) && set.tools.some((t) => t.name === "calendar_events" && t.connector === this.registry.ha?.id) ? await this.comingUp(c) : undefined;
     const extra = [o.extraSystem, soon, tagged, memory && rememberLine(memory.name), goals && `What ${c.scope.kind === "person" ? c.scope.person.name : "they"} is working toward (their own goals file; keep it in mind, don't recite it):\n${goals}`, house && `How the house is set up (from Home Assistant):\n${house}`].filter(Boolean).join("\n\n") || undefined;
-    const promptOpts = { context: context?.text, contextAbout: context?.about, extra, home: this.homeLine?.(), bigger: small ? BIGGER : undefined };
+    // A small model gets today's context on the question, not in the system prompt: the context comes
+    // only with a conversation's first question, and a changed system prompt is read again in full.
+    const promptOpts = { context: lean ? undefined : context?.text, contextAbout: context?.about, extra, home: this.homeLine?.(), bigger: small ? BIGGER : undefined };
+    const leanContext = lean && context?.text ? `About ${context.about || "them"} today:\n${context.text}\n\n` : "";
     const system = lean ? leanPrompt(cfg, c, promptOpts) : systemPrompt(cfg, c, sources, promptOpts);
     const keepPast = cfg.lean.history_messages;
     const past = o.history ? (lean ? (keepPast ? o.history.slice(-keepPast) : []) : o.history) : this.history(conv.id, lean ? keepPast : undefined);
@@ -535,7 +538,7 @@ export class Agent {
     // The clock goes on this message, not the system prompt: then the prompt, the tools and the
     // history stay the same from one question to the next, and the model server reuses its cache.
     const dates = leanOn(cfg, c) ? dateNote(text, homeDay()) : undefined;
-    const timed = `${clockLine()}\n${dates ? dates + "\n" : ""}${c.channel === "voice" ? "[Read aloud: answer in one or two short sentences, 40 words at most. No lists. With many things, name the next few and say how many more.]\n" : ""}${text}`;
+    const timed = `${leanContext}${clockLine()}\n${dates ? dates + "\n" : ""}${c.channel === "voice" ? "[Read aloud: answer in one or two short sentences, 40 words at most. No lists. With many things, name the next few and say how many more.]\n" : ""}${text}`;
     const userMsg: Msg = images.length ? { role: "user", content: [{ type: "text", text: timed }, ...images.map((url) => ({ type: "image_url", image_url: { url } }))] } : { role: "user", content: timed };
     let photos: PhotoRef[] | undefined;
     const shows = (e: AgentEvent) => { if (e.type === "photos") photos = e.items; emit(e); };

@@ -59,6 +59,26 @@ test("a lean turn: the small model, a short prompt, a few tools with short descr
   assert.match(sys(lean), /spoken aloud/);
 });
 
+test("lean.tools: the same tools and the same system prompt on every turn, so the model server reuses its cache", async () => {
+  const keep = cfg;
+  cfg = base({ channels: ["voice"], model: "gemma-4-e2b", max_tools: 4, tools: ["weather_*", "house_thing_1", "garage_open"] });
+  try {
+    script = () => ({ content: "ok" });
+    const caller = { scope: { kind: "person" as const, person: wizard() }, channel: "voice" as const, label: "wizard", deviceId: "fixed" };
+    const n = model.calls.length;
+    const first = await A.agent.turn({ caller, text: "what's the weather today" });
+    await A.agent.turn({ caller, text: "open the garage door", conversationId: first.conversationId });
+    await A.agent.turn({ caller: { ...caller, deviceId: "fixed-2" }, text: "house thing number nine please" });
+    const calls = model.calls.slice(n), names = (c: any) => c.tools.map((t: any) => t.function.name);
+    assert.deepEqual(names(calls[0]).filter((x: string) => x !== "ask_bigger_model"), ["house_thing_1", "garage_open", "weather_today"], "exactly the listed tools, in the toolbox's order");
+    assert.deepEqual(names(calls[1]), names(calls[0]), "a different question: the same tools");
+    assert.deepEqual(names(calls[2]), names(calls[0]), "a new conversation: the same tools");
+    assert.equal(sys(calls[1]), sys(calls[0]), "the system prompt doesn't change between questions");
+    assert.equal(sys(calls[2]), sys(calls[0]), "or between conversations");
+    assert.deepEqual(parseConfig({ model: { base_url: "http://x" } }, {}).lean.tools, [], "off by default");
+  } finally { cfg = keep; }
+});
+
 test("a lean turn keeps a short memory", async () => {
   script = () => ({ content: "ok" });
   const caller = { scope: { kind: "person" as const, person: wizard() }, channel: "voice" as const, label: "wizard", deviceId: "mem" };

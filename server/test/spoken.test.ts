@@ -180,3 +180,9 @@ test("each screen has its own task list, and can't reach the other's; a copy of 
     assert.throws(() => parseConfig({ model: { base_url: model.url }, people: [{ id: "wizard", name: "Wizard", role: "admin" }], groups: [{ id: "g", members: ["wizard"], task_list: "tasks" }] }, {}), /task_list/);
   } finally { await B.app.close(); h.close(); }
 });
+
+test("\"put paper towels on the list\" goes on the grocery list; a task on \"the list\" goes to a model", () => {
+  assert.deepEqual(listChange("Put paper towels on the list."), { op: "add", whole: "paper towels", items: ["paper towels"] });
+  assert.deepEqual(listChange("add milk and eggs to our list"), { op: "add", whole: "milk and eggs", items: ["milk", "eggs"] });
+  for (const q of ["put call the plumber on the list", "add pay the water bill to the list", "put it on the list", "add something to the list"]) assert.equal(listChange(q), undefined, q);
+});

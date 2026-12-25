@@ -308,4 +308,4 @@ FAITH_AUTHENTIK_GATE_SECRET=<the secret the proxy sends>   # unset = off
 
 `faith token add household <name>` / `person <id> <name>` makes a token for FAITH's OpenAI-compatible endpoint (`/v1/chat/completions`, model `faith`). Omi, Open WebUI or a script can then talk to FAITH with that view's access and rules.
 
-Overseer reads FAITH's action log (`GET /api/admin/audit`) with an admin's person token: `faith token add person wizard overseer`. That token reads the log only. The rest of the admin console still needs the admin signed in, and a non-admin's token gets 403.
+Overseer reads FAITH's action log (`GET /api/admin/audit`) with an action log token: `faith token add audit overseer`. That token reads the log and nothing else. Don't use an admin's person token for Overseer: it reads the log too, but it also opens `/mcp`, `faith_ask` and `/v1/chat/completions` in the admin's view, private things and money included. A non-admin's person token gets 403 on the log.
