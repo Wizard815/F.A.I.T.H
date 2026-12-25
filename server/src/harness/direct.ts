@@ -4,13 +4,13 @@
  *  seconds or more. Only plain questions match; anything with more to it goes to a model. */
 
 export type Direct =
-  | { kind: "groceries"; tool: "shopping_list"; args: Record<string, unknown>; name?: string }
+  | { kind: "groceries"; tool: "shopping_list"; args: Record<string, unknown>; name?: string; count?: boolean }
   | { kind: "tasks"; tool: "task_list"; args: Record<string, unknown>; name?: string }
   | { kind: "next"; tool: "calendar_events"; args: { start: string; days: number } }
   | { kind: "item"; tool: "shopping_list"; args: Record<string, unknown>; words: string[]; said: string }
-  | { kind: "weather"; tool: "board_weather"; args: Record<string, unknown>; day?: string; about?: "rain" | "coat" }
+  | { kind: "weather"; tool: "board_weather"; args: Record<string, unknown>; day?: string; about?: "rain" | "coat"; asked?: "rain" | "snow" }
   | { kind: "days"; tool: "calendar_events"; args: { start: string; days: number }; label: string; calendar?: string }
-  | { kind: "when"; tool: "calendar_events"; args: { start: string; days: number }; words: string[] };
+  | { kind: "when"; tool: "calendar_events"; args: { start: string; days: number }; words: string[]; said?: string };
 
 const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
@@ -22,6 +22,9 @@ const HOLIDAYS: [RegExp, number, number][] = [
 export const HOLIDAY: Record<string, string> = { "12-24": "Christmas Eve", "12-25": "Christmas Day", "12-31": "New Year's Eve", "01-01": "New Year's Day", "07-04": "Independence Day", "02-14": "Valentine's Day", "10-31": "Halloween" };
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const plus = (day: string, n: number) => { const d = new Date(`${day}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
+/** ", in 6 days": a small model counted these wrong (live 2026-12-24). Nothing for today and tomorrow. */
+export const daysAway = (day: string, today: string) => Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
+const away = (day: string, today: string) => { const n = daysAway(day, today); return n >= 2 ? `, in ${n} days` : ""; };
 const weekday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay();
 /** "Wednesday, December 23", with today and tomorrow said as such. */
 export function sayDay(day: string, today: string) {
@@ -139,7 +142,10 @@ export function directAsk(text: string, today: string, last?: Direct): Direct | 
   if (/^(?:what(?:'s| is| do we have| do we need)|show(?: me)?|check(?: me)?|read(?: me)?|tell me(?: what's| what is)?|(?:is there |do we have )?anything)(?: on| in)? (?:the |our )?(?:grocery|groceries|shopping)(?: list)?(?: right now)?$/.test(q)
     || /^what (?:groceries do we need|do we need (?:to (?:buy|get)|(?:from|at) the (?:grocery )?store)|are we out of|should (?:i|we) (?:buy|get|pick up) (?:from|at) the (?:grocery )?store)$/.test(q)
     || /^(?:do (?:we|i|you) need |is there |are we out of |need )?(?:anything|any groceries|something)(?: we need)?(?: to (?:buy|get))?(?: (?:from|at) the (?:grocery )?store| on the (?:grocery|shopping) list)$/.test(q)
-    || /^(?:do we need (?:any )?groceries|are we out of anything)$/.test(q)) return { kind: "groceries", tool: "shopping_list", args: {} };
+    || /^(?:do we need (?:any )?groceries|are we out of anything)$/.test(q)
+    // "What do I need to grab at the store?", "what should I pick up on the way home?"
+    || /^what (?:do|should|can) (?:i|we) (?:need to )?(?:grab|get|pick up|buy)(?: (?:at|from) the (?:grocery )?store| on (?:the|my|our) way home| (?:on the way )?(?:home|back))$/.test(q)) return { kind: "groceries", tool: "shopping_list", args: {} };
+  if (/^how (?:many|much) (?:things|items|stuff)? ?(?:is|are|do we have) (?:there )?on (?:the |our )?(?:grocery |shopping )?list$/.test(q)) return { kind: "groceries", tool: "shopping_list", args: {}, count: true };
   // A list by its name: "what is in the family groceries?". The tool decides whether this screen may see it.
   const named = q.match(/^(?:what(?:'s| is| do we have)|show(?: me)?|check(?: me)?|read(?: me)?|tell me what's|(?:is there |do we have )?anything)(?: on| in)? (?:the |our )?([a-z]+)(?:'s)? (?:grocery|groceries|shopping)(?: list)?(?: right now)?$/);
   if (named && !SMALL.has(named[1])) return { kind: "groceries", tool: "shopping_list", args: { list: named[1] }, name: named[1] };
@@ -161,7 +167,7 @@ export function directAsk(text: string, today: string, last?: Direct): Direct | 
     return s?.days === 1 ? { kind: "weather", tool: "board_weather", args: {}, day: s.start, ...(about ? { about } : {}) } : undefined;
   };
   const rain = q.match(/^(?:is it (?:going to|gonna|supposed to)|will it) (?:rain|snow)(?: (.+))?$/) ?? q.match(/^(?:do (?:i|we) need|should (?:i|we) (?:take|bring|grab)) an? umbrella(?: (.+))?$/);
-  if (rain) return wx(rain[1], "rain");
+  if (rain) { const w = wx(rain[1], "rain"); return w && { ...w, asked: /snow/.test(q) ? "snow" : /rain|umbrella/.test(q) ? "rain" : undefined } as Direct; }
   const coat = q.match(/^(?:do (?:i|we) need|should (?:i|we) (?:take|bring|wear|grab)) a (?:jacket|coat|sweater)(?: (.+))?$/);
   if (coat) return wx(coat[1]?.replace(/^(?:outside|out)\s*/, ""), "coat");
   const fore = q.match(/^(?:what(?:'s| is| will)|how(?:'s| is))(?: (?:it )?(?:going to|gonna) be)? the (?:weather|forecast)(?: (?:going to |gonna )?be)?(?: like| look(?:ing)? like)? (.+)$/);
@@ -194,11 +200,11 @@ export function directAsk(text: string, today: string, last?: Direct): Direct | 
   }
   // "What about this coming week?" out of the blue: several days can only be the calendar.
   if (more && !last) { const s = span(more[1], today); if (s && s.days > 1) return { kind: "days", tool: "calendar_events", args: { start: s.start, days: s.days }, label: s.label }; }
-  const when = q.match(/^(?:when(?:'s| is)|what day is) (.+)$/)
+  const when = q.replace(/ (?:again|exactly|this year)$/, "").match(/^(?:when(?:'s| is)|what day is) (.+)$/)
     ?? (/\b(?:trash|garbage|recycling|bins?)\b/.test(q) ? q.match(/^(?:when|what day) (?:does|do|is|should) (?:we |i |the )?(?:(?:take|put|roll) (?:out )?(?:the )?)?((?:trash|garbage|recycling|bins?)(?: cans?)?)(?: (?:go|get|be) .*| out| come| picked up| day)?$/) : null);
   if (when && !/\b(?:dinner|lunch|breakfast|home|best|good|due|over|open|close|you|i|he|she|they|and|or|after|before|if)\b/.test(when[1])) {
     const words = wordsOf(when[1]).filter((w) => !SMALL.has(w));
-    if (words.length && words.length <= 4) return { kind: "when", tool: "calendar_events", args: { start: today, days: 42 }, words };
+    if (words.length && words.length <= 4) return { kind: "when", tool: "calendar_events", args: { start: today, days: 42 }, words, said: when[1] };
   }
   return undefined;
 }
@@ -248,6 +254,13 @@ export function listChange(text: string): ListChange | undefined {
     const list = t[4] || /^chore/.test(t[5]) ? `${t[4] ? `${t[4]} ` : ""}${t[5]}` : undefined;
     return { op: add ? "add" : "done", whole, items: add ? [cap(said)] : whole.split(/,? and |, ?/).map((s) => s.replace(/^(?:the |a |an )/, "").trim()).filter(Boolean), tasks: true, ...(list ? { list } : {}) };
   }
+  // "Put paper towels on the list": short things to buy, like "we need milk", go on the grocery list. A model had said
+  // it would and didn't (live 2026-12-24). Anything that reads like a task goes to a model.
+  const bare = q.match(/^(?:add|put) (.+?) (?:to|on|onto) (?:the|our) list$/);
+  if (bare) {
+    const items = bare[1].split(/,? and |, ?/).map((s) => s.replace(/^(?:and |the |some |any |a |an |more )+/, "").trim()).filter(Boolean);
+    return items.length && items.length <= 4 && !items.some((i) => i.split(" ").length > 3) && !PAIRS.test(bare[1]) && !/\b(?:to|on|off|in|at|by|for|from|with|you|your|it|this|that|them|those|these|we|i|call|pay|fix|clean|wash|book|email|text|buy|return|pick|take|make|do|get|renew|cancel|schedule|appointment|reminder|everything|anything|something|nothing)\b/.test(bare[1]) ? { op: "add", whole: items.join(" and "), items } : undefined;
+  }
   const m = q.match(/^(add|put|remove|delete|erase|take|cross|check|tick|mark) (?:off )?(.+?) (to|on|onto|into|in|from|off(?: of)?) (?:the |our |my )?(?:([a-z]+)(?:'s)? )?(?:grocery|groceries|shopping)(?: list)?$/);
   if (!m || (m[4] && SMALL.has(m[4]))) return undefined;
   const op = /^(?:add|put)$/.test(m[1]) ? "add" : "done", off = /^(?:from|off)/.test(m[3]);
@@ -283,6 +296,7 @@ export function directSay(a: Direct, out: any, today: string, aloud = false, now
   if (a.kind === "groceries") {
     if (!Array.isArray(out.items)) return undefined;
     const items = out.items.map((i: any) => String(i.item)), max = 15, which = `${a.name ? `${a.name} ` : ""}grocery list`;
+    if (a.count) return !items.length ? `The ${which} is empty.` : `There ${items.length === 1 ? "is 1 thing" : `are ${items.length} things`} on the ${which}.`;
     return !items.length ? `The ${which} is empty.` : items.length > max ? `There are ${items.length} things on the ${which}: ${items.slice(0, max).join(", ")}, and ${items.length - max} more.` : `On the ${which}: ${join(items)}.`;
   }
   if (a.kind === "tasks") {
@@ -302,6 +316,9 @@ export function directSay(a: Direct, out: any, today: string, aloud = false, now
     if (a.about === "rain") {
       const falls = /rain|snow|pour|hail|lightning/.test(sky);
       if (wet === undefined && !sky) return undefined;
+      // "Is it going to rain?" on a snowy day: snow, not rain (live 2026-12-24 said "Yes, probably").
+      if (a.asked === "rain" && /snow/.test(sky) && !/rain|pour|sleet/.test(sky)) return `Snow, not rain. ${name}: ${[sky, wet !== undefined && `${wet}% chance of rain or snow`].filter(Boolean).join(", ")}.`;
+      if (a.asked === "snow" && falls && !/snow|sleet|hail/.test(sky)) return `Rain, not snow. ${name}: ${[sky, wet !== undefined && `${wet}% chance of rain or snow`].filter(Boolean).join(", ")}.`;
       return `${falls || (wet ?? 0) >= 50 ? "Yes, probably" : (wet ?? 0) >= 25 ? "Maybe" : "It doesn't look like it"}. ${name}: ${[sky, wet !== undefined && `${wet}% chance of rain or snow`].filter(Boolean).join(", ")}.`;
     }
     if (typeof d.high !== "number") return undefined;
@@ -328,10 +345,12 @@ export function directSay(a: Direct, out: any, today: string, aloud = false, now
   if (a.kind === "when") {
     const hits = events.filter((e) => { const t = new Set(wordsOf(e.title)); return a.words.every((w) => t.has(w)); }).sort((x, y) => x.start.localeCompare(y.start));
     const first = [...new Map([...hits].reverse().map((e) => [e.title.trim().toLowerCase(), e])).values()].sort((x, y) => x.start.localeCompare(y.start));
+    // A birthday or anniversary isn't something to guess: the model made one up (live 2026-12-24).
+    if (!first.length && a.said && /\b(?:birthday|anniversary|bday)\b/.test(a.said)) return `I don't see ${cap(a.said.replace(/^(?:the |our |my )/, ""))} on the calendar in the next six weeks.`;
     if (!first.length || first.length > 3) return undefined;
     // An event that began before today (a trip already under way) isn't a "when" this can word well.
     if (first.some((e) => e.start.slice(0, 10) < today)) return undefined;
-    return first.map((e) => `${e.title} is ${sayDay(e.start.slice(0, 10), today)}${at(e)}.`).join(" ");
+    return first.map((e) => `${e.title} is ${sayDay(e.start.slice(0, 10), today)}${at(e)}${away(e.start.slice(0, 10), today)}.`).join(" ");
   }
   if (a.calendar) {
     // "The family calendar" is one calendar when this view has one by that name; else a model sorts it out.
