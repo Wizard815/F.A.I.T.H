@@ -50,6 +50,7 @@ export class Registry {
     // A guest screen: only MCP sources named in roles.guest.connectors that have a token for that group.
     // Never FAITH's own tools, Home Assistant, photos or any other household source.
     if (caller.guest) return !!c && c.type === "mcp" && !!c.group_token_env && !!cfg.roles.guest.connectors?.includes(id);
+    if (caller.link && ((caller.link.only && !caller.link.only.includes(id)) || caller.link.skip.includes(id))) return false; // the token or link leaves it out
     if (!c && id !== "faith" && id !== "board" && id !== "projects") return false; // FAITH's own tools, always there
     if (c?.roles && !c.roles.includes(role)) return false;
     const pol = cfg.roles[role];
@@ -82,6 +83,7 @@ export class Registry {
         if (ts.length) sources.push(c.id);
         for (const t of ts) {
           if (anyGlob(pol.deny_tools, t.name)) continue;
+          if (caller.link && ((caller.link.own && t.passedOn) || anyGlob(caller.link.skipTools, t.name.toLowerCase()))) continue; // left out by the token or link
           if (kid && anyGlob(KID_NEVER_TOOLS, t.name)) continue;   // money: never for a kid, whatever roles: says
           if (t.write && !this.writeAllowed(caller, t.name)) continue;
           // A throwaway thread only looks things up: a change (or a note to the wiki, or a

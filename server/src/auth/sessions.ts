@@ -143,9 +143,11 @@ export class Auth {
       const person = personById(cfg, row.person_id);
       if (row.kind === "person" && !person) return null; // the person was removed from the config
       if (row.kind === "omi") return null; // an Omi webhook token opens only its webhook (Omi keeps it in plain text)
+      if (row.kind === "audit") return null; // an action-log token opens only GET /api/admin/audit (auditToken)
       // A FAITH app (Android, desktop, D.A.S.H) signed in as one person: their own screen, so they can say Yes on it.
       if (row.kind === "client") return person ? { scope: { kind: "person", person }, channel: "personal", deviceId: `client:${row.name}`, label: `${person.id} on ${row.name}`, apiKind: "client" } : null;
-      return { scope: person ? { kind: "person", person } : { kind: "household" }, channel: row.kind === "ha" ? "voice" : "api", label: `token:${row.name}`, apiKind: row.kind, mcpTools: row.tools === "own" ? "own" : "all" };
+      return { scope: person ? { kind: "person", person } : { kind: "household" }, channel: row.kind === "ha" ? "voice" : "api", label: `token:${row.name}`, apiKind: row.kind, mcpTools: row.tools === "own" ? "own" : "all",
+        ...(row.tools === "own" ? { link: { only: null, skip: [], skipTools: [], own: true } } : {}) };
     }
     const device = this.device(opts.deviceToken);
     if (opts.sessionToken) {
@@ -193,14 +195,15 @@ export class Auth {
   }
 
   // ---------- API tokens (Home Assistant, Omi, scripts) ----------
-  addToken(kind: "household" | "person" | "ha" | "omi" | "client", name: string, personId?: string, tools: TokenTools = "all") {
+  addToken(kind: "household" | "person" | "ha" | "omi" | "client" | "audit", name: string, personId?: string, tools: TokenTools = "all") {
     if (tools !== "all" && tools !== "own") throw new AuthError(400, "A token's tools are all (every source, one-stop) or own (FAITH's own tools only).");
     if (tools === "own" && kind !== "household" && kind !== "person") throw new AuthError(400, "Only household and person tokens choose their tools.");
     if (!/^[a-z0-9][a-z0-9_.-]{0,40}$/.test(name)) throw new AuthError(400, "Token names are lowercase letters, digits, ., - or _.");
     if ((kind === "person" || kind === "omi" || kind === "client") && !personById(this.cfg(), personId)) throw new AuthError(400, `No person "${personId}" in the config.`);
     if (kind === "omi" && isKid(personById(this.cfg(), personId)!.role)) throw new AuthError(400, "Omi suggestions are for grown-ups: a child's recordings don't go to FAITH.");
     if (this.db.prepare("SELECT 1 FROM api_tokens WHERE name = ?").get(name)) throw new AuthError(409, `A token named ${name} exists. Revoke it first.`);
-    const token = newToken(kind === "ha" ? "fha_" : kind === "omi" ? "fomi_" : kind === "client" ? "fapp_" : "faith_");
+    if (!["household", "person", "ha", "omi", "client", "audit"].includes(kind)) throw new AuthError(400, "Token kinds: household, person, ha, omi, client, audit.");
+    const token = newToken(kind === "ha" ? "fha_" : kind === "omi" ? "fomi_" : kind === "client" ? "fapp_" : kind === "audit" ? "faudit_" : "faith_");
     this.db.prepare("INSERT INTO api_tokens (name, token_hash, kind, person_id, created_at, tools) VALUES (?, ?, ?, ?, ?, ?)").run(name, sha256(token), kind, kind === "person" || kind === "omi" || kind === "client" ? personId! : null, this.now(), tools);
     return token;
   }
@@ -210,6 +213,16 @@ export class Auth {
     if (!row) return null;
     this.db.prepare("UPDATE api_tokens SET last_used = ? WHERE name = ?").run(this.now(), row.name);
     return personById(this.cfg(), row.person_id) ?? null;
+  }
+  /** True for an action-log token (kind audit). It reads the action log and
+   *  nothing else: resolve() never turns it into a caller, so no other route,
+   *  /mcp, faith_ask or /v1/chat/completions accepts it. Made for Overseer. */
+  auditToken(token: string | undefined) {
+    if (!token) return false;
+    const row = this.db.prepare("SELECT name FROM api_tokens WHERE token_hash = ? AND kind = 'audit'").get(sha256(String(token))) as any;
+    if (!row) return false;
+    this.db.prepare("UPDATE api_tokens SET last_used = ? WHERE name = ?").run(this.now(), row.name);
+    return true;
   }
   tokens() { return this.db.prepare("SELECT name, kind, person_id, tools, created_at, last_used FROM api_tokens ORDER BY name").all() as any[]; }
   revokeToken(name: string) { return Number(this.db.prepare("DELETE FROM api_tokens WHERE name = ?").run(name).changes) > 0; }

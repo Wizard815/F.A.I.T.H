@@ -8,13 +8,13 @@ export function Access() {
   const load = () => { api("/api/admin/tokens").then(setTokens); api("/api/admin/devices").then(setDevices); api("/api/admin/people").then(setPeople); };
   useEffect(() => { load(); }, []);
   return (<>
-    <PageHead title="Tokens & screens" sub="Tokens let other apps use FAITH: an ha token for the Home Assistant integration, household or person tokens for apps that talk to FAITH like a model. On /mcp an all-tools token passes on every source FAITH has (one-stop); an own token gives only FAITH's own tools and faith_ask. Each is shown once." />
+    <PageHead title="Tokens & screens" sub="Tokens let other apps use FAITH: an ha token for the Home Assistant integration, household or person tokens for apps that talk to FAITH like a model. On /mcp an all-tools token passes on every source FAITH has (one-stop); an own token gives only FAITH's own tools and faith_ask, which can still ask FAITH anything in that view. An action log token reads the action log and nothing else (for Overseer). Each is shown once." />
     {msg && <p className="mb-4 text-danger">{msg}</p>}
     <div className="grid gap-5 lg:grid-cols-2">
       <Panel title="Tokens">
         <form className="mb-4 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); const f = e.currentTarget, kind = (f.elements.namedItem("k") as HTMLSelectElement).value;
           api("/api/admin/tokens", { body: { kind: kind.startsWith("person:") ? "person" : kind, person: kind.startsWith("person:") ? kind.slice(7) : undefined, name: (f.elements.namedItem("n") as HTMLInputElement).value, tools: (f.elements.namedItem("t") as HTMLSelectElement).value } }).then((r) => { setMade(r.token); setMsg(""); load(); f.reset(); }).catch((er) => setMsg(er.message)); }}>
-          <select name="k" aria-label="Token kind" className="field w-44"><option value="ha">Home Assistant</option><option value="household">household</option>{people.map((p) => <option key={p.id} value={`person:${p.id}`}>person: {p.name}</option>)}</select>
+          <select name="k" aria-label="Token kind" className="field w-44"><option value="ha">Home Assistant</option><option value="household">household</option><option value="audit">action log only (Overseer)</option>{people.map((p) => <option key={p.id} value={`person:${p.id}`}>person: {p.name}</option>)}</select>
           <select name="t" aria-label="Tools on /mcp (household and person tokens)" className="field w-44"><option value="all">all tools (one-stop)</option><option value="own">FAITH's own tools only</option></select>
           <input name="n" className="field flex-1" aria-label="Token name" placeholder="name, e.g. homeassistant" /><button className="btn-primary">Make token</button></form>
         {made && <p className="mb-4 break-all rounded-input bg-primary-soft p-3 font-mono text-[14px]">{made}<br /><span className="font-sans text-muted">Copy it now: FAITH keeps only its hash.</span></p>}

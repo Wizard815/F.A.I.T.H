@@ -36,7 +36,12 @@ export type Caller = {
    *  Threads get no project tools, so a thread can't start more threads. */
   /** Background project work. `throwaway`: a thread that keeps nothing, so it gets no write tools. */
   work?: { project: string; thread?: string; depth: number; throwaway?: boolean };
+  /** A token or /mcp link that narrows FAITH's sources (an own-tools token, ?connectors=, ?skip=,
+   *  ?skip_tools=). It holds for everything this caller does, faith_ask and /v1/chat/completions
+   *  included, so a question in plain words can't reach a source the link leaves out. */
+  link?: Link;
 };
+export type Link = { only: string[] | null; skip: string[]; skipTools: string[]; own: boolean };
 
 /** The role policy that applies: the parents' chat has its own. */
 export const policyOf = (c: Caller): PolicyName => (c.guest && c.scope.kind === "household" ? "guest" : c.audience === "parents" ? "parents" : policyName(c.scope));

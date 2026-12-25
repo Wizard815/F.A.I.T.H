@@ -3,6 +3,8 @@ import type { Config, Person } from "../config.js";
 import { envValue } from "../config.js";
 import type { Db } from "../db.js";
 import { AuthError, type Auth } from "../auth/sessions.js";
+
+const bearerOf = (req: FastifyRequest) => { const h = String(req.headers.authorization || ""); return /^Bearer\s+/i.test(h) ? h.replace(/^Bearer\s+/i, "").trim() : undefined; };
 import type { Approvals } from "../approvals.js";
 import type { Registry } from "../connectors/registry.js";
 import type { Rewards } from "../rewards.js";
@@ -131,7 +133,7 @@ export function registerAdminRoutes(app: FastifyInstance, x: AdminCtx) {
   app.post("/api/admin/rewards/payouts/:id/retry", async (req) => { needAdmin(req); return rewards.pay((req.params as any).id); });
 
   // ---- the action log, and tokens ----
-  app.get("/api/admin/audit", async (req) => { x.needAdminReader(req); return x.db.prepare("SELECT * FROM audit ORDER BY id DESC LIMIT 200").all(); });
+  app.get("/api/admin/audit", async (req) => { if (!auth.auditToken(bearerOf(req))) x.needAdminReader(req); return x.db.prepare("SELECT * FROM audit ORDER BY id DESC LIMIT 200").all(); });
   app.get("/api/admin/tokens", async (req) => { needAdmin(req); return auth.tokens(); });
   app.post("/api/admin/tokens", async (req) => {
     needAdmin(req);
