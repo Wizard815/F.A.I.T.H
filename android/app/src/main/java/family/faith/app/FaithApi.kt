@@ -1,6 +1,7 @@
 package family.faith.app
 
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.IOException
@@ -38,9 +39,11 @@ class FaithApi(baseUrl: String, private val token: String?, private val onSigned
 
     private fun open(path: String, method: String, type: String? = null, readTimeoutMs: Int = 60_000): HttpURLConnection {
         val c = try { URL(base + path).openConnection() as HttpURLConnection } catch (e: Exception) {
-            throw FaithError("That address doesn't look right. It's like http://192.168.1.20:8097")
+            throw FaithError(BAD_ADDRESS)
         }
         c.requestMethod = method
+        // FAITH never redirects the app. A proxy in front of her does (to https, or Authentik's login page): say so, don't read its HTML.
+        c.instanceFollowRedirects = false
         c.connectTimeout = 8_000
         c.readTimeout = readTimeoutMs
         c.setRequestProperty("Accept", "application/json, text/event-stream")
@@ -49,15 +52,22 @@ class FaithApi(baseUrl: String, private val token: String?, private val onSigned
         return c
     }
 
+    /** Anything that goes wrong on the line, said in plain words. Every read goes through here too:
+     *  FAITH can stop halfway through an answer (a restart, lost Wi-Fi), and that must not close the app. */
+    private fun <T> line(block: () -> T): T = try { block() } catch (e: SocketTimeoutException) {
+        throw FaithError("FAITH is taking too long to answer. Try again in a moment.")
+    } catch (e: IOException) {
+        throw FaithError("FAITH isn't answering. Check that you're on the home Wi-Fi and that FAITH is running.")
+    } catch (e: IllegalArgumentException) {
+        throw FaithError(BAD_ADDRESS)
+    }
+
     private fun send(c: HttpURLConnection, body: ByteArray?) {
-        try {
+        line {
             if (body != null) c.outputStream.use { it.write(body) }
             c.responseCode
-        } catch (e: SocketTimeoutException) {
-            throw FaithError("FAITH is taking too long to answer. Try again in a moment.")
-        } catch (e: IOException) {
-            throw FaithError("FAITH isn't answering. Check that you're on the home Wi-Fi and that FAITH is running.")
         }
+        if (c.responseCode in 300..399) throw FaithError(LOGIN_PAGE)
         if (c.responseCode >= 400) {
             val msg = try { JSONObject(c.errorStream.bufferedReader().readText()).optString("error") } catch (e: Exception) { "" }
             // A 401 here is always this app's key: say it in the phone's terms, whatever FAITH's page would say.
@@ -70,9 +80,11 @@ class FaithApi(baseUrl: String, private val token: String?, private val onSigned
         val c = open(path, method, if (body != null) "application/json" else null, readTimeoutMs)
         try {
             send(c, body?.toString()?.toByteArray())
-            return JSONObject(c.inputStream.bufferedReader().readText().ifBlank { "{}" })
+            return parse(line { c.inputStream.bufferedReader().readText() }.ifBlank { "{}" })
         } finally { c.disconnect() }
     }
+
+    private fun parse(text: String): JSONObject = try { JSONObject(text) } catch (e: JSONException) { throw FaithError(NOT_FAITH) }
 
     /** Home screen widgets, filled for this person (docs/widgets.md): the raw body, read by WidgetNodes. */
     fun widgets(): String = json(WidgetNodes.PATH, readTimeoutMs = 30_000).toString()
@@ -98,6 +110,8 @@ class FaithApi(baseUrl: String, private val token: String?, private val onSigned
             BufferedReader(InputStreamReader(c.inputStream)).useLines { lines -> lines.forEach { l -> Sse.parse(l)?.let(onEvent) } }
         } catch (e: SocketTimeoutException) {
             throw FaithError("FAITH is still working on it. The answer will come in your notifications.")
+        } catch (e: IOException) {
+            throw FaithError("FAITH stopped before she finished. Check that you're on the home Wi-Fi and that FAITH is running, then ask again.")
         } finally { c.disconnect() }
     }
 
@@ -112,7 +126,7 @@ class FaithApi(baseUrl: String, private val token: String?, private val onSigned
         val c = open("/api/voice/transcribe", "POST", mime, readTimeoutMs = 120_000)
         try {
             send(c, audio)
-            return JSONObject(c.inputStream.bufferedReader().readText()).optString("text")
+            return parse(line { c.inputStream.bufferedReader().readText() }).optString("text")
         } finally { c.disconnect() }
     }
 
@@ -127,7 +141,7 @@ class FaithApi(baseUrl: String, private val token: String?, private val onSigned
         val c = open("/api/voice/speak", "POST", "application/json", readTimeoutMs = 120_000)
         try {
             send(c, JSONObject().put("text", text).toString().toByteArray())
-            return c.inputStream.readBytes()
+            return line { c.inputStream.readBytes() }
         } finally { c.disconnect() }
     }
 
@@ -175,6 +189,10 @@ class FaithApi(baseUrl: String, private val token: String?, private val onSigned
     }
 
     companion object {
+        private const val BAD_ADDRESS = "That address doesn't look right. It's like http://192.168.1.20:8097"
+        private const val LOGIN_PAGE = "That address sends the app to a web login page (like Authentik), and it can't get past that. Use FAITH's address on the home Wi-Fi, like http://192.168.1.20:8097"
+        private const val NOT_FAITH = "Something answered at that address, but it isn't FAITH. Her address is like http://192.168.1.20:8097"
+
         /** A `photos` event: the photos FAITH showed (from Immich). */
         fun parsePhotos(e: JSONObject): List<Shown> {
             val a = e.optJSONArray("items") ?: return emptyList()
@@ -189,9 +207,9 @@ class FaithApi(baseUrl: String, private val token: String?, private val onSigned
 
         fun parseInbox(d: JSONObject, after: Long): Pair<List<InboxItem>, Long> {
             val a = d.optJSONArray("items") ?: JSONArray()
-            val items = (0 until a.length()).map { i ->
-                val o = a.getJSONObject(i)
-                InboxItem(o.getLong("id"), o.optLong("at"), o.optString("kind", "message"), o.optString("title", "FAITH"), o.optString("text"), if (o.isNull("ref")) null else o.optString("ref"))
+            val items = (0 until a.length()).mapNotNull { i ->
+                val o = a.optJSONObject(i)?.takeIf { it.has("id") } ?: return@mapNotNull null
+                InboxItem(o.optLong("id"), o.optLong("at"), o.optString("kind", "message"), o.optString("title", "FAITH"), o.optString("text"), if (o.isNull("ref")) null else o.optString("ref"))
             }
             return items to d.optLong("last", after)
         }
