@@ -2,7 +2,7 @@
 name: afternoon-update
 title: "Afternoon update"
 description: "A quick spoken check-in later in the day: the homelab, news, money and what's coming up. Use it for \"give me my afternoon update\", \"catch me up\" and the afternoon routine."
-who: [admin, parent]
+who: [admin, parent, household, parents]
 ---
 1. Homelab: board_uptime, or T.I.T.A.N's status tools. Only what's down or needs a person. All fine is one short sentence.
 2. News: board_news. The three headlines that matter most, one sentence each.
