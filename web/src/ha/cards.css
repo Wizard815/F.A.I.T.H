@@ -327,3 +327,4 @@ button.wb-small { display: block; width: 100%; aspect-ratio: 4 / 3; padding: 0; 
 .wb-right { margin-left: auto; display: flex; gap: 4px; }
 .wb-area { flex: 1; min-height: 0; display: grid; place-items: center; padding: 12px; }
 .wb-frame { width: min(100%, calc((100vh - 120px) * 4 / 3)); aspect-ratio: 4 / 3; border: 1px solid var(--fc-line); border-radius: 12px; overflow: hidden; }
+.livebtn { border: 0; background: transparent; padding: 0; border-radius: 50%; min-width: 44px; min-height: 44px; cursor: pointer; }

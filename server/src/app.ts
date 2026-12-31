@@ -1,5 +1,6 @@
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import cookie from "@fastify/cookie";
+import { registerLive } from "./live/route.js";
 import { Activity } from "./activity.js";
 import { authentikPerson } from "./auth/authentik.js";
 import fstatic from "@fastify/static";
@@ -483,7 +484,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
     return { ...c, label: "someone talking to Home Assistant" };
   };
   /** Assist's question to FAITH. `onText` gets the answer as it's written (the streaming route). */
-  const haConverse = async (req: FastifyRequest, onText?: (delta: string) => void) => {
+  const haConverse = async (req: FastifyRequest, onText?: (delta: string) => void, live?: { signal: AbortSignal; onTool: () => void; note?: string }) => {
     const b = req.body as any;
     let c = haCaller(req, b?.user_id ? String(b.user_id) : undefined);
     // HA's device id of the satellite or phone: Assist then knows its room, and timers work.
@@ -504,12 +505,14 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
     const extra = [
       room ? `They're talking to a voice satellite in the ${room}. "The lights", "it's cold in here" and other requests without a room mean the ${room}.` : "",
       b?.language && !String(b.language).startsWith("en") ? `Answer in the language with code ${b.language}.` : "",
+      live?.note ?? "",
     ].filter(Boolean).join("\n") || undefined;
     // A bigger job ("plan the week's dinners") says so, and its answer goes to the person's chat and phone.
     const asker = c.scope.kind === "person" ? c.scope.person : c.speaker;
     // Each voice on a satellite has its own conversation: Robin's question doesn't land in the middle of Sam's.
     const opts = { caller: c, text: String(b?.text || ""), extId: b?.conversation_id ? `ha:${b.conversation_id}${speaker ? `:${speaker.id}` : ""}` : undefined, extraSystem: extra,
-      ...(onText ? { onEvent: (e: AgentEvent) => { if (e.type === "text" && e.delta) onText(e.delta); } } : {}) };
+      ...(onText ? { onEvent: (e: AgentEvent) => { if (e.type === "text" && e.delta) onText(e.delta); if (e.type === "tool") live?.onTool(); } } : {}),
+      ...(live ? { signal: live.signal } : {}) };
     const r = asker ? await agent.turnOrLater(opts, cfg().voice.answer_within_s * 1000, (late) => agent.deliverLate(asker, late)) : await agent.turn(opts);
     return { speech: r.text, conversation_id: r.conversationId, person: c.scope.kind === "person" ? c.scope.person.id : null, speaker: speaker?.id ?? null, room: room ?? null };
   };
@@ -533,6 +536,19 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
       line({ error: e?.message || "Something went wrong." });
     }).finally(() => { open = false; out.end(); });
     return reply.header("content-type", "application/x-ndjson").header("cache-control", "no-store").send(out);
+  });
+  // Live conversations (docs/live-talk.md): the microphone stays open and people talk over FAITH.
+  registerLive(app, {
+    cfg, env, log: app.log, needModelCalls, caller: (req) => haCaller(req),
+    converse: async (req, body, onText, live) => {
+      const as = Object.create(req, { body: { value: body } }) as FastifyRequest;
+      let sent = "";
+      const r = await haConverse(as, (d) => { sent += d; onText(d); }, live);
+      // The same adding-up as the streaming route: a "bigger job" answer comes as more text.
+      const rest = !sent ? r.speech : sent.endsWith(r.speech) ? "" : r.speech.startsWith(sent) ? r.speech.slice(sent.length) : `\n\n${r.speech}`;
+      if (rest) onText(rest);
+    },
+    cutOff: (req, user, extId, o) => agent.cutOff(haCaller(req, user), extId, o),
   });
   app.get("/api/ha/summary", async (req) => {
     const c = haCaller(req);

@@ -90,6 +90,16 @@ export class Agent {
       segments: rows.map((r) => r.role === "user" ? { text: String(r.content), person: person.id } : { text: String(r.content), speaker: this.cfg().name }) });
   }
 
+  /** Someone talked over an answer (live conversations): keep only what they heard of it. `saved`: the
+   *  whole answer is already written down; otherwise the model was stopped before it was. */
+  cutOff(c: Caller, extId: string, o: { text: string; heard: string; saved: boolean }) {
+    const row = this.db.prepare("SELECT id FROM conversations WHERE ext_id = ? AND owner_key = ?").get(extId, this.ownerKey(c)) as any;
+    if (!row) return;
+    const heard = o.heard || "…";
+    if (!o.saved) { this.save(row.id, "user", o.text); this.save(row.id, "assistant", heard); return; }
+    this.db.prepare("UPDATE messages SET content = ? WHERE id = (SELECT max(id) FROM messages WHERE conversation_id = ? AND role = 'assistant')").run(heard, row.id);
+  }
+
   private conversation(c: Caller, id?: string, extId?: string, freshAfterMs = 0) {
     const key = this.ownerKey(c), now = Date.now();
     let row: any = id ? this.db.prepare("SELECT id FROM conversations WHERE id = ? AND owner_key = ?").get(id, key) : undefined;

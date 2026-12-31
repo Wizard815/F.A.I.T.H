@@ -266,6 +266,9 @@ export type Config = {
   voice: { confirm_on_voice: boolean; stt_model: string; /** What people speak to it, sent to speech-to-text ("en"); "auto" lets the model work it out. */ language: string; tts_model: string; tts_voice: string; speak_replies: boolean;
     /** Spoken requests (HA Assist) wait less: a bigger job says so and goes to the person's chat and phone. */
     answer_within_s: number };
+  /** Live conversations (docs/live-talk.md): quiet that ends their turn, quiet that ends the conversation,
+   *  and whether the small model is asked what to do with a question that comes in while FAITH talks. */
+  live: { end_ms: number; quiet_s: number; decide_with_model: boolean };
   dashboard: { entities: string[]; cards: Card[] };
   apps: AppLink[];
   approvals: { approvers: Role[]; ttl_hours: number };
@@ -687,6 +690,7 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
     personal: { idle_days: num(raw.personal?.idle_days, 14), max_days: num(raw.personal?.max_days, 30) },
     memory: { file_conversations: bool(raw.memory?.file_conversations, true) },
     voice: { confirm_on_voice: bool(raw.voice?.confirm_on_voice, false), stt_model: str(raw.voice?.stt_model, "whisper"), language: str(raw.voice?.language, list(raw.wyoming?.languages)[0] ?? "en").toLowerCase().split("-")[0], tts_model: str(raw.voice?.tts_model, "tts"), tts_voice: str(raw.voice?.tts_voice, ""), speak_replies: bool(raw.voice?.speak_replies, false), answer_within_s: Math.max(0, num(raw.voice?.answer_within_s, 10)) },
+    live: { end_ms: Math.min(3000, Math.max(300, num(raw.live?.end_ms, 900))), quiet_s: Math.min(600, Math.max(10, num(raw.live?.quiet_s, 60))), decide_with_model: bool(raw.live?.decide_with_model, true) },
     dashboard: { entities: list(d.entities), cards },
     apps, approvals: { approvers, ttl_hours: num(ap.ttl_hours, 24) },
     embed: { allow_from: list(raw.embed?.allow_from), cookie_samesite: samesite as Config["embed"]["cookie_samesite"] },
