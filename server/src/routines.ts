@@ -61,10 +61,13 @@ export class Routines {
     if (run_as === "person" && !cfg.people.some((p) => p.id === input.person_id)) throw new RoutineError(400, "Pick whose routine it is (person_id).");
     // "each": once per person, in their own view, sent only to them.
     const deliver = run_as === "each" ? ["each"] : (input.deliver?.length ? input.deliver : ["family"]).map(String);
-    if (run_as !== "each") for (const t of deliver) if (!["family", "parents", "home"].includes(t) && !cfg.people.some((p) => p.id === t)) throw new RoutineError(400, `Can't deliver to "${t}": use family, parents, home or a person's id.`);
+    // "speaker": said aloud on that person's own speaker, only for their own routine.
+    if (deliver.includes("speaker") && !(run_as === "person" && cfg.people.find((p) => p.id === input.person_id)?.speaker))
+      throw new RoutineError(400, "Saying it aloud is for one person's routine, and that person needs a speaker in faith.yaml.");
+    if (run_as !== "each") for (const t of deliver) if (!["family", "parents", "home", "speaker"].includes(t) && !cfg.people.some((p) => p.id === t)) throw new RoutineError(400, `Can't deliver to "${t}": use family, parents, home or a person's id.`);
     if (run_as === "parents" && deliver.some((t) => t === "family" || t === "home" || isKid(cfg.people.find((p) => p.id === t)?.role)))
       throw new RoutineError(400, "A parents' routine can see what only the grown-ups see, so it goes to the parents' chat or a grown-up, not the family or whoever is home.");
-    if (run_as === "person" && deliver.some((t) => t !== input.person_id)) throw new RoutineError(400, "A person's routine can see their private things, so it only goes to them.");
+    if (run_as === "person" && deliver.some((t) => t !== input.person_id && t !== "speaker")) throw new RoutineError(400, "A person's routine can see their private things, so it only goes to them.");
     const id = input.id || newId();
     const old = input.id ? this.list().find((x) => x.id === input.id) : undefined;
     this.db.prepare(`INSERT OR REPLACE INTO routines (id, name, skill, prompt, days, time, run_as, person_id, deliver, enabled, last_day, last_status, last_text, last_at)
@@ -101,7 +104,11 @@ export class Routines {
         if (!sent.length && failed.length) throw new RoutineError(502, failed.join("; "));
       } else {
         const out = await this.agent.turn({ caller: this.caller(r), text: ask, extId: `routine:${r.id}:${day}` });
-        for (const to of r.deliver) sent.push(...(await this.notifier.send(to, out.text, { title: r.name, from: "routine" })));
+        for (const to of r.deliver) {
+          if (to !== "speaker") sent.push(...(await this.notifier.send(to, out.text, { title: r.name, from: "routine" })));
+          else if (await this.notifier.say(r.person_id!, out.text)) sent.push(`speaker:${r.person_id}`);
+          else failed.push("the speaker (check people[].speaker and Home Assistant)");
+        }
         text = out.text;
       }
       const status = (sent.length ? `sent to ${sent.join(", ")}` : "ran, but there was nowhere to send it (no Mattermost or phone set up)") + (failed.length ? `; failed for ${failed.join("; ")}` : "");
