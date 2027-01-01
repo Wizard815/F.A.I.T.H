@@ -292,6 +292,8 @@ export type Config = {
   notifications: { approvals_push: boolean; ntfy?: NtfyConfig };
   /** Checking every source on a schedule and telling the parents when one goes down (health.ts). 0 = off. */
   health: { interval_s: number };
+  /** Web search through your own SearXNG. Off until `url` (or the url_env variable) is set. */
+  web: { url: string; url_env: string; results: number; timeout_s: number };
   /** The info board for FAITH's apps (board/), brought over from Pondering Orb. */
   board: BoardConfig;
   /** Family projects (projects/): a background project per person, plus Family and Parents. */
@@ -728,6 +730,11 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
     })(),
     notifications: { approvals_push: bool(raw.notifications?.approvals_push, true), ntfy: parseNtfy(raw.notifications?.ntfy, people) },
     health: { interval_s: num(raw.health?.interval_s, 120) },
+    web: (() => {
+      const w = raw.web || {}, url = str(w.url);
+      if (url && !/^https?:\/\//.test(url)) throw new ConfigError("web.url must start with http:// or https://.");
+      return { url, url_env: str(w.url_env, "SEARXNG_URL"), results: Math.max(1, Math.min(10, num(w.results, 5))), timeout_s: Math.max(1, Math.min(30, num(w.timeout_s, 8))) };
+    })(),
     board: parseBoard(raw.board || {}, people),
     projects: (() => {
       const p = raw.projects || {};

@@ -9,6 +9,7 @@ import { scopeKey, speakerLabel, who, type Caller } from "../scope.js";
 import { ModelError, runLoop, type LoopEvent, type Msg, type Timing } from "./llm.js";
 import { askedBefore, asksMoney, dateNote, directAsk, directSay, listChange, pickItems, sayList, settledOn, trailedOff, type Direct, type ListChange } from "./direct.js";
 import { clockLine, systemPrompt } from "./prompt.js";
+import { WEB_SEARCH } from "../connectors/web.js";
 import { biggerJob, claimsChange, CLAIM_NUDGE, FirstSentence, gaveUp, onlyPromised, withoutTwins, leanOn, leanPrompt, slim } from "./lean.js";
 import type { Act, Activity } from "../activity.js";
 import { PlainStream, plainSpeech } from "./plain.js";
@@ -485,7 +486,7 @@ export class Agent {
     const extra = [o.extraSystem, soon, tagged, memory && rememberLine(memory.name), goals && `What ${c.scope.kind === "person" ? c.scope.person.name : "they"} is working toward (their own goals file; keep it in mind, don't recite it):\n${goals}`, house && `How the house is set up (from Home Assistant):\n${house}`].filter(Boolean).join("\n\n") || undefined;
     // A small model gets today's context on the question, not in the system prompt: the context comes
     // only with a conversation's first question, and a changed system prompt is read again in full.
-    const promptOpts = { context: lean ? undefined : context?.text, contextAbout: context?.about, extra, home: this.homeLine?.(), bigger: small ? BIGGER : undefined };
+    const promptOpts = { context: lean ? undefined : context?.text, contextAbout: context?.about, extra, home: this.homeLine?.(), bigger: small ? BIGGER : undefined, web: set.tools.some((t) => t.name === WEB_SEARCH) };
     const leanContext = lean && context?.text ? `About ${context.about || "them"} today:\n${context.text}\n\n` : "";
     const system = lean ? leanPrompt(cfg, c, promptOpts) : systemPrompt(cfg, c, sources, promptOpts);
     const keepPast = cfg.lean.history_messages;
@@ -496,7 +497,9 @@ export class Agent {
     // The hand-over tool takes one of the small model's lean.max_tools places.
     const picked = await this.router.pick(lean ? withoutTwins(set.tools, text) : set.tools, `${typeof before?.content === "string" ? before.content : ""}\n${text}`, lean, small ? 1 : 0);
     const must = memory ?? setup;
-    const offered = must && !picked.includes(must) ? [...picked, must] : picked;
+    // Web search is always there when it's set up: a question's words rarely say it needs the web.
+    const web = set.tools.find((t) => t.name === WEB_SEARCH);
+    const offered = [...picked, ...[must, web].filter((t): t is Tool => !!t && !picked.includes(t))];
     const fit = (ts: Tool[]) => (lean ? ts.map((t) => slim(t, cfg.lean.describe_chars)) : ts);
     // A photo goes to the vision model (Argos serves it) as an image part.
     // Up to 8: a video sends 6 frames.

@@ -8,6 +8,7 @@ import { Immich } from "./immich.js";
 import { Mealie } from "./mealie.js";
 import { Remotes, RemoteToolsConnector } from "./remote.js";
 import { Studio } from "./studio.js";
+import { WebSearch } from "./web.js";
 import type { Connector, Tool } from "./types.js";
 
 export type ToolSet = { tools: Tool[]; sources: string[]; problems: string[] };
@@ -40,6 +41,7 @@ export class Registry {
       else if (c.type === "immich") this.connectors.push(new Immich(c, cfg, env));
       else if (c.type === "homebox") this.connectors.push(new Homebox(c, env));
     }
+    if (WebSearch.on(cfg(), env) && !cfg().connectors.some((c) => c.id === "web")) this.connectors.push(new WebSearch(cfg, env));
   }
 
   /** A money app (Coinpile, Firefly) is connected, whoever may use it. */
@@ -51,7 +53,7 @@ export class Registry {
     // Never FAITH's own tools, Home Assistant, photos or any other household source.
     if (caller.guest) return !!c && c.type === "mcp" && !!c.group_token_env && !!cfg.roles.guest.connectors?.includes(id);
     if (caller.link && ((caller.link.only && !caller.link.only.includes(id)) || caller.link.skip.includes(id))) return false; // the token or link leaves it out
-    if (!c && id !== "faith" && id !== "board" && id !== "projects") return false; // FAITH's own tools, always there
+    if (!c && id !== "faith" && id !== "board" && id !== "projects" && id !== "web") return false; // FAITH's own tools, always there
     if (c?.roles && !c.roles.includes(role)) return false;
     const pol = cfg.roles[role];
     return !pol.connectors || pol.connectors.includes(id);
