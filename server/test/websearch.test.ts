@@ -4,6 +4,7 @@ import http from "node:http";
 import { parseConfig, ConfigError, type Config } from "../src/config.js";
 import { buildApp, type App } from "../src/app.js";
 import { fakeModel } from "./fakes.js";
+import { undated } from "../src/connectors/web.js";
 
 // Web search through the house's own SearXNG, with the search up and down.
 let sx: http.Server, model: Awaited<ReturnType<typeof fakeModel>>, A: App, cfg: Config, down = false;
@@ -82,4 +83,17 @@ test("news and scores: newest first with its age; other questions are one plain 
   const plain = await run("dated pancake recipe");
   assert.equal(asked.length - n, 1);
   assert.doesNotMatch(plain.note, /how old/);
+});
+
+test("today's date is taken out of the search words, other dates stay", () => {
+  const tz = process.env.TZ;
+  process.env.TZ = "America/Detroit";
+  const now = Date.parse("2027-01-02T02:00:00Z");   // still New Year's Day at home
+  assert.equal(undated("Detroit Lions game results today Friday January 1 2027", now), "Detroit Lions game results today");
+  assert.equal(undated("news January 1, 2027", now), "news");
+  assert.equal(undated("lions score 2027-01-01", now), "lions score");
+  assert.equal(undated("events January 2027", now), "events");
+  assert.equal(undated("what happened January 10 2027", now), "what happened January 10 2027");
+  assert.equal(undated("super bowl 2027", now), "super bowl 2027");
+  if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz;
 });
