@@ -2,7 +2,7 @@ import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { parseConfig, ConfigError, type Config } from "../src/config.js";
 import { buildApp, type App } from "../src/app.js";
-import { short, slim } from "../src/harness/lean.js";
+import { claimsChange, claimsSecurity, short, slim } from "../src/harness/lean.js";
 import { fakeMcp, fakeModel } from "./fakes.js";
 
 // Lean mode: FAITH for a small (phone-class) model. Short prompt, few tools, short memory; same safety.
@@ -108,4 +108,29 @@ test("slim: first sentence, capped; parameter descriptions too; the schema other
     parameters: { type: "object", required: ["description"], properties: { description: { type: "string", description: "The text. " + LONG }, n: { type: "number", examples: [1, 2] } } } }, 60);
   assert.equal(t.description, "Does a thing with the house.");
   assert.deepEqual(t.parameters, { type: "object", required: ["description"], properties: { description: { type: "string", description: "The text." }, n: { type: "number" } } });
+});
+
+test("lean.images: a photo goes to the small model on any channel; off by default, it goes to the vision model", async () => {
+  const keep = cfg;
+  const photo = "data:image/png;base64,iVBORw0KGgo=";
+  const caller = { scope: { kind: "person" as const, person: wizard() }, channel: "personal" as const, label: "wizard" };
+  script = () => ({ content: "A dog." });
+  try {
+    let n = model.calls.length;
+    await A.agent.turn({ caller, text: "what is this", images: [photo] });
+    assert.equal(model.calls[n].model, "faith-big", "off by default");
+    cfg = base({ channels: ["voice"], model: "gemma-4-e2b", images: true });
+    n = model.calls.length;
+    await A.agent.turn({ caller, text: "what is in this picture", images: [photo] });
+    assert.equal(model.calls[n].model, "gemma-4-e2b");
+    assert.match(sys(model.calls[n]), /Rules:/, "with the short prompt");
+  } finally { cfg = keep; }
+});
+
+test("a lock claimed done while it waits for a Yes, or with no tool at all, is never passed on as done", () => {
+  assert.ok(claimsChange("I've unlocked the front door."));
+  assert.ok(claimsSecurity("I've unlocked the front door."));
+  assert.ok(claimsSecurity("The garage door is now locked."));
+  assert.ok(!claimsSecurity("Yes, the front door is locked."), "reading a lock's state is fine");
+  assert.ok(!claimsSecurity("I've added milk to the list."));
 });

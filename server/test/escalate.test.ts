@@ -128,6 +128,17 @@ test("giving up after a change stays with the small model: nothing is done twice
   assert.match(seen.join(""), /added anyway/, "and its words still reach the screen");
 });
 
+test("a question no tool covers is answered, not refused: both models are told so", async () => {
+  script = (req) => (req.model === "faith-small" ? { content: "I can only help with things about the house." } : { content: "Start with one part RumChata to one part chocolate milk." });
+  const n = model.calls.length, seen: string[] = [];
+  const r = await A.agent.turn({ ...ha(), text: "what is the ratio for rumchata with chocolate milk? 1 parts each?", onEvent: (e) => { if (e.type === "text") seen.push(e.delta); } });
+  const asked = model.calls.slice(n);
+  assert.deepEqual(asked.map((c) => c.model), ["faith-small", "faith-big"]);
+  for (const c of asked) assert.match(String(c.messages[0].content), /from what you know/);
+  assert.equal(seen.join(""), r.text, "the refusal was never shown");
+  assert.match(r.text, /one part/);
+});
+
 test("the small model gets the week's dates, and the weather tool for an outside question", () => {
   const week = weekLine(new Date("2026-12-22T03:00:00Z"), "America/Detroit");
   assert.match(week, /^today Monday 2026-12-21, tomorrow Tuesday 2026-12-22, Wednesday 2026-12-23 \(in 2 days\),/);

@@ -13,7 +13,11 @@ Lean mode gives a small model a turn built for its size.
 | Wiki context | `model.context_chars` (4000) | `lean.context_chars` (1200) |
 | Tool rounds | `model.max_rounds` (6) | `lean.max_rounds` (3) |
 
-What doesn't change: tokens, roles, approvals and Yes cards. Every tool still goes through `Agent.wrap`. A tool the shortlist left out still runs if the model names it, with the same checks. A turn with a photo always takes the full path and the vision model.
+What doesn't change: tokens, roles, approvals and Yes cards. Every tool still goes through `Agent.wrap`. A tool the shortlist left out still runs if the model names it, with the same checks. A turn with a photo takes the full path and the vision model, unless `lean.images` is on.
+
+## Photos on the small model (`lean.images`)
+
+If `lean.model` can read pictures (llama.cpp needs its `--mmproj` file), set `lean.images: true`. A photo then goes to the small model first, on every channel, and it can still hand over to the big one. What's in a photo is never taken as a request: every change in that turn waits for a Yes, as before. Camera looks still use the vision model.
 
 ## Turn it on
 
@@ -28,6 +32,7 @@ lean:
   # context_chars: 1200
   # max_rounds: 3
   # describe_chars: 140
+  # images: false            # true when lean.model reads pictures
 ```
 
 - **A small model for voice only.** `channels: [voice]` and `model:` set. Spoken requests go to the small, fast model, and everything else keeps the big one.
@@ -51,6 +56,7 @@ lean:
 - **Plain look-ups need no model at all.** "What's on the grocery list?", "what's the weather?", "what's on the calendar this week?", "what's happening on Christmas?" and "when is trash day?" are answered from the data (`server/src/harness/direct.ts`), with the same tokens. So are days said sideways ("the day after Christmas", "a week from Wednesday", "the 28th"), "do we need anything from the store?", "is there milk on the list?", rain and jacket questions, and a follow-up like "and the day after?". Anything worded another way goes to the small model, with the dates in the question already worked out for it. `lean.direct: false` turns this off.
 - **Some questions skip the small model.** Planning, choosing the best option and writing ("help me plan a party", "what's the best evening for a movie") go straight to the big one, by their words. A small model tends to answer those badly instead of handing them over. A plain change ("add milk") never skips.
 - **"I don't know" goes to the big model.** The small model's first sentence is held back. If it says it doesn't have the information, the big model answers and the person never sees the first try. This costs the big model's time when nobody knows the answer.
+- **Everyday questions are answered from what the model knows.** A drink ratio, a sum, a unit or how something works needs no tool, and both prompts say so. Family and house facts still come only from tools. With web search set up (`web.url` or `SEARXNG_URL`, see `config/faith.example.yaml`), both models get `web_search` for news, scores and anything they aren't sure of. The small model always has it, on top of its other tools. If the search is down, FAITH still answers what it can and says it couldn't check. A search result counts like a photo: a change later in the same turn waits for your Yes.
 - Running out of steps, or "I'll check that for you" without checking, goes to the big model too.
 - On the lean channels both models get the next two weeks of the calendars that view may see, a line a day. "When is trash day?" then needs no tool.
 - **Money on a shared screen** gets "sign in to FAITH" straight away. Without that, a model looked at the tasks and said there were no subscriptions.

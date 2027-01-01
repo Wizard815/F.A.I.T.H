@@ -250,6 +250,8 @@ export type Config = {
     tools: string[]; history_messages: number; context_chars: number; max_rounds: number; describe_chars: number;
     /** With lean.model set: the small model answers first and hands a bigger question to model.model (docs/lean.md). */
     escalate: boolean;
+    /** lean.model can read pictures: photos go to it instead of the vision model, on any channel. */
+    images: boolean;
     /** Plain look-ups (the grocery list, the weather, what's on a day) are answered from the data, without a model. */
     direct: boolean };
   model: { base_url: string; model: string; vision_model?: string; embed_model?: string; api_key_env?: string; max_rounds: number; temperature?: number; history_messages: number; context_chars: number; timeout_s: number;
@@ -292,6 +294,8 @@ export type Config = {
   notifications: { approvals_push: boolean; ntfy?: NtfyConfig };
   /** Checking every source on a schedule and telling the parents when one goes down (health.ts). 0 = off. */
   health: { interval_s: number };
+  /** Web search through your own SearXNG. Off until `url` (or the url_env variable) is set. */
+  web: { url: string; url_env: string; results: number; timeout_s: number };
   /** The info board for FAITH's apps (board/), brought over from Pondering Orb. */
   board: BoardConfig;
   /** Family projects (projects/): a background project per person, plus Family and Parents. */
@@ -417,7 +421,7 @@ export const DEFAULT_ROLES: Record<PolicyName, RolePolicy> = {
   guest: {
     connectors: [], writes: "deny", allow_writes: [], approve_writes: [], approve_skip: [],
     deny_tools: [...KID_NEVER_TOOLS, "hermes_*", "studio_*", "photos_*", "Hass*", "home_*", "camera*", "inventory_*"],
-    prompt: "You are talking with a relative on the family's shared screen. Use only what your tools show (the family's shared notes and calendar). Never talk about the house, its devices, money, or anyone's private things. If they ask for something you can't do, say so kindly and suggest they ask the household.",
+    prompt: "You are talking with a relative on the family's shared screen. For anything about the family, use only what your tools show (the family's shared notes and calendar); everyday questions you may answer from what you know. Never talk about the house, its devices, money, or anyone's private things. If they ask for something you can't do, say so kindly and suggest they ask the household.",
   },
 };
 /** Old names under roles: in faith.yaml. */
@@ -454,7 +458,7 @@ function parseLean(l: any = {}, env: NodeJS.ProcessEnv = {}): Config["lean"] {
   const whole = (v: unknown, d: number, min: number) => Math.max(min, Math.floor(num(v, d)));
   return { channels, model: l.model ? String(l.model) : undefined, max_tools: whole(l.max_tools, 8, 1), always: list(l.always), tools: list(l.tools),
     history_messages: whole(l.history_messages, 6, 0), context_chars: whole(l.context_chars, 1200, 0), max_rounds: whole(l.max_rounds, 3, 1),
-    describe_chars: whole(l.describe_chars, 140, 40), escalate: bool(l.escalate, true), direct: bool(l.direct, true) };
+    describe_chars: whole(l.describe_chars, 140, 40), escalate: bool(l.escalate, true), images: bool(l.images, false), direct: bool(l.direct, true) };
 }
 const ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
@@ -728,6 +732,11 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
     })(),
     notifications: { approvals_push: bool(raw.notifications?.approvals_push, true), ntfy: parseNtfy(raw.notifications?.ntfy, people) },
     health: { interval_s: num(raw.health?.interval_s, 120) },
+    web: (() => {
+      const w = raw.web || {}, url = str(w.url);
+      if (url && !/^https?:\/\//.test(url)) throw new ConfigError("web.url must start with http:// or https://.");
+      return { url, url_env: str(w.url_env, "SEARXNG_URL"), results: Math.max(1, Math.min(10, num(w.results, 5))), timeout_s: Math.max(1, Math.min(30, num(w.timeout_s, 8))) };
+    })(),
     board: parseBoard(raw.board || {}, people),
     projects: (() => {
       const p = raw.projects || {};

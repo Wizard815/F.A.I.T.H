@@ -9,7 +9,9 @@ import { scopeKey, speakerLabel, who, type Caller } from "../scope.js";
 import { ModelError, runLoop, type LoopEvent, type Msg, type Timing } from "./llm.js";
 import { askedBefore, asksMoney, dateNote, directAsk, directSay, listChange, pickItems, sayList, settledOn, trailedOff, type Direct, type ListChange } from "./direct.js";
 import { clockLine, systemPrompt } from "./prompt.js";
-import { biggerJob, claimsChange, CLAIM_NUDGE, FirstSentence, gaveUp, onlyPromised, withoutTwins, leanOn, leanPrompt, slim } from "./lean.js";
+import { calculator, hasSum, tempNote } from "./calc.js";
+import { WEB_SEARCH } from "../connectors/web.js";
+import { biggerJob, claimsChange, claimsSecurity, CLAIM_NUDGE, FirstSentence, gaveUp, onlyPromised, withoutTwins, leanOn, leanPrompt, slim } from "./lean.js";
 import type { Act, Activity } from "../activity.js";
 import { PlainStream, plainSpeech } from "./plain.js";
 import { ToolRouter } from "./router.js";
@@ -40,6 +42,7 @@ export type TurnResult = { conversationId: string; text: string; toolsUsed: stri
   quick?: boolean };
 
 const NOT_DONE = "I didn't manage to do that, so nothing has changed. Try saying it another way.";
+const STILL_WAITING = "Nothing has changed yet: it's waiting for a Yes.";
 const MONEY = /^(?:coinpile|firefly)_/;
 const SIGN_IN = "I can't show money on a shared screen. Sign in to FAITH on this screen and ask there, or ask me on your own phone.";
 /** Today at home, YYYY-MM-DD. */
@@ -460,7 +463,7 @@ export class Agent {
     const set = await this.registry.toolsFor(c);
     if (o.readOnly) set.tools = set.tools.filter((t) => !t.write);
     if (!full && cfg.lean.direct && !o.images?.length && !o.history && !o.heard && !o.readOnly && leanOn(cfg, c)) { const d = await this.direct(c, text, set.tools, conv, emit); if (d) return d; }
-    // A small model (docs/lean.md): short prompt, few tools, short memory. Photos keep the full turn.
+    // A small model (docs/lean.md): short prompt, few tools, short memory. Photos keep the full turn unless lean.images.
     const lean = !full && leanOn(cfg, c, !!o.images?.length);
     // A small model first, the big one when it's needed: the small one may hand the question over
     // (ask_bigger_model), and does when it fails, but only before anything has changed.
@@ -485,7 +488,7 @@ export class Agent {
     const extra = [o.extraSystem, soon, tagged, memory && rememberLine(memory.name), goals && `What ${c.scope.kind === "person" ? c.scope.person.name : "they"} is working toward (their own goals file; keep it in mind, don't recite it):\n${goals}`, house && `How the house is set up (from Home Assistant):\n${house}`].filter(Boolean).join("\n\n") || undefined;
     // A small model gets today's context on the question, not in the system prompt: the context comes
     // only with a conversation's first question, and a changed system prompt is read again in full.
-    const promptOpts = { context: lean ? undefined : context?.text, contextAbout: context?.about, extra, home: this.homeLine?.(), bigger: small ? BIGGER : undefined };
+    const promptOpts = { context: lean ? undefined : context?.text, contextAbout: context?.about, extra, home: this.homeLine?.(), bigger: small ? BIGGER : undefined, web: set.tools.some((t) => t.name === WEB_SEARCH) };
     const leanContext = lean && context?.text ? `About ${context.about || "them"} today:\n${context.text}\n\n` : "";
     const system = lean ? leanPrompt(cfg, c, promptOpts) : systemPrompt(cfg, c, sources, promptOpts);
     const keepPast = cfg.lean.history_messages;
@@ -496,7 +499,17 @@ export class Agent {
     // The hand-over tool takes one of the small model's lean.max_tools places.
     const picked = await this.router.pick(lean ? withoutTwins(set.tools, text) : set.tools, `${typeof before?.content === "string" ? before.content : ""}\n${text}`, lean, small ? 1 : 0);
     const must = memory ?? setup;
-    const offered = must && !picked.includes(must) ? [...picked, must] : picked;
+    // Web search is always there when it's set up: a question's words rarely say it needs the web.
+    const web = set.tools.find((t) => t.name === WEB_SEARCH);
+    // A sum gets the calculator, or the small model does it in its head and gets it wrong.
+    // A temperature is converted here, and then there is no sum left for the model to get wrong.
+    const temp = tempNote(text);
+    // The big model gets it for a count only: it miscounts too (right 4 of 6 on Qwen4, 2026-12-31).
+    const dates = leanOn(cfg, c) || /\b(?:days|weeks|sleeps|how long)\b/i.test(text) ? dateNote(text, homeDay()) : undefined;
+    // Days already counted by the date note: with the calculator too, the small model redid them wrong (60 and -16, not 74).
+    const counted = !!dates && /\bin \d+ days\b/.test(dates) && /\b(?:days|weeks|sleeps|how long)\b/i.test(text);
+    const sum = !temp && !counted && hasSum(text) ? calculator : undefined;
+    const offered = [...picked, ...[must, web, sum].filter((t): t is Tool => !!t && !picked.includes(t))];
     const fit = (ts: Tool[]) => (lean ? ts.map((t) => slim(t, cfg.lean.describe_chars)) : ts);
     // A photo goes to the vision model (Argos serves it) as an image part.
     // Up to 8: a video sends 6 frames.
@@ -507,7 +520,7 @@ export class Agent {
     const handOver = new AbortController();
     const handed = { why: "" };
     const bigger: Tool = { name: BIGGER, connector: "faith", write: false, parameters: { type: "object", properties: { why: { type: "string", description: "A few words: what makes it a bigger job." } } },
-      description: "Hand this question to FAITH's bigger model. Use it for anything more than a quick look-up or a simple change: planning, choosing the best option, several steps, writing something long, when no other tool fits, or when you're not sure. Call it before you change anything.",
+      description: "Hand this question to FAITH's bigger model. Use it for anything more than a quick look-up or a simple change: planning, choosing the best option, several steps, writing something long, or when you're not sure of the answer. Call it before you change anything.",
       run: async (a: any) => {
         if (seen.acted || pending.length || requests.length) return { error: "You've already started on it here. Finish it yourself." };
         handed.why = String(a?.why || "").slice(0, 200); handOver.abort();
@@ -515,8 +528,7 @@ export class Agent {
       } };
     // The clock goes on this message, not the system prompt: then the prompt, the tools and the
     // history stay the same from one question to the next, and the model server reuses its cache.
-    const dates = leanOn(cfg, c) ? dateNote(text, homeDay()) : undefined;
-    const timed = `${leanContext}${clockLine()}\n${dates ? dates + "\n" : ""}${c.channel === "voice" ? "[Read aloud: answer in one or two short sentences, 40 words at most. No lists. With many things, name the next few and say how many more.]\n" : ""}${text}`;
+    const timed = `${leanContext}${clockLine()}\n${dates ? dates + "\n" : ""}${temp ? temp + "\n" : ""}${sum ? "[Work any sum out with the calculate tool, not in your head.]\n" : ""}${c.channel === "voice" ? "[Read aloud: answer in one or two short sentences, 40 words at most. No lists. With many things, name the next few and say how many more.]\n" : ""}${text}`;
     const userMsg: Msg = images.length ? { role: "user", content: [{ type: "text", text: timed }, ...images.map((url) => ({ type: "image_url", image_url: { url } }))] } : { role: "user", content: timed };
     let photos: PhotoRef[] | undefined;
     const shows = (e: AgentEvent) => { if (e.type === "photos") photos = e.items; emit(e); };
@@ -525,7 +537,7 @@ export class Agent {
     // What's on a list comes from the list: without a tool, the small model has said "it's empty" when it wasn't.
     const mustLook = /\b(?:grocer|shopping list|(?:from|at) the store)/i.test(text);
     let looked = false;
-    const held = lean ? new FirstSentence((delta) => emit({ type: "text", delta }), () => looked || !mustLook, () => !untouched()) : undefined;
+    const held = lean ? new FirstSentence((delta) => emit({ type: "text", delta }), () => looked || !mustLook, () => !!seen.acted) : undefined;
     const giveUp = () => { if (small && untouched()) { handed.why = "the small model had no answer"; handOver.abort(); } else held?.release(); };
     const heard = held ? (e: AgentEvent) => { if (e.type === "tool") looked = true; if (e.type !== "text") emit(e); else if (held.add(e.delta)) giveUp(); } : emit;
     // A set-up the model did: FAITH says what happened, from the result, and the turn ends there unless more was asked.
@@ -549,7 +561,7 @@ export class Agent {
     const ready = Date.now();
     const run = (again: Msg[] = []) => runLoop({
       thinking: cfg.model.thinking,
-      baseUrl: cfg.model.base_url, model: images.length && cfg.model.vision_model ? cfg.model.vision_model : lean && cfg.lean.model ? cfg.lean.model : cfg.model.model, key: envValue(cfg.model.api_key_env, this.env), temperature: cfg.model.temperature, timeoutMs: cfg.model.timeout_s * 1000,
+      baseUrl: cfg.model.base_url, model: lean && cfg.lean.model ? cfg.lean.model : images.length && cfg.model.vision_model ? cfg.model.vision_model : cfg.model.model, key: envValue(cfg.model.api_key_env, this.env), temperature: cfg.model.temperature, timeoutMs: cfg.model.timeout_s * 1000,
       messages: [{ role: "system", content: system }, ...past, userMsg, ...again],
       tools: watch(this.wrap(c, fit(small ? [...offered, bigger] : offered), conv.id, pending, requests, shows, seen)),
       settled: settle,
@@ -573,8 +585,14 @@ export class Agent {
         }
       }
       // The big model's words were shown as they came: if it only said it set the device up, say that it didn't.
-      if (!held && setup && !settled && claimsChange(result.text) && untouched()) { emit({ type: "text", delta: `\n\n${NOT_DONE}` }); result = { ...result, text: `${result.text}\n\n${NOT_DONE}` }; }
-      if (small && held && !held.released && (!result.text || result.ranOut || gaveUp(last) || (!result.toolsUsed.length && (mustLook || onlyPromised(last))))) giveUp();
+      // The same for a lock, door or alarm, whichever model said it.
+      if (!held && !settled && (setup ? claimsChange(result.text) : claimsSecurity(result.text)) && untouched()) { emit({ type: "text", delta: `\n\n${NOT_DONE}` }); result = { ...result, text: `${result.text}\n\n${NOT_DONE}` }; }
+      // "I've unlocked it" while the unlock is still waiting for its Yes: say what's true instead.
+      if (!settled && !seen.acted && (pending.length || requests.length) && (held && !held.released ? claimsChange(result.text) : claimsSecurity(result.text))) {
+        if (held && !held.released) { held.drop(); emit({ type: "text", delta: STILL_WAITING }); result = { ...result, text: STILL_WAITING }; }
+        else { emit({ type: "text", delta: `\n\n${STILL_WAITING}` }); result = { ...result, text: `${result.text}\n\n${STILL_WAITING}` }; }
+      }
+      if (small && held && !held.released && (!result.text || result.empty || result.ranOut || gaveUp(last) || (!result.toolsUsed.length && (mustLook || onlyPromised(last))))) giveUp();
       if (handOver.signal.aborted) throw new ModelError(499, "Handed over.");
       held?.release();
     } catch (e) {

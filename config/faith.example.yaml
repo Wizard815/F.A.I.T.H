@@ -28,6 +28,7 @@ model:
 # lean:
 #   channels: [voice]            # which channels get lean turns; "*" for every turn
 #   model: gemma-4-e4b           # an Argos model id; leave out to use model.model with lean rules
+#   images: false                # true when that model reads pictures: photos go to it
 #   max_tools: 8
 #   history_messages: 6
 
@@ -355,6 +356,13 @@ dashboard:
 # Projects, the log and the morning brief are each person's own. Everything here is optional.
 # Spoken updates (docs/setup.md, "Morning and afternoon updates"): on a person,
 #   speaker: notify.tablet_tts        # or assist_satellite.*, or media_player.* with speaker_tts: tts.piper
+# Web search through your own SearXNG, on FAITH's network. The search words leave the house to the
+# engines SearXNG asks. SearXNG needs `json` under search.formats in its settings.yml.
+# If a role has its own `connectors:` list, add `web` to it. Never for a young child or a guest screen.
+# web:
+#   url: http://searxng:8080             # or set SEARXNG_URL
+#   results: 5
+
 # board:
 #   weather_entity: weather.home          # Home Assistant's weather (HA fetches it)
 #   news:
