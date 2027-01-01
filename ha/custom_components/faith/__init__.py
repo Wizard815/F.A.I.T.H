@@ -90,6 +90,19 @@ class FaithClient:
             _LOGGER.warning("Couldn't reach FAITH at %s: %s", self.url, err)
             raise FaithError("FAITH isn't answering. Check that its container is running and the address in the FAITH integration.") from err
 
+    async def live(self, params: dict[str, str]) -> aiohttp.ClientWebSocketResponse:
+        """A live conversation's socket (live.py)."""
+        try:
+            return await self._session.ws_connect(
+                f"{self.url}/api/ha/live", params=params, headers={"Authorization": f"Bearer {self._token}"},
+                heartbeat=20, max_msg_size=8 * 1024 * 1024,
+            )
+        except aiohttp.WSServerHandshakeError as err:
+            raise FaithError("This FAITH can't talk live yet. Update FAITH." if err.status == 404 else f"FAITH refused the live conversation ({err.status}).") from err
+        except (aiohttp.ClientError, TimeoutError) as err:
+            _LOGGER.warning("Couldn't reach FAITH at %s: %s", self.url, err)
+            raise FaithError("FAITH isn't answering. Check that its container is running and the address in the FAITH integration.") from err
+
     async def summary(self) -> dict[str, Any]:
         return await self.request("GET", "/api/ha/summary")
 
@@ -150,6 +163,8 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     cards_stamp = int((Path(__file__).parent / "www" / "faith-cards.js").stat().st_mtime)
     frontend.add_extra_js_url(hass, f"{CARDS_URL}/faith-cards.js?v={VERSION}-{cards_stamp}")
     websocket_api.async_register_command(hass, ws_call)
+    from .live import ws_live  # noqa: PLC0415 - imports this package
+    websocket_api.async_register_command(hass, ws_live)
     # FAITH's door to HA's Assist API (areas, aliases, intents, exposure): see assist.py.
     from .assist import FaithAssistView  # noqa: PLC0415
     hass.http.register_view(FaithAssistView())

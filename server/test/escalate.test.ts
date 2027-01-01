@@ -104,8 +104,8 @@ test("a bigger job by its words goes straight to the big model; a change never d
   assert.deepEqual(model.calls.slice(n).map((c) => c.model), ["faith-big"]);
   assert.equal(r.text, "Friday looks good.");
   assert.equal(timed.at(-2).handed_over, "a bigger job by its words");
-  for (const t of ["help me plan a birthday party", "Plan a trip to the lake", "suggest something for dinner", "write a poem for grandma"]) assert.ok(biggerJob(t), t);
-  for (const t of ["add plan a party to my tasks", "what's on the meal plan tonight", "what's the plan today", "turn on the best lamp", "what's on the grocery list", "remind me to write a letter", "what temp is it outside"]) assert.ok(!biggerJob(t), t);
+  for (const t of ["help me plan a birthday party", "Plan a trip to the lake", "suggest something for dinner", "write a poem for grandma", "give me my morning update", "Hey Faith, tell me my afternoon update", "catch me up", "what's my daily brief"]) assert.ok(biggerJob(t), t);
+  for (const t of ["add plan a party to my tasks", "what's on the meal plan tonight", "what's the plan today", "turn on the best lamp", "what's on the grocery list", "remind me to write a letter", "what temp is it outside", "add morning update to my tasks", "remind me to catch me up on email"]) assert.ok(!biggerJob(t), t);
 });
 
 test("the small model gives up: the person sees only the big model's answer", async () => {
@@ -126,6 +126,17 @@ test("giving up after a change stays with the small model: nothing is done twice
   assert.ok(model.calls.slice(n).every((c) => c.model === "faith-small"));
   assert.match(r.text, /added anyway/);
   assert.match(seen.join(""), /added anyway/, "and its words still reach the screen");
+});
+
+test("a question no tool covers is answered, not refused: both models are told so", async () => {
+  script = (req) => (req.model === "faith-small" ? { content: "I can only help with things about the house." } : { content: "Start with one part RumChata to one part chocolate milk." });
+  const n = model.calls.length, seen: string[] = [];
+  const r = await A.agent.turn({ ...ha(), text: "what is the ratio for rumchata with chocolate milk? 1 parts each?", onEvent: (e) => { if (e.type === "text") seen.push(e.delta); } });
+  const asked = model.calls.slice(n);
+  assert.deepEqual(asked.map((c) => c.model), ["faith-small", "faith-big"]);
+  for (const c of asked) assert.match(String(c.messages[0].content), /from what you know/);
+  assert.equal(seen.join(""), r.text, "the refusal was never shown");
+  assert.match(r.text, /one part/);
 });
 
 test("the small model gets the week's dates, and the weather tool for an outside question", () => {

@@ -56,6 +56,8 @@ export type Person = {
   ha_person?: string;          // their HA person entity, for who's home (default person.<id>; "" turns it off)
   mattermost_username?: string; // their Mattermost account: their DMs with FAITH act as them
   ha_notify?: string[];         // HA notify services for their phone, e.g. notify.mobile_app_wizard_phone
+  speaker?: string;             // where their routines are said aloud: assist_satellite.*, notify.* (Fully Kiosk TTS) or media_player.*
+  speaker_tts?: string;         // the HA voice for a media_player speaker, e.g. tts.piper
   cards?: string[];             // their dashboard cards, in order (ids from dashboard.cards); default: all
   authentik?: string;           // their Authentik username, for sign-in through the gated proxy (default: id)
 };
@@ -268,6 +270,9 @@ export type Config = {
   voice: { confirm_on_voice: boolean; stt_model: string; /** What people speak to it, sent to speech-to-text ("en"); "auto" lets the model work it out. */ language: string; tts_model: string; tts_voice: string; speak_replies: boolean;
     /** Spoken requests (HA Assist) wait less: a bigger job says so and goes to the person's chat and phone. */
     answer_within_s: number };
+  /** Live conversations (docs/live-talk.md): quiet that ends their turn, quiet that ends the conversation,
+   *  and whether the small model is asked what to do with a question that comes in while FAITH talks. */
+  live: { end_ms: number; quiet_s: number; decide_with_model: boolean };
   dashboard: { entities: string[]; cards: Card[] };
   apps: AppLink[];
   approvals: { approvers: Role[]; ttl_hours: number };
@@ -289,6 +294,8 @@ export type Config = {
   notifications: { approvals_push: boolean; ntfy?: NtfyConfig };
   /** Checking every source on a schedule and telling the parents when one goes down (health.ts). 0 = off. */
   health: { interval_s: number };
+  /** Web search through your own SearXNG. Off until `url` (or the url_env variable) is set. */
+  web: { url: string; url_env: string; results: number; timeout_s: number };
   /** The info board for FAITH's apps (board/), brought over from Pondering Orb. */
   board: BoardConfig;
   /** Family projects (projects/): a background project per person, plus Family and Parents. */
@@ -414,7 +421,7 @@ export const DEFAULT_ROLES: Record<PolicyName, RolePolicy> = {
   guest: {
     connectors: [], writes: "deny", allow_writes: [], approve_writes: [], approve_skip: [],
     deny_tools: [...KID_NEVER_TOOLS, "hermes_*", "studio_*", "photos_*", "Hass*", "home_*", "camera*", "inventory_*"],
-    prompt: "You are talking with a relative on the family's shared screen. Use only what your tools show (the family's shared notes and calendar). Never talk about the house, its devices, money, or anyone's private things. If they ask for something you can't do, say so kindly and suggest they ask the household.",
+    prompt: "You are talking with a relative on the family's shared screen. For anything about the family, use only what your tools show (the family's shared notes and calendar); everyday questions you may answer from what you know. Never talk about the house, its devices, money, or anyone's private things. If they ask for something you can't do, say so kindly and suggest they ask the household.",
   },
 };
 /** Old names under roles: in faith.yaml. */
@@ -455,6 +462,15 @@ function parseLean(l: any = {}, env: NodeJS.ProcessEnv = {}): Config["lean"] {
 }
 const ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
+/** A person's speaker: an HA entity their routines can be said on. */
+function speakerOf(p: any, id: string): { speaker?: string; speaker_tts?: string } {
+  if (!p.speaker) return {};
+  const speaker = String(p.speaker).trim(), tts = p.speaker_tts ? String(p.speaker_tts).trim() : undefined;
+  if (!/^(assist_satellite|notify|media_player)\.[a-z0-9_]+$/.test(speaker)) throw new ConfigError(`people.${id}.speaker is an assist_satellite, notify or media_player entity, not "${speaker}".`);
+  if (speaker.startsWith("media_player.") && !/^tts\.[a-z0-9_]+$/.test(tts ?? "")) throw new ConfigError(`people.${id}.speaker is a media player, so it also needs speaker_tts (a tts entity, e.g. tts.piper).`);
+  return { speaker, ...(tts ? { speaker_tts: tts } : {}) };
+}
+
 /** Env var name for a per-person template: WIKI_TOKEN_{ID} -> WIKI_TOKEN_WIZARD. */
 export function personEnv(template: string | undefined, personId: string) {
   if (!template) return undefined;
@@ -474,6 +490,7 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
       ha_user_id: p.ha_user_id ? str(p.ha_user_id) : undefined, face_names: list(p.face_names), omi_uid: p.omi_uid ? str(p.omi_uid) : undefined, immich_user: p.immich_user ? str(p.immich_user).trim() : undefined, hermes_profile: p.hermes_profile ? str(p.hermes_profile) : undefined, firefly_account: p.firefly_account != null ? str(p.firefly_account) : undefined, ha_person: p.ha_person != null ? str(p.ha_person) : undefined,
       mattermost_username: p.mattermost_username ? str(p.mattermost_username).replace(/^@/, "").toLowerCase() : undefined,
       ha_notify: list(p.ha_notify).map((n) => (n.includes(".") ? n : `notify.${n}`)), cards: p.cards ? list(p.cards) : undefined,
+      ...speakerOf(p, id),
       authentik: p.authentik ? str(p.authentik).trim().toLowerCase() : undefined };
   });
   const dup = people.map((p) => p.id).find((id, i, a) => a.indexOf(id) !== i);
@@ -689,6 +706,7 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
     personal: { idle_days: num(raw.personal?.idle_days, 14), max_days: num(raw.personal?.max_days, 30) },
     memory: { file_conversations: bool(raw.memory?.file_conversations, true) },
     voice: { confirm_on_voice: bool(raw.voice?.confirm_on_voice, false), stt_model: str(raw.voice?.stt_model, "whisper"), language: str(raw.voice?.language, list(raw.wyoming?.languages)[0] ?? "en").toLowerCase().split("-")[0], tts_model: str(raw.voice?.tts_model, "tts"), tts_voice: str(raw.voice?.tts_voice, ""), speak_replies: bool(raw.voice?.speak_replies, false), answer_within_s: Math.max(0, num(raw.voice?.answer_within_s, 10)) },
+    live: { end_ms: Math.min(3000, Math.max(300, num(raw.live?.end_ms, 900))), quiet_s: Math.min(600, Math.max(10, num(raw.live?.quiet_s, 60))), decide_with_model: bool(raw.live?.decide_with_model, true) },
     dashboard: { entities: list(d.entities), cards },
     apps, approvals: { approvers, ttl_hours: num(ap.ttl_hours, 24) },
     embed: { allow_from: list(raw.embed?.allow_from), cookie_samesite: samesite as Config["embed"]["cookie_samesite"] },
@@ -714,6 +732,11 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
     })(),
     notifications: { approvals_push: bool(raw.notifications?.approvals_push, true), ntfy: parseNtfy(raw.notifications?.ntfy, people) },
     health: { interval_s: num(raw.health?.interval_s, 120) },
+    web: (() => {
+      const w = raw.web || {}, url = str(w.url);
+      if (url && !/^https?:\/\//.test(url)) throw new ConfigError("web.url must start with http:// or https://.");
+      return { url, url_env: str(w.url_env, "SEARXNG_URL"), results: Math.max(1, Math.min(10, num(w.results, 5))), timeout_s: Math.max(1, Math.min(30, num(w.timeout_s, 8))) };
+    })(),
     board: parseBoard(raw.board || {}, people),
     projects: (() => {
       const p = raw.projects || {};

@@ -1,4 +1,6 @@
 import { envValue, isKid, ntfyTopic, type Config } from "./config.js";
+import { speakable } from "./speech.js";
+import { sayUnits } from "./harness/plain.js";
 import type { HomeAssistant } from "./connectors/homeassistant.js";
 import type { MattermostBot } from "./mattermost.js";
 import type { ApprovalEvent } from "./approvals.js";
@@ -65,6 +67,20 @@ export class Notifier {
       catch (e: any) { this.log.warn({ person: p.id, service: svc, err: e.message }, "push failed"); }
     }
     return n;
+  }
+
+  /** Say something on a person's speaker (people[].speaker), through HA. */
+  async say(personId: string, message: string) {
+    const p = this.cfg().people.find((x) => x.id === personId);
+    const text = sayUnits(speakable(message)).slice(0, 2000).trim();
+    if (!p?.speaker || !this.ha || !text) return false;
+    const [domain] = p.speaker.split(".");
+    try {
+      if (domain === "assist_satellite") await this.ha.callService(domain, "announce", { entity_id: p.speaker, message: text });
+      else if (domain === "notify") await this.ha.callService(domain, "send_message", { entity_id: p.speaker, message: text });
+      else await this.ha.callService("tts", "speak", { entity_id: p.speaker_tts, media_player_entity_id: p.speaker, message: text });
+      return true;
+    } catch (e: any) { this.log.warn({ person: p.id, speaker: p.speaker, err: e.message }, "saying it aloud failed"); return false; }
   }
 
   /** Keeps a copy for the person's FAITH apps (set by app.ts: the inbox). */
