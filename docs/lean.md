@@ -13,7 +13,11 @@ Lean mode gives a small model a turn built for its size.
 | Wiki context | `model.context_chars` (4000) | `lean.context_chars` (1200) |
 | Tool rounds | `model.max_rounds` (6) | `lean.max_rounds` (3) |
 
-What doesn't change: tokens, roles, approvals and Yes cards. Every tool still goes through `Agent.wrap`. A tool the shortlist left out still runs if the model names it, with the same checks. A turn with a photo always takes the full path and the vision model.
+What doesn't change: tokens, roles, approvals and Yes cards. Every tool still goes through `Agent.wrap`. A tool the shortlist left out still runs if the model names it, with the same checks. A turn with a photo takes the full path and the vision model, unless `lean.images` is on.
+
+## Photos on the small model (`lean.images`)
+
+If `lean.model` can read pictures (llama.cpp needs its `--mmproj` file), set `lean.images: true`. A photo then goes to the small model first, on every channel, and it can still hand over to the big one. What's in a photo is never taken as a request: every change in that turn waits for a Yes, as before. Camera looks still use the vision model.
 
 ## Turn it on
 
@@ -28,6 +32,7 @@ lean:
   # context_chars: 1200
   # max_rounds: 3
   # describe_chars: 140
+  # images: false            # true when lean.model reads pictures
 ```
 
 - **A small model for voice only.** `channels: [voice]` and `model:` set. Spoken requests go to the small, fast model, and everything else keeps the big one.

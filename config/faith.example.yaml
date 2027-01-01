@@ -28,6 +28,7 @@ model:
 # lean:
 #   channels: [voice]            # which channels get lean turns; "*" for every turn
 #   model: gemma-4-e4b           # an Argos model id; leave out to use model.model with lean rules
+#   images: false                # true when that model reads pictures: photos go to it
 #   max_tools: 8
 #   history_messages: 6
 
