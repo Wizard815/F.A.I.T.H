@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { evaluate, hasSum } from "../src/harness/calc.js";
 import { dateNote } from "../src/harness/direct.js";
+import { biggerJob, onlyPromised } from "../src/harness/lean.js";
 import { runLoop } from "../src/harness/llm.js";
 import { fakeModel } from "./fakes.js";
 
@@ -38,4 +39,10 @@ test("nothing said after a tool: asked once for the answer, then marked empty", 
   answers = "";
   assert.equal((await run()).empty, true);
   model.close();
+});
+
+test("scaling a recipe goes to the big model; \"I can search\" is only a promise", () => {
+  assert.ok(biggerJob("a recipe for 4 uses 1.5 lb beef and 2/3 cup broth, how much for 10"));
+  assert.ok(!biggerJob("what's the recipe for tonight"));
+  assert.ok(onlyPromised("I can search for how to get red wine out of carpet."));
 });

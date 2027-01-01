@@ -75,6 +75,8 @@ export function weekLine(now = new Date(), tz = process.env.TZ || Intl.DateTimeF
 
 const CHANGE = /^\s*(?:(?:hey|ok|okay)\s+\w+[,\s]+)?(?:please\s+|(?:can|could|would) you\s+)?(?:add|put|remind|remember|delete|remove|cancel|turn|set|start|stop|play|pause|call|text|send|tell|move|mark|check off)\b/i;
 const BIG = [
+  // Scaling a recipe: the small model fed the calculator the wrong sum (live test 2026-12-31).
+  /\brecipe\b.*\b(?:serves?|for) \d+.*\bfor \d+|\bscale\b.*\brecipe\b/i,
   /\b(?:help (?:me|us) (?:to )?|let'?s |(?:can|could) you |please |^\s*)(?:plan|organi[sz]e|brainstorm|figure out|work out|decide|choose|compare)\b/i,
   /\b(?:what|which|when)(?:'s| is| would be| are)?\b.{0,40}\bbest\b/i,
   /\b(?:pros and cons|step by step|ideas for|what should (?:i|we) (?:do|make|cook|get|buy)|(?:recommend|suggest)\b.{3,})/i,
@@ -90,7 +92,7 @@ const GAVE_UP = /\b(?:(?:do not|don'?t|did not|didn'?t) (?:\w+ )?(?:have|know|fi
 /** The small model said it doesn't know or can't look: worth asking the big one before saying so. */
 export const gaveUp = (answer: string) => GAVE_UP.test(answer.replace(/[\u2018\u2019]/g, "'").slice(0, 300));
 
-const PROMISE = /^\W*(?:(?:sure|okay|ok|certainly|of course)[,.!]?\s+)?(?:i will|i'll|i can|let me|i am going to|i'm going to)\s+(?:\w+\s+)?(?:check|look|find|get|see|fetch)\b/i;
+const PROMISE = /^\W*(?:(?:sure|okay|ok|certainly|of course)[,.!]?\s+)?(?:i will|i'll|i can|let me|i am going to|i'm going to)\s+(?:\w+\s+)?(?:check|look|find|get|see|fetch|search)\b/i;
 /** "I'll check the list for you", said instead of checking. Only a problem when no tool ran. */
 export const onlyPromised = (answer: string) => PROMISE.test(answer.replace(/[\u2018\u2019]/g, "'"));
 
