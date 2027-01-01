@@ -14,7 +14,8 @@ import { visible } from "./llm.js";
  *  The rules that keep people safe don't change: tokens, roles and `Agent.wrap` work the same. */
 
 export function leanOn(cfg: Config, c: Caller, images = false) {
-  if (images) return false;   // a photo goes to the vision model, with the full prompt
+  // A photo goes to the vision model with the full prompt, unless the small model can read pictures (lean.images).
+  if (images) return cfg.lean.images && !!cfg.lean.model;
   const ch = cfg.lean.channels;
   return ch.includes("*") || ch.includes(c.channel);
 }
@@ -90,11 +91,13 @@ const PROMISE = /^\W*(?:(?:sure|okay|ok|certainly|of course)[,.!]?\s+)?(?:i will
 /** "I'll check the list for you", said instead of checking. Only a problem when no tool ran. */
 export const onlyPromised = (answer: string) => PROMISE.test(answer.replace(/[\u2018\u2019]/g, "'"));
 
-const CLAIM = /^\W*(?:done|all (?:done|set))\b|\b(?:i(?:'ve| have)?(?: just| also)? (?:added|put|removed|deleted|ticked|marked|created|scheduled|set|turned|sent|booked|moved|updated)|(?:has|have) been (?:added|removed|set up|created|scheduled|sent|updated|marked)|(?:is|are) now on (?:the|your) (?:\w+ )?list)\b/i;
+const CLAIM = /^\W*(?:done|all (?:done|set))\b|\b(?:i(?:'ve| have)?(?: just| also)? (?:added|put|removed|deleted|ticked|marked|created|scheduled|set|turned|sent|booked|moved|updated|locked|unlocked|opened|closed|armed|disarmed)|(?:has|have) been (?:added|removed|set up|created|scheduled|sent|updated|marked|locked|unlocked|opened|closed|armed|disarmed)|(?:is|are) now (?:locked|unlocked|armed|disarmed)|(?:is|are) now on (?:the|your) (?:\w+ )?list)\b/i;
 /** "I will put it in the kitchen now", and then nothing: the same to whoever hears it. Not with a question or a condition. */
-const WILL = /\bi(?:'ll| will|'m going to| am going to)(?: now| just| go ahead and)? (?:add|put|move|remove|delete|create|schedule|set|turn|send|book|update|place)\b/i;
+const WILL = /\bi(?:'ll| will|'m going to| am going to)(?: now| just| go ahead and)? (?:add|put|move|remove|delete|create|schedule|set|turn|send|book|update|place|lock|unlock|open|close|arm|disarm)\b/i;
 /** The answer says something was changed. True or not is for the caller, who knows whether a tool did it. */
 export const claimsChange = (answer: string) => { const a = answer.replace(/[\u2018\u2019]/g, "'"); return CLAIM.test(a) || (WILL.test(a) && !/\?|\b(?:if|once|when|after|until)\b/i.test(a)); };
+/** A claim about a lock, door or alarm: a wrong one leaves the house open, so every model is checked for it. */
+export const claimsSecurity = (answer: string) => claimsChange(answer) && /\b(?:un)?lock(?:ed|ing)?\b|\b(?:dis)?arm(?:ed|ing)?\b|\b(?:door|gate|garage|alarm)s?\b/i.test(answer);
 export const CLAIM_NUDGE = "No tool changed anything just now, so nothing was done. If I asked for a change, call the right tool for it now. If I didn't, answer again without saying you changed something.";
 
 /** The small model's shortlist leaves out Home Assistant's own version of a tool FAITH already has:
