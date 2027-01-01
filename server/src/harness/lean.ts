@@ -80,7 +80,9 @@ const BIG = [
 ];
 /** A question that is a bigger job by its words (planning, choosing, writing): it goes straight to the
  *  big model, because a small one often answers it badly instead of handing it over. A plain change never does. */
-export const biggerJob = (text: string) => !CHANGE.test(text) && BIG.some((r) => r.test(text));
+export const biggerJob = (text: string) => UPDATE.test(text) || (!CHANGE.test(text) && BIG.some((r) => r.test(text)));
+/** "Give me my update": the morning-brief and afternoon-update skills, which take many tools. */
+const UPDATE = /^\W*(?:(?:hey|ok|okay)\s+\w+[,\s]+)?(?:please\s+|(?:can|could|would) you\s+)?(?:(?:give|tell|read) me |what'?s |do )?(?:my |the )?(?:(?:morning|afternoon|daily) (?:update|brief(?:ing)?)|update for (?:this|the) (?:morning|afternoon)|catch me up)\b/i;
 
 const GAVE_UP = /\b(?:(?:do not|don'?t|did not|didn'?t) (?:\w+ )?(?:have|know|find|see)\b.{0,60}\b(?:information|info|data|access|tools?|details|weather|answer|forecast)|(?:do not|don'?t) know\b|(?:can ?not|can'?t|unable to|not able to) (?:\w+ )?(?:access|check|find|get|see|look up|answer|provide|tell you|help with)\b|no (?:tool|information|access)\b)/i;
 /** The small model said it doesn't know or can't look: worth asking the big one before saying so. */

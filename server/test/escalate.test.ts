@@ -104,8 +104,8 @@ test("a bigger job by its words goes straight to the big model; a change never d
   assert.deepEqual(model.calls.slice(n).map((c) => c.model), ["faith-big"]);
   assert.equal(r.text, "Friday looks good.");
   assert.equal(timed.at(-2).handed_over, "a bigger job by its words");
-  for (const t of ["help me plan a birthday party", "Plan a trip to the lake", "suggest something for dinner", "write a poem for grandma"]) assert.ok(biggerJob(t), t);
-  for (const t of ["add plan a party to my tasks", "what's on the meal plan tonight", "what's the plan today", "turn on the best lamp", "what's on the grocery list", "remind me to write a letter", "what temp is it outside"]) assert.ok(!biggerJob(t), t);
+  for (const t of ["help me plan a birthday party", "Plan a trip to the lake", "suggest something for dinner", "write a poem for grandma", "give me my morning update", "Hey Faith, tell me my afternoon update", "catch me up", "what's my daily brief"]) assert.ok(biggerJob(t), t);
+  for (const t of ["add plan a party to my tasks", "what's on the meal plan tonight", "what's the plan today", "turn on the best lamp", "what's on the grocery list", "remind me to write a letter", "what temp is it outside", "add morning update to my tasks", "remind me to catch me up on email"]) assert.ok(!biggerJob(t), t);
 });
 
 test("the small model gives up: the person sees only the big model's answer", async () => {

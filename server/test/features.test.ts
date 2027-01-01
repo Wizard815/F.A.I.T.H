@@ -25,7 +25,7 @@ before(async () => {
   const cfg = parseConfig({
     model: { base_url: model.url },
     people: [
-      { id: "wizard", name: "Wizard", role: "admin", ha_user_id: "ha-wiz", ha_notify: ["mobile_app_wiz"], cards: ["today", "approvals"] },
+      { id: "wizard", name: "Wizard", role: "admin", ha_user_id: "ha-wiz", ha_notify: ["mobile_app_wiz"], cards: ["today", "approvals"], speaker: "assist_satellite.kitchen_sat" },
       { id: "sam", name: "Sam", role: "adult", ha_user_id: "ha-sam", ha_notify: ["notify.mobile_app_sam"] },
       { id: "robin", name: "Robin", role: "child", ha_user_id: "ha-robin" },
     ],
@@ -204,6 +204,29 @@ test("a routine for each person runs in their own view and goes only to them", a
   assert.ok(pushes.some((x) => x.service === "mobile_app_wiz" && /Dentist \(private\)/.test(x.data.message)), "Wizard gets his private day");
   assert.ok(!pushes.some((x) => x.service === "mobile_app_sam" && /Dentist \(private\)/.test(x.data.message)), "Sam doesn't get Wizard's");
   A.routines.remove(r.id);
+});
+
+test("a person's routine can be said on their speaker; nothing else can use it", async () => {
+  const base = { name: "Afternoon update", skill: "afternoon-update", days: "daily", time: "16:00" };
+  assert.throws(() => A.routines.save({ ...base, run_as: "household", deliver: ["speaker"] }), /speaker/);
+  assert.throws(() => A.routines.save({ ...base, run_as: "person", person_id: "sam", deliver: ["sam", "speaker"] }), /speaker/);
+  const r = A.routines.save({ ...base, run_as: "person", person_id: "wizard", deliver: ["wizard", "speaker"] });
+  script = () => ({ content: "**Good afternoon.** All your [services](http://x) are up." });
+  const before = ha.services.length;
+  const out = await A.routines.run(r.id);
+  assert.match(out.status, /speaker:wizard/);
+  const said = ha.services.slice(before).find((s) => s.domain === "assist_satellite")!;
+  assert.equal(said.service, "announce");
+  assert.equal(said.data.entity_id, "assist_satellite.kitchen_sat");
+  assert.equal(said.data.message, "Good afternoon. All your services are up.");
+  A.routines.remove(r.id);
+});
+
+test("a media player speaker needs a voice", () => {
+  const make = (p: object) => parseConfig({ model: { base_url: "http://x/v1" }, people: [{ id: "wizard", role: "admin", ...p }] }, {});
+  assert.throws(() => make({ speaker: "media_player.tablet" }), /speaker_tts/);
+  assert.throws(() => make({ speaker: "light.kitchen" }), /speaker is/);
+  assert.equal(make({ speaker: "media_player.tablet", speaker_tts: "tts.piper" }).people[0].speaker_tts, "tts.piper");
 });
 
 // ---------------- voice ID ----------------
