@@ -5,6 +5,7 @@
  *    type: custom:faith-rewards-card  (points, jobs and rewards)
  *    type: custom:faith-hub-card      (the wall screen: FAITH to talk to, the time, who's here)
  *    type: custom:faith-home-card     (one FAITH tab: everything, in the three voice layouts)
+ *    type: custom:faith-live-card     (a live conversation you can talk over; docs/live-talk.md)
  *  Every card asks FAITH as the HA user who's looking (or the person signed in
  *  on this screen with the who card), so each person sees their own things. */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -14,6 +15,7 @@ import { DATA_CHANGED, hubSession, makeApi, noticeChange, setDeviceToken, setHub
 import { Emblem, WORKING, type EmblemState } from "../emblem/Emblem";
 import { WallCard } from "./wall";
 import { HomeCard } from "./home";
+import { LiveCard } from "./live";
 
 declare global {
   namespace JSX { interface IntrinsicElements { "ha-card": any; "ha-icon": any } }
@@ -708,9 +710,9 @@ function TalkCard({ api, config }: { api: Api; config: CardConfig }) {
 function define(tag: string, name: string, description: string, Comp: (p: { api: Api; config: CardConfig }) => JSX.Element, size: number) {
   if (customElements.get(tag)) return;
   class FaithElement extends HTMLElement {
-    private _hass?: Hass; private _config?: CardConfig; private _root?: Root; private _api?: Api;
+    private _hass?: Hass; private _woke?: unknown; private _config?: CardConfig; private _root?: Root; private _api?: Api;
     setConfig(config: CardConfig) { this._config = { ...config }; this._api = undefined; this.render(); }
-    set hass(h: Hass) { const first = !this._hass; this._hass = h; noticeChange(h); if (first) this.render(); }
+    set hass(h: Hass) { const first = !this._hass; this._hass = h; noticeChange(h); const woke = tag === "faith-live-card" && h.states?.["sensor.faith_voice_state"] !== this._woke; if (woke) this._woke = h.states?.["sensor.faith_voice_state"]; if (first || woke) this.render(); }
     getCardSize() { return size; }
     static getStubConfig() { return tag === "faith-who-card" || tag === "faith-hub-card" || tag === "faith-home-card" ? { screen: "kitchen" } : {}; }
     connectedCallback() { this.render(); }
@@ -737,6 +739,7 @@ let registered = false;
 function register() {
   if (registered) return;
   registered = true;
+  define("faith-live-card", "FAITH live talk", "Tap once, then talk. Talk over FAITH any time.", LiveCard, 4);
   define("faith-card", "FAITH", "The family's day from FAITH: today, meals, shopping, chores, the house and approvals, for whoever is looking.", FaithCard, 6);
   define("faith-who-card", "FAITH: who's here", "For a shared tablet: shows who is signed in, and lets a person sign in with their PIN.", WhoCard, 2);
   define("faith-chat-card", "FAITH: chat", "Talk or type to FAITH.", ChatCard, 6);
