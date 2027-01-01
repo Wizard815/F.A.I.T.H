@@ -75,6 +75,21 @@ export class Registry {
     return !(caller.speaker && cfg.approvals.approvers.includes(caller.speaker.role));
   }
 
+  /** The wiki's memory_log with the household's token, for the house line FAITH writes herself.
+   *  Roles don't apply (it's never offered to a model or a screen), so shared screens can stay
+   *  without any wiki tool. Only ever the household token. */
+  async houseNoteTool(): Promise<Tool | undefined> {
+    const c: Caller = { scope: { kind: "household" }, channel: "routine", label: "house summary" };
+    for (const k of this.connectors) {
+      if (!this.cfg().connectors.some((x) => x.id === k.id && x.type === "mcp")) continue;
+      try {
+        const t = (await k.tools(c)).find((x) => /(^|_)memory_log$/.test(x.name));
+        if (t) return { ...t, approval: false };
+      } catch (e: any) { console.warn(`${k.id}: ${e.message}`); }
+    }
+    return undefined;
+  }
+
   async toolsFor(caller: Caller): Promise<ToolSet> {
     const pol = this.cfg().roles[policyOf(caller)], kid = isKid(policyOf(caller));
     const out: Tool[] = [], sources: string[] = [], problems: string[] = [];

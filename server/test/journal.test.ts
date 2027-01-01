@@ -19,7 +19,8 @@ before(async () => {
     people: [{ id: "wizard", name: "Wizard", role: "admin" }],
     connectors: [{ id: "wiki", type: "mcp", url: wiki.url, household_token_env: "W_H", person_token_env: "W_{ID}" }],
     memory: { house_summary: { at: "00:00" } },
-    roles: { household: { approve_skip: ["wiki_memory_log"] } },
+    // Shared screens get no wiki at all; the house line is written anyway.
+    roles: { household: { connectors: ["faith"], deny_tools: ["wiki_*"] } },
   }, {});
   A = await buildApp({ config: () => cfg, dataFile: ":memory:", env: { W_H: "w-house", W_WIZARD: "w-wiz" } });
 });
@@ -59,6 +60,8 @@ test("the house line is written once a day, from household things only", async (
   add("household@kiosk", "shopping_add", { item: "milk" });
   add("wizard", "shopping_add", { item: "a ring" });
   add("household", "shopping_add", { item: "held" }, 0);
+  const screen = await A.registry.toolsFor({ scope: { kind: "household" }, channel: "hub", label: "kiosk" });
+  assert.ok(!screen.tools.some((x) => x.name.startsWith("wiki_")), "a shared screen still has no wiki tool");
   const text = await A.journal.summary(now);
   assert.equal(text, "Done through FAITH: shopping add milk.");
   assert.equal(await A.journal.summary(now), undefined, "once a day");

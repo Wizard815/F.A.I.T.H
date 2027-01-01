@@ -37,8 +37,8 @@ export class Journal {
     const day = this.day(now);
     if (this.db.prepare("SELECT 1 FROM journal WHERE day = ?").get(day)) return;
     const c: Caller = { scope: { kind: "household" }, channel: "routine", label: "house summary" };
-    const t = (await this.registry.toolsFor(c)).tools.find((x) => /(^|_)memory_log$/.test(x.name));
-    if (!t || t.approval) { this.log.warn({}, "The house summary wasn't written. The household view needs the wiki's memory_log without approval: add it to roles.household.approve_skip."); return; }
+    const t = await this.registry.houseNoteTool();
+    if (!t) { this.log.warn({}, "The house summary wasn't written: no wiki memory_log with the household token. Check that the wiki is up and its household_token_env is set."); return; }
     const text = (await this.line(c, now, day)).slice(0, 600);
     if (!text) return;
     const out: any = await this.agent.act(c, t, { person: "household", text, source: "faith" });
