@@ -109,6 +109,13 @@ export class HomeAssistant implements Connector {
     catch (e: any) { if (/answered 404/.test(e.message)) return null; throw e; }
   }
 
+  /** One entity's changes since `from`, as the household (the daily house summary). */
+  async history(entityId: string, from: Date): Promise<{ state: string; at: string; name?: string }[]> {
+    const got = (await this.api("GET", `/api/history/period/${encodeURIComponent(from.toISOString())}?filter_entity_id=${encodeURIComponent(entityId)}`)) as any[];
+    const rows: any[] = got?.[0] ?? [];
+    return rows.map((r) => ({ state: String(r.state), at: String(r.last_changed), name: r.attributes?.friendly_name ?? rows[0]?.attributes?.friendly_name }));
+  }
+
   /** A camera's picture for FAITH's own face ID (a screen's face_camera), with FAITH's token. */
   picture(entityId: string) { return this.snapshot(entityId); }
   /** A camera's picture right now (HA's camera proxy). */

@@ -48,6 +48,10 @@ const SIGN_IN = "I can't show money on a shared screen. Sign in to FAITH on this
 /** Today at home, YYYY-MM-DD. */
 const homeDay = () => new Intl.DateTimeFormat("en-CA", { timeZone: houseZone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const PENDING_TTL = 10 * 60_000;
+/** A person's chat this long without a word is finished, and gets filed in the wiki. */
+const QUIET_MS = 4 * 3600_000;
+/** Older chats than this are left alone. */
+const FILE_BACK_MS = 30 * 86400_000;
 
 /** One family turn: pick the caller's tools, build the prompt, run the loop,
  *  keep the conversation, and hold risky actions for an on-screen Yes. */
@@ -78,19 +82,46 @@ export class Agent {
   /** The last chat filing (tests wait for it). */
   filing: Promise<unknown> = Promise.resolve();
 
+  /** Chats nobody came back to. Without this, a chat is only filed when the same screen or chat
+   *  is used again after it went quiet (or on "new topic"). Only one person's own chats: never a
+   *  shared screen, a group chat, a project thread, a routine or the morning brief. */
+  async fileQuietChats(now = Date.now()) {
+    if (!this.cfg().memory.file_conversations) return 0;
+    const rows = this.db.prepare(`SELECT c.id, c.owner_key, c.person_id, c.channel FROM conversations c
+      WHERE c.filed_at IS NULL AND c.person_id IS NOT NULL AND c.channel IN ('hub', 'personal', 'voice', 'mattermost', 'ha')
+        AND c.updated_at < ? AND c.updated_at > ?
+        AND (c.ext_id IS NULL OR (c.ext_id NOT LIKE 'project:%' AND c.ext_id NOT LIKE 'routine:%' AND c.ext_id NOT LIKE 'brief:%'))
+        AND (SELECT count(*) FROM messages m WHERE m.conversation_id = c.id AND m.role = 'user') >= 2
+      ORDER BY c.updated_at`).all(now - QUIET_MS, now - FILE_BACK_MS) as any[];
+    let filed = 0;
+    for (const r of rows) {
+      const person = this.cfg().people.find((p) => p.id === r.person_id);
+      const [owner, , deviceId] = String(r.owner_key).split("|");
+      if (!person || owner !== `person:${person.id}`) continue;
+      const c: Caller = { scope: { kind: "person", person }, channel: r.channel, ...(deviceId ? { deviceId } : {}), label: `${person.id} (filing a chat)` };
+      try { if (await this.fileConversation(c, r.id)) filed++; }
+      catch (e: any) { console.warn(`filing a chat in the wiki failed: ${e?.message || e}`); }
+    }
+    return filed;
+  }
+
   /** A person's finished chat, filed in their own wiki folder as a source for Ingest (conversation_log),
    *  with their own token and through wrap (the action log). Group chats and shared screens aren't filed. */
   private async fileConversation(c: Caller, conversationId: string) {
     if (c.scope.kind !== "person" || c.audience || !this.cfg().memory.file_conversations) return;
     const person = c.scope.person;
+    if ((this.db.prepare("SELECT filed_at FROM conversations WHERE id = ?").get(conversationId) as any)?.filed_at) return;
     const rows = this.db.prepare("SELECT role, content, created_at FROM messages WHERE conversation_id = ? ORDER BY id").all(conversationId) as any[];
     if (rows.filter((r) => r.role === "user").length < 2) return;   // a question or two isn't worth filing
     const t = (await this.registry.toolsFor(c)).tools.find((x) => /(^|_)conversation_log$/.test(x.name));
     if (!t || t.approval) return;
     const [w] = this.wrap(c, [t], conversationId, [], [], () => {});
     const day = new Date(Number(rows[0].created_at)).toISOString().slice(0, 10);
-    await w.run({ title: `Chat with ${this.cfg().name} (${c.channel})`, date: day, source: `faith-${c.channel}`, id: `faith-${conversationId}`,
+    const out: any = await w.run({ title: `Chat with ${this.cfg().name} (${c.channel})`, date: day, source: `faith-${c.channel}`, id: `faith-${conversationId}`,
       segments: rows.map((r) => r.role === "user" ? { text: String(r.content), person: person.id } : { text: String(r.content), speaker: this.cfg().name }) });
+    if (out && typeof out === "object" && "error" in out) return;   // tried again at the next check
+    this.db.prepare("UPDATE conversations SET filed_at = ? WHERE id = ?").run(Date.now(), conversationId);
+    return true;
   }
 
   /** Someone talked over an answer (live conversations): keep only what they heard of it. `saved`: the
@@ -146,6 +177,12 @@ export class Agent {
   }
 
   private canConfirm(c: Caller) { return c.channel === "hub" || c.channel === "personal" || c.channel === "mattermost" || c.channel === "ha"; }
+
+  /** One tool call FAITH makes by herself (the journal): the same wrap as a model's call. */
+  async act(c: Caller, tool: Tool, args: unknown): Promise<unknown> {
+    const [w] = this.wrap(c, [tool], "", [], [], () => {});
+    return w.run(args);
+  }
 
   /** Tools wrapped with confirmation and the action log.
    *  `media`: the turn carries a photo or video. What's in it (a note, a sign,
