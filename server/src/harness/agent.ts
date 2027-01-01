@@ -503,7 +503,8 @@ export class Agent {
     // A sum gets the calculator, or the small model does it in its head and gets it wrong.
     // A temperature is converted here, and then there is no sum left for the model to get wrong.
     const temp = tempNote(text);
-    const dates = leanOn(cfg, c) ? dateNote(text, homeDay()) : undefined;
+    // Every model gets it: the big one miscounts too (right 4 of 6 on Qwen4, 2026-12-31).
+    const dates = dateNote(text, homeDay());
     // Days already counted by the date note: with the calculator too, the small model redid them wrong (60 and -16, not 74).
     const counted = !!dates && /\bin \d+ days\b/.test(dates) && /\b(?:days|weeks|sleeps|how long)\b/i.test(text);
     const sum = !temp && !counted && hasSum(text) ? calculator : undefined;

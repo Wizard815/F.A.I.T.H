@@ -5,6 +5,8 @@ import { dateNote } from "../src/harness/direct.js";
 import { biggerJob, onlyPromised } from "../src/harness/lean.js";
 import { runLoop } from "../src/harness/llm.js";
 import { fakeModel } from "./fakes.js";
+import { parseConfig } from "../src/config.js";
+import { buildApp } from "../src/app.js";
 
 test("the calculator gets the sums the small model got wrong", () => {
   const round = (x: string) => Math.round(evaluate(x) * 100) / 100;
@@ -56,4 +58,16 @@ test("temperatures are converted in code", () => {
 
 test("a mix ratio is not a sum", () => {
   assert.equal(hasSum("what is the ratio for rumchata with chocolate milk? 1 parts each?"), false);
+});
+
+test("a typed chat on the big model gets the day count too", async () => {
+  const model = await fakeModel(() => ({ content: "74 days." }));
+  const cfg = parseConfig({ model: { base_url: model.url, model: "faith-big" }, people: [{ id: "wizard", name: "Wizard", role: "admin" }] }, {});
+  const A = await buildApp({ config: () => cfg, dataFile: ":memory:", env: {} });
+  try {
+    await A.agent.turn({ caller: { scope: { kind: "person", person: cfg.people[0] }, channel: "web", label: "wizard" }, text: "how many days until March 15?" });
+    const sent = model.calls.at(-1).messages.at(-1).content;
+    assert.match(sent, /March 15 = .*in \d+ days/);
+    assert.doesNotMatch(sent, /calculate tool/);
+  } finally { await A.app.close(); model.close(); }
 });
