@@ -9,7 +9,7 @@ import { scopeKey, speakerLabel, who, type Caller } from "../scope.js";
 import { ModelError, runLoop, type LoopEvent, type Msg, type Timing } from "./llm.js";
 import { askedBefore, asksMoney, dateNote, directAsk, directSay, listChange, pickItems, sayList, settledOn, trailedOff, type Direct, type ListChange } from "./direct.js";
 import { clockLine, systemPrompt } from "./prompt.js";
-import { calculator, hasSum } from "./calc.js";
+import { calculator, hasSum, tempNote } from "./calc.js";
 import { WEB_SEARCH } from "../connectors/web.js";
 import { biggerJob, claimsChange, CLAIM_NUDGE, FirstSentence, gaveUp, onlyPromised, withoutTwins, leanOn, leanPrompt, slim } from "./lean.js";
 import type { Act, Activity } from "../activity.js";
@@ -501,7 +501,9 @@ export class Agent {
     // Web search is always there when it's set up: a question's words rarely say it needs the web.
     const web = set.tools.find((t) => t.name === WEB_SEARCH);
     // A sum gets the calculator, or the small model does it in its head and gets it wrong.
-    const sum = hasSum(text) ? calculator : undefined;
+    // A temperature is converted here, and then there is no sum left for the model to get wrong.
+    const temp = tempNote(text);
+    const sum = !temp && hasSum(text) ? calculator : undefined;
     const offered = [...picked, ...[must, web, sum].filter((t): t is Tool => !!t && !picked.includes(t))];
     const fit = (ts: Tool[]) => (lean ? ts.map((t) => slim(t, cfg.lean.describe_chars)) : ts);
     // A photo goes to the vision model (Argos serves it) as an image part.
@@ -522,7 +524,7 @@ export class Agent {
     // The clock goes on this message, not the system prompt: then the prompt, the tools and the
     // history stay the same from one question to the next, and the model server reuses its cache.
     const dates = leanOn(cfg, c) ? dateNote(text, homeDay()) : undefined;
-    const timed = `${leanContext}${clockLine()}\n${dates ? dates + "\n" : ""}${sum ? "[Work any sum out with the calculate tool, not in your head.]\n" : ""}${c.channel === "voice" ? "[Read aloud: answer in one or two short sentences, 40 words at most. No lists. With many things, name the next few and say how many more.]\n" : ""}${text}`;
+    const timed = `${leanContext}${clockLine()}\n${dates ? dates + "\n" : ""}${temp ? temp + "\n" : ""}${sum ? "[Work any sum out with the calculate tool, not in your head.]\n" : ""}${c.channel === "voice" ? "[Read aloud: answer in one or two short sentences, 40 words at most. No lists. With many things, name the next few and say how many more.]\n" : ""}${text}`;
     const userMsg: Msg = images.length ? { role: "user", content: [{ type: "text", text: timed }, ...images.map((url) => ({ type: "image_url", image_url: { url } }))] } : { role: "user", content: timed };
     let photos: PhotoRef[] | undefined;
     const shows = (e: AgentEvent) => { if (e.type === "photos") photos = e.items; emit(e); };

@@ -39,3 +39,14 @@ export const calculator: Tool = {
   parameters: { type: "object", properties: { expression: { type: "string", description: "Numbers with + - * / ^ and brackets, e.g. \"129.99*0.85*1.06\" or \"212/26*3.05\"." } }, required: ["expression"], additionalProperties: false },
   run: async (a: any) => { try { return { result: evaluate(a?.expression) }; } catch (e: any) { return { error: e.message }; } },
 };
+
+/** "350 F in celsius": converted here, handed to the model with the question. The small model picked the
+ *  wrong formula with the calculator (live test 2026-12-31: 194 and 226, it is 176.7). */
+export function tempNote(text: string): string | undefined {
+  const m = text.match(/(-?\d+(?:\.\d+)?)\s*(?:°\s*|degrees?\s+)?(fahrenheit|celsius|centigrade|[fc])\b\s+(?:in(?:to)?|to|as)\s+(?:degrees?\s+)?°?\s*(fahrenheit|celsius|centigrade|[fc])\b/i);
+  if (!m) return undefined;
+  const from = m[2][0].toLowerCase() === "f" ? "F" : "C", to = m[3][0].toLowerCase() === "f" ? "F" : "C", n = Number(m[1]);
+  if (from === to) return undefined;
+  const out = Math.round((to === "C" ? (n - 32) * 5 / 9 : n * 9 / 5 + 32) * 10) / 10;
+  return `[${n}°${from} = ${out}°${to}, already worked out.]`;
+}

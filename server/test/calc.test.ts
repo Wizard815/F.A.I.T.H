@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { evaluate, hasSum } from "../src/harness/calc.js";
+import { evaluate, hasSum, tempNote } from "../src/harness/calc.js";
 import { dateNote } from "../src/harness/direct.js";
 import { biggerJob, onlyPromised } from "../src/harness/lean.js";
 import { runLoop } from "../src/harness/llm.js";
@@ -45,4 +45,11 @@ test("scaling a recipe goes to the big model; \"I can search\" is only a promise
   assert.ok(biggerJob("a recipe for 4 uses 1.5 lb beef and 2/3 cup broth, how much for 10"));
   assert.ok(!biggerJob("what's the recipe for tonight"));
   assert.ok(onlyPromised("I can search for how to get red wine out of carpet."));
+});
+
+test("temperatures are converted in code", () => {
+  assert.equal(tempNote("350 F in celsius"), "[350°F = 176.7°C, already worked out.]");
+  assert.equal(tempNote("what is 100 degrees Celsius in Fahrenheit?"), "[100°C = 212°F, already worked out.]");
+  assert.equal(tempNote("convert 350°F to C"), "[350°F = 176.7°C, already worked out.]");
+  for (const t of ["add 2 c to the list", "it's 70 f outside", "350 f in the oven"]) assert.equal(tempNote(t), undefined, t);
 });
