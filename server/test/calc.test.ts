@@ -53,3 +53,7 @@ test("temperatures are converted in code", () => {
   assert.equal(tempNote("convert 350°F to C"), "[350°F = 176.7°C, already worked out.]");
   for (const t of ["add 2 c to the list", "it's 70 f outside", "350 f in the oven"]) assert.equal(tempNote(t), undefined, t);
 });
+
+test("a mix ratio is not a sum", () => {
+  assert.equal(hasSum("what is the ratio for rumchata with chocolate milk? 1 parts each?"), false);
+});

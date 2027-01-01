@@ -5,7 +5,8 @@ import type { Tool } from "../connectors/types.js";
 export const CALCULATE = "calculate";
 
 const SUM = /\d\s*(?:[+*×÷^%]|\/\s*\d|-\s*\$?\d|x\s+\d)|\d.*\b(?:percent|times|plus|minus|divided|multiplied|squared|tip|tax|split|off|per|mpg|each|cost|double|triple|half|recipe|serves?|tablespoons?|teaspoons?|cups?|ounces?|pounds?|grams?|kilos?|miles?|kilomet\w+|celsius|fahrenheit|feet|inches|met(?:er|re)s|gallons?|lit(?:er|re)s?)\b|\b(?:how (?:much|many|long)|what(?:'s| is)|convert|percent of)\b.*\d/i;
-export const hasSum = (text: string) => SUM.test(text);
+// A mix ratio ("1 part each?") is no sum: offered the calculator, the small model rambled about not using it.
+export const hasSum = (text: string) => SUM.test(text) && !/\bratio\b.*\bparts?\b/i.test(text);
 
 const FUNCS: Record<string, (x: number) => number> = { sqrt: Math.sqrt, round: Math.round, floor: Math.floor, ceil: Math.ceil, abs: Math.abs };
 

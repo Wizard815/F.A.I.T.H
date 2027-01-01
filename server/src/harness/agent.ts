@@ -503,7 +503,10 @@ export class Agent {
     // A sum gets the calculator, or the small model does it in its head and gets it wrong.
     // A temperature is converted here, and then there is no sum left for the model to get wrong.
     const temp = tempNote(text);
-    const sum = !temp && hasSum(text) ? calculator : undefined;
+    const dates = leanOn(cfg, c) ? dateNote(text, homeDay()) : undefined;
+    // Days already counted by the date note: with the calculator too, the small model redid them wrong (60 and -16, not 74).
+    const counted = !!dates && /\bin \d+ days\b/.test(dates) && /\b(?:days|weeks|sleeps|how long)\b/i.test(text);
+    const sum = !temp && !counted && hasSum(text) ? calculator : undefined;
     const offered = [...picked, ...[must, web, sum].filter((t): t is Tool => !!t && !picked.includes(t))];
     const fit = (ts: Tool[]) => (lean ? ts.map((t) => slim(t, cfg.lean.describe_chars)) : ts);
     // A photo goes to the vision model (Argos serves it) as an image part.
@@ -523,7 +526,6 @@ export class Agent {
       } };
     // The clock goes on this message, not the system prompt: then the prompt, the tools and the
     // history stay the same from one question to the next, and the model server reuses its cache.
-    const dates = leanOn(cfg, c) ? dateNote(text, homeDay()) : undefined;
     const timed = `${leanContext}${clockLine()}\n${dates ? dates + "\n" : ""}${temp ? temp + "\n" : ""}${sum ? "[Work any sum out with the calculate tool, not in your head.]\n" : ""}${c.channel === "voice" ? "[Read aloud: answer in one or two short sentences, 40 words at most. No lists. With many things, name the next few and say how many more.]\n" : ""}${text}`;
     const userMsg: Msg = images.length ? { role: "user", content: [{ type: "text", text: timed }, ...images.map((url) => ({ type: "image_url", image_url: { url } }))] } : { role: "user", content: timed };
     let photos: PhotoRef[] | undefined;
