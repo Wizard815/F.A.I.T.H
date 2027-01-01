@@ -42,6 +42,7 @@ export function openDb(file: string): Db {
       id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, who TEXT NOT NULL, channel TEXT NOT NULL,
       tool TEXT NOT NULL, summary TEXT NOT NULL, ok INTEGER NOT NULL);
   `);
+  try { db.exec("ALTER TABLE conversations ADD COLUMN filed_at INTEGER"); } catch { /* already there */ }
   // What /mcp offers with this token: all = every source's tools (one-stop), own = FAITH's own tools and faith_ask.
   try { db.exec("ALTER TABLE api_tokens ADD COLUMN tools TEXT NOT NULL DEFAULT 'all'"); } catch { /* already there */ }
   return db;

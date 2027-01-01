@@ -289,7 +289,9 @@ export type Config = {
   /** FAITH as a Wyoming speech-to-text service for HA's voice pipeline (and voice ID on satellites). */
   wyoming?: { port: number; host: string; languages: string[]; allow_from: string[] };
   /** A person's chat, once put away ("new topic" or quiet), is filed in their own wiki folder for Ingest (the wiki's conversation_log). */
-  memory: { file_conversations: boolean };
+  memory: { file_conversations: boolean;
+    /** Once a day, one line in the household's daily note about what happened at home (journal.ts). Unset = off. */
+    house_summary?: { at: string; entities: string[] } };
   rewards: { allowed_points: number[]; currency: string; payout: "manual" | "firefly"; firefly?: { url: string; token_env: string; from_account: string } };
   notifications: { approvals_push: boolean; ntfy?: NtfyConfig };
   /** Checking every source on a schedule and telling the parents when one goes down (health.ts). 0 = off. */
@@ -469,6 +471,15 @@ function speakerOf(p: any, id: string): { speaker?: string; speaker_tts?: string
   if (!/^(assist_satellite|notify|media_player)\.[a-z0-9_]+$/.test(speaker)) throw new ConfigError(`people.${id}.speaker is an assist_satellite, notify or media_player entity, not "${speaker}".`);
   if (speaker.startsWith("media_player.") && !/^tts\.[a-z0-9_]+$/.test(tts ?? "")) throw new ConfigError(`people.${id}.speaker is a media player, so it also needs speaker_tts (a tts entity, e.g. tts.piper).`);
   return { speaker, ...(tts ? { speaker_tts: tts } : {}) };
+}
+
+function houseSummary(raw: any): { house_summary?: { at: string; entities: string[] } } {
+  if (!raw) return {};
+  const at = String(raw.at ?? "21:00");
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(at)) throw new ConfigError(`memory.house_summary.at "${at}" must be a time like "21:00" (with quotes).`);
+  const entities = Array.isArray(raw.entities) ? raw.entities.map(String) : [];
+  for (const e of entities) if (!/^[a-z_]+\.[a-z0-9_]+$/.test(e)) throw new ConfigError(`memory.house_summary.entities: "${e}" isn't a Home Assistant entity id.`);
+  return { house_summary: { at, entities } };
 }
 
 /** Env var name for a per-person template: WIKI_TOKEN_{ID} -> WIKI_TOKEN_WIZARD. */
@@ -704,7 +715,7 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
     hub: { idle_seconds: num(h.idle_seconds, 120), away_seconds: num(h.away_seconds, 45), max_idle_seconds: num(h.max_idle_seconds, 900), max_hours: num(h.max_hours, 8), new_face_signs_out: bool(h.new_face_signs_out, true),
       show_people_to_unpaired: bool(h.show_people_to_unpaired, false), pin_on_personal_devices: bool(h.pin_on_personal_devices, false), devices },
     personal: { idle_days: num(raw.personal?.idle_days, 14), max_days: num(raw.personal?.max_days, 30) },
-    memory: { file_conversations: bool(raw.memory?.file_conversations, true) },
+    memory: { file_conversations: bool(raw.memory?.file_conversations, true), ...houseSummary(raw.memory?.house_summary) },
     voice: { confirm_on_voice: bool(raw.voice?.confirm_on_voice, false), stt_model: str(raw.voice?.stt_model, "whisper"), language: str(raw.voice?.language, list(raw.wyoming?.languages)[0] ?? "en").toLowerCase().split("-")[0], tts_model: str(raw.voice?.tts_model, "tts"), tts_voice: str(raw.voice?.tts_voice, ""), speak_replies: bool(raw.voice?.speak_replies, false), answer_within_s: Math.max(0, num(raw.voice?.answer_within_s, 10)) },
     live: { end_ms: Math.min(3000, Math.max(300, num(raw.live?.end_ms, 900))), quiet_s: Math.min(600, Math.max(10, num(raw.live?.quiet_s, 60))), decide_with_model: bool(raw.live?.decide_with_model, true) },
     dashboard: { entities: list(d.entities), cards },

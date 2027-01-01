@@ -65,7 +65,10 @@ export async function fakeMcp(tools: FakeTool[]) {
     else if (msg.method === "tools/list") result = { tools: tools.map((t) => ({ name: t.name, description: t.description ?? `${t.name} tool`, inputSchema: t.inputSchema ?? { type: "object", properties: {} }, annotations: { readOnlyHint: !!t.readOnly, ...(t.destructive ? { destructiveHint: true } : {}) } })) };
     else if (msg.method === "tools/call") {
       const t = tools.find((x) => x.name === msg.params.name);
-      result = t ? { content: [{ type: "text", text: JSON.stringify(await t.run(msg.params.arguments, token)) }] } : { isError: true, content: [{ type: "text", text: "no such tool" }] };
+      const out: any = t ? await t.run(msg.params.arguments, token) : undefined;
+      // A tool that returns { fail } answers with MCP's isError, like a real server.
+      result = !t ? { isError: true, content: [{ type: "text", text: "no such tool" }] }
+        : out?.fail ? { isError: true, content: [{ type: "text", text: out.fail }] } : { content: [{ type: "text", text: JSON.stringify(out) }] };
     }
     res.setHeader("content-type", "application/json");
     res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));

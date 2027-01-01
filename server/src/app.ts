@@ -29,6 +29,7 @@ import { Skills, SkillError } from "./skills.js";
 import { Rewards, RewardsError } from "./rewards.js";
 import { FaithTools } from "./connectors/faith.js";
 import { Notifier } from "./notifier.js";
+import { Journal } from "./journal.js";
 import { Routines, RoutineError } from "./routines.js";
 import { Voices, VoiceError } from "./voice.js";
 import { registerHaRoutes } from "./routes/ha.js";
@@ -96,6 +97,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
   faithTools.approvals = approvals; faithTools.notifier = notifier;
   approvals.on((e) => { notifier.onApproval(e).catch((err) => app.log.warn({ err: err.message }, "approval push failed")); });
   const routines = new Routines(db, cfg, agent, skills, notifier, app.log);
+  const journal = new Journal(db, cfg, registry, agent, app.log);
   // The info board (Pondering Orb's Main and Daily pages), with its tools for FAITH's agent.
   const board = new Board(db, cfg, registry, agent, { approvals, notifier, health, log: app.log });
   registry.add(new BoardTools(board));
@@ -606,7 +608,7 @@ export async function buildApp(opts: { config: () => Config; dataFile: string; w
   // Lock screens on time even when nobody polls.
   const sweeper = setInterval(() => { for (const d of auth.sweep()) app.log.info({ device: d }, "signed out (idle or nobody there)"); }, 5000);
   sweeper.unref();
-  app.addHook("onClose", async () => { clearInterval(sweeper); presence.stop(); routines.stop(); board.stop(); });
+  app.addHook("onClose", async () => { clearInterval(sweeper); presence.stop(); routines.stop(); board.stop(); journal.stop(); });
 
-  return { app, auth, passkeys, presence, registry, agent, approvals, db, rewards, routines, skills, voices, faces, notifier, faithTools, health, omi, board, projects, goals, notes };
+  return { app, auth, passkeys, presence, registry, agent, approvals, db, rewards, routines, skills, voices, faces, notifier, faithTools, health, journal, omi, board, projects, goals, notes };
 }
