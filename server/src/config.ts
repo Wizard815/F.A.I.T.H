@@ -56,6 +56,8 @@ export type Person = {
   ha_person?: string;          // their HA person entity, for who's home (default person.<id>; "" turns it off)
   mattermost_username?: string; // their Mattermost account: their DMs with FAITH act as them
   ha_notify?: string[];         // HA notify services for their phone, e.g. notify.mobile_app_wizard_phone
+  speaker?: string;             // where their routines are said aloud: assist_satellite.*, notify.* (Fully Kiosk TTS) or media_player.*
+  speaker_tts?: string;         // the HA voice for a media_player speaker, e.g. tts.piper
   cards?: string[];             // their dashboard cards, in order (ids from dashboard.cards); default: all
   authentik?: string;           // their Authentik username, for sign-in through the gated proxy (default: id)
 };
@@ -456,6 +458,15 @@ function parseLean(l: any = {}, env: NodeJS.ProcessEnv = {}): Config["lean"] {
 }
 const ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
+/** A person's speaker: an HA entity their routines can be said on. */
+function speakerOf(p: any, id: string): { speaker?: string; speaker_tts?: string } {
+  if (!p.speaker) return {};
+  const speaker = String(p.speaker).trim(), tts = p.speaker_tts ? String(p.speaker_tts).trim() : undefined;
+  if (!/^(assist_satellite|notify|media_player)\.[a-z0-9_]+$/.test(speaker)) throw new ConfigError(`people.${id}.speaker is an assist_satellite, notify or media_player entity, not "${speaker}".`);
+  if (speaker.startsWith("media_player.") && !/^tts\.[a-z0-9_]+$/.test(tts ?? "")) throw new ConfigError(`people.${id}.speaker is a media player, so it also needs speaker_tts (a tts entity, e.g. tts.piper).`);
+  return { speaker, ...(tts ? { speaker_tts: tts } : {}) };
+}
+
 /** Env var name for a per-person template: WIKI_TOKEN_{ID} -> WIKI_TOKEN_WIZARD. */
 export function personEnv(template: string | undefined, personId: string) {
   if (!template) return undefined;
@@ -475,6 +486,7 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
       ha_user_id: p.ha_user_id ? str(p.ha_user_id) : undefined, face_names: list(p.face_names), omi_uid: p.omi_uid ? str(p.omi_uid) : undefined, immich_user: p.immich_user ? str(p.immich_user).trim() : undefined, hermes_profile: p.hermes_profile ? str(p.hermes_profile) : undefined, firefly_account: p.firefly_account != null ? str(p.firefly_account) : undefined, ha_person: p.ha_person != null ? str(p.ha_person) : undefined,
       mattermost_username: p.mattermost_username ? str(p.mattermost_username).replace(/^@/, "").toLowerCase() : undefined,
       ha_notify: list(p.ha_notify).map((n) => (n.includes(".") ? n : `notify.${n}`)), cards: p.cards ? list(p.cards) : undefined,
+      ...speakerOf(p, id),
       authentik: p.authentik ? str(p.authentik).trim().toLowerCase() : undefined };
   });
   const dup = people.map((p) => p.id).find((id, i, a) => a.indexOf(id) !== i);

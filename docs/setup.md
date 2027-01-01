@@ -272,6 +272,29 @@ notifications:
 - "needs {id} in it": `topic` must differ per person, or everyone would read everyone's notifications.
 - Nothing arrives but no error: the phone is subscribed to the wrong topic, or to another server.
 
+## Morning and afternoon updates
+
+Two skills make short updates that sound right read aloud: `morning-brief` (the day) and `afternoon-update` (homelab, news, money, what's coming up).
+
+1. On the person in `faith.yaml`, say where to reach them:
+
+```yaml
+people:
+  - id: wizard
+    ha_notify: [mobile_app_wizard_phone]   # their phone
+    speaker: notify.kitchen_tablet_tts     # a speaker: assist_satellite.*, notify.* (Fully Kiosk) or media_player.*
+    # speaker_tts: tts.piper               # only for media_player.*
+```
+
+2. Admin → Routines: add one per update. Runs as that person, time 07:00 (morning) or 16:00 (afternoon), send to the person and "say it aloud".
+
+The update can also be asked for any time: "give me my afternoon update".
+
+What goes wrong:
+- Anyone near the speaker hears it, money included. Put the speaker in that person's own room, or don't tick "say it aloud".
+- News needs `board.news.feeds`, and home status needs `board.uptime` or a T.I.T.A.N connector. Without them that part is left out.
+- "failed for the speaker": the entity is wrong, or FAITH's Home Assistant user may not call it.
+
 ## The other apps
 
 Every app the family uses goes under `apps:` in `faith.yaml`. They become the launcher on the home screen and the Apps tab.
