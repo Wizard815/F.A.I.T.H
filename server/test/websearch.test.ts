@@ -16,6 +16,10 @@ before(async () => {
     if (down) { res.writeHead(502); return res.end("bad gateway"); }
     res.writeHead(200, { "content-type": "application/json" });
     const u = asked.at(-1)!;
+    if (u.searchParams.get("q") === "dated busy score") {
+      const news = u.searchParams.get("categories") === "news";
+      return res.end(JSON.stringify({ results: Array.from({ length: 6 }, (_, i) => ({ title: `${news ? "n" : "g"}${i}`, url: `https://a.example/${news ? "n" : "g"}${i}`, ...(news ? { publishedDate: new Date(Date.now() - i * 86_400_000).toISOString() } : {}) })) }));
+    }
     if (u.searchParams.get("q")!.startsWith("dated")) {
       const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
       return res.end(JSON.stringify({ results: u.searchParams.get("categories") === "news"
@@ -72,6 +76,8 @@ test("news and scores: newest first with its age; other questions are one plain 
   assert.deepEqual(out.results.map((r: any) => r.title), ["newest", "older", "undated"]);
   assert.equal(out.results[0].age, "2 days old");
   assert.match(out.note, /Say how old/);
+  const many = (await run("dated busy score")).results.map((r: any) => r.title);
+  assert.deepEqual(many, ["n0", "n1", "n2", "g0", "g1"], "news can't push every general result out");
   n = asked.length;
   const plain = await run("dated pancake recipe");
   assert.equal(asked.length - n, 1);

@@ -48,10 +48,18 @@ export class WebSearch implements Connector {
     if (!got.length) throw (both[0] as PromiseRejectedResult).reason;
 
     const now = Date.now(), max = this.cfg().web.results, seen = new Set<string>();
-    const all = got.flatMap((b) => b.results).filter((x) => !seen.has(x.url) && !!seen.add(x.url)).map((x) => ({ x, at: when(x.publishedDate, now) }));
-    // Dated ones first, newest first; for anything else the search server's own order stands.
-    if (fresh) all.sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
-    const results = all.slice(0, max).map(({ x, at }) => ({ title: cut(x.title, 120), text: cut(x.content, 300), site: cut(host(x.url), 60), ...(at ? { date: new Date(at).toISOString().slice(0, 10), age: age(at, now) } : {}) }));
+    const page = (b?: { results: any[] }) => (b?.results ?? []).map((x) => ({ x, at: when(x.publishedDate, now) }));
+    const first = (xs: ReturnType<typeof page>, n: number) => xs.filter((r) => !seen.has(r.x.url) && !!seen.add(r.x.url)).slice(0, Math.max(0, n));
+    const [a, b] = both.map((x) => (x.status === "fulfilled" ? x.value : undefined));
+    let picked: ReturnType<typeof page>;
+    if (fresh) {
+      // Newest news first, but two places are kept for general results: the score or answer page is often there.
+      const latest = page(a).sort((x, y) => (y.at ?? 0) - (x.at ?? 0)), general = page(b);
+      picked = first(latest, max - Math.min(2, general.length));
+      picked.push(...first(general, max - picked.length), ...first(latest, max));
+      picked = picked.slice(0, max);
+    } else picked = first(page(a), max);
+    const results = picked.map(({ x, at }) => ({ title: cut(x.title, 120), text: cut(x.content, 300), site: cut(host(x.url), 60), ...(at ? { date: new Date(at).toISOString().slice(0, 10), age: age(at, now) } : {}) }));
     // Instant answers: plain strings in older SearXNG, objects in newer.
     const answers = got.flatMap((b) => [...(b.answers ?? []), ...(b.infoboxes ?? [])]).map((x: any) => cut(typeof x === "string" ? x : x?.answer ?? x?.content, 400)).filter(Boolean).slice(0, 2);
     if (!results.length && !answers.length) return { results: [], note: "The search found nothing. Answer from what you know and say you couldn't check it." };
