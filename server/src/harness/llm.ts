@@ -60,8 +60,8 @@ export type LoopOpts = {
 const RETRY_MS = [1500, 4000], MAX_PROMOTED = 12;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, Number(process.env.FAITH_RETRY_SCALE ?? 1) * ms));
 
-export async function runLoop(o: LoopOpts): Promise<{ text: string; toolsUsed: string[]; timings: Timing[]; ranOut?: boolean }> {
-  const msgs = [...o.messages], used: string[] = [], timings: Timing[] = []; let full = "", nudged = false;
+export async function runLoop(o: LoopOpts): Promise<{ text: string; toolsUsed: string[]; timings: Timing[]; ranOut?: boolean; empty?: boolean }> {
+  const msgs = [...o.messages], used: string[] = [], timings: Timing[] = []; let full = "", nudged = false, asked = false;
   const schema = (t: LoopTool) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } });
   const tools = o.tools.map(schema), shown = new Set(o.tools.map((t) => t.name));
   /** A loaded skill names the tools its steps use: offer those it names that the router left out. */
@@ -141,6 +141,11 @@ export async function runLoop(o: LoopOpts): Promise<{ text: string; toolsUsed: s
     const real = calls.filter(Boolean).map((c, i) => ({ ...c, id: c.id || `call_${round}_${i}` }));
     if (last && real.length) break;   // still reaching for tools: it ran out after all
     if (!real.length) {
+      // Looked something up and then said nothing (seen live after a web search): ask once for the answer.
+      if (!said.trim() && used.length) {
+        if (!asked && !last && round + 1 < o.maxRounds) { asked = true; msgs.push({ role: "user", content: "Answer me now from what the tools gave you, or from what you know." }); continue; }
+        return { text: full.trim(), toolsUsed: used, timings, empty: true };
+      }
       const must = o.mustUse;
       if (!must || nudged || round + 1 >= o.maxRounds || used.some((u) => must.tools.includes(u))) return { text: full.trim(), toolsUsed: used, timings };
       nudged = true;

@@ -96,7 +96,8 @@ export function dateNote(text: string, today: string): string | undefined {
   const notes = new Map<string, string>();
   for (const [m] of text.replace(/[\u2018\u2019]/g, "'").matchAll(PHRASE)) {
     const s = span(m.toLowerCase(), today);
-    if (s) notes.set(m.toLowerCase(), `${m} = ${s.days === 1 ? `${sayDay(s.start, today)} (${s.start})` : `${sayDay(s.start, today)} (${s.start}) for ${s.days} days`}`);
+    // The day count too: a model counts these wrong ("45 days" to March 15, it was 74).
+    if (s) notes.set(m.toLowerCase(), `${m} = ${s.days === 1 ? `${sayDay(s.start, today)} (${s.start}${away(s.start, today)})` : `${sayDay(s.start, today)} (${s.start}) for ${s.days} days`}`);
   }
   return notes.size ? `[${[...notes.values()].slice(0, 4).join("; ")}.]` : undefined;
 }

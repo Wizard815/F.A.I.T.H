@@ -85,7 +85,7 @@ test("trash, and a follow-up about another day", () => {
 });
 
 test("dates are worked out for the models too", () => {
-  assert.equal(dateNote("could we do dinner with mom the day after Christmas or the 28th?", today), "[the day after Christmas = Saturday, December 26 (2026-12-26); the 28th = Monday, December 28 (2026-12-28).]");
+  assert.equal(dateNote("could we do dinner with mom the day after Christmas or the 28th?", today), "[the day after Christmas = Saturday, December 26 (2026-12-26, in 5 days); the 28th = Monday, December 28 (2026-12-28, in 7 days).]");
   assert.equal(dateNote("add milk", today), undefined);
 });
 

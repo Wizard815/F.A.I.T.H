@@ -1,0 +1,41 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { evaluate, hasSum } from "../src/harness/calc.js";
+import { dateNote } from "../src/harness/direct.js";
+import { runLoop } from "../src/harness/llm.js";
+import { fakeModel } from "./fakes.js";
+
+test("the calculator gets the sums the small model got wrong", () => {
+  const round = (x: string) => Math.round(evaluate(x) * 100) / 100;
+  assert.equal(round("18% of 64.50"), 11.61);
+  assert.equal(round("212 / 26 * $3.05"), 24.87);
+  assert.equal(round("129.99 * 0.85 * 1.06"), 117.12);
+  assert.equal(round("1.5 * 10/4"), 3.75);
+  assert.equal(round("2 3/4 * 16"), 44);
+  assert.equal(round("(350-32)*5/9"), 176.67);
+  assert.equal(round("ceil(610/45)"), 14);
+  assert.equal(round("-2^2 + 1,000"), 996);
+  for (const bad of ["", "1/0", "process.exit(1)", "2+", "constructor(1)", "(".repeat(500)]) assert.throws(() => evaluate(bad), bad);
+});
+
+test("sums are noticed, plain questions aren't", () => {
+  for (const t of ["what is 47 times 83", "what's 18% of 64.50", "2 3/4 cups in tablespoons", "350 F in celsius", "a 86.40 bill with 20% tip split 3 ways", "I drive 212 miles at 26 mpg", "15% off $129.99 plus 6% tax"]) assert.ok(hasSum(t), t);
+  for (const t of ["what's on the grocery list", "how do I get red wine out of carpet", "did the lions win"]) assert.ok(!hasSum(t), t);
+});
+
+test("a named date comes with its day count", () => {
+  assert.match(dateNote("how many days until March 15", "2026-12-31")!, /2027-03-15, in 74 days\)/);
+});
+
+test("nothing said after a tool: asked once for the answer, then marked empty", async () => {
+  let answers = "Blot it with cold water.";
+  const model = await fakeModel((req: any) => {
+    const last = req.messages.at(-1);
+    return last.role === "tool" ? { content: "" } : /Answer me now/.test(last.content) ? { content: answers } : { tool_calls: [{ name: "look", args: {} }] };
+  });
+  const run = () => runLoop({ baseUrl: model.url, model: "m", messages: [{ role: "user", content: "red wine?" }], maxRounds: 4, tools: [{ name: "look", description: "", parameters: {}, run: async () => ({ ok: 1 }) }] });
+  assert.equal((await run()).text, answers);
+  answers = "";
+  assert.equal((await run()).empty, true);
+  model.close();
+});
