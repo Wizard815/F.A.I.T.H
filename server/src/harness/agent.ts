@@ -507,7 +507,7 @@ export class Agent {
     const handOver = new AbortController();
     const handed = { why: "" };
     const bigger: Tool = { name: BIGGER, connector: "faith", write: false, parameters: { type: "object", properties: { why: { type: "string", description: "A few words: what makes it a bigger job." } } },
-      description: "Hand this question to FAITH's bigger model. Use it for anything more than a quick look-up or a simple change: planning, choosing the best option, several steps, writing something long, when no other tool fits, or when you're not sure. Call it before you change anything.",
+      description: "Hand this question to FAITH's bigger model. Use it for anything more than a quick look-up or a simple change: planning, choosing the best option, several steps, writing something long, or when you're not sure of the answer. Call it before you change anything.",
       run: async (a: any) => {
         if (seen.acted || pending.length || requests.length) return { error: "You've already started on it here. Finish it yourself." };
         handed.why = String(a?.why || "").slice(0, 200); handOver.abort();

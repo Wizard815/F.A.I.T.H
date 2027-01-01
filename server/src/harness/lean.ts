@@ -50,8 +50,9 @@ export function leanPrompt(cfg: Config, c: Caller, opts: { context?: string; con
     ...(opts.home ? [opts.home] : []),
     "",
     "Rules:",
-    "- Use a tool for facts and for changes. Never make things up. If a tool fails, say so.",
-    ...(opts.bigger ? [`- Planning, choosing the best option, comparing, or a question none of your tools fit: call ${opts.bigger} straight away. Don't answer "I don't know".`] : []),
+    "- Family and house facts, and changes: use a tool. Never make them up. If a tool fails, say so.",
+    "- Anything else (drinks, maths, how things work): answer from what you know. Don't turn it down. Today's news or scores need a tool.",
+    ...(opts.bigger ? [`- Planning, choosing the best option, comparing, or a question you aren't sure of: call ${opts.bigger} straight away. Don't answer "I don't know".`] : []),
     "- Only say you did something if a tool did it just now.",
     "- If a tool says it's waiting for a Yes or an approval, tell the person that.",
     "- Never tell one person another person's private things.",
@@ -84,7 +85,7 @@ export const biggerJob = (text: string) => UPDATE.test(text) || (!CHANGE.test(te
 /** "Give me my update": the morning-brief and afternoon-update skills, which take many tools. */
 const UPDATE = /^\W*(?:(?:hey|ok|okay)\s+\w+[,\s]+)?(?:please\s+|(?:can|could|would) you\s+)?(?:(?:give|tell|read) me |what'?s |do )?(?:my |the )?(?:(?:morning|afternoon|daily) (?:update|brief(?:ing)?)|update for (?:this|the) (?:morning|afternoon)|catch me up)\b/i;
 
-const GAVE_UP = /\b(?:(?:do not|don'?t|did not|didn'?t) (?:\w+ )?(?:have|know|find|see)\b.{0,60}\b(?:information|info|data|access|tools?|details|weather|answer|forecast)|(?:do not|don'?t) know\b|(?:can ?not|can'?t|unable to|not able to) (?:\w+ )?(?:access|check|find|get|see|look up|answer|provide|tell you|help with)\b|no (?:tool|information|access)\b)/i;
+const GAVE_UP = /\b(?:(?:do not|don'?t|did not|didn'?t) (?:\w+ )?(?:have|know|find|see)\b.{0,60}\b(?:information|info|data|access|tools?|details|weather|answer|forecast)|(?:do not|don'?t) know\b|(?:can ?not|can'?t|unable to|not able to) (?:\w+ )?(?:access|check|find|get|see|look up|answer|provide|tell you|help with)\b|no (?:tool|information|access)\b|\bi (?:can )?only (?:help|answer|assist)\b|\bi(?:'m| am) only able to\b|\b(?:outside|beyond) (?:of )?(?:what i can|my (?:abilities|scope))\b)/i;
 /** The small model said it doesn't know or can't look: worth asking the big one before saying so. */
 export const gaveUp = (answer: string) => GAVE_UP.test(answer.replace(/[\u2018\u2019]/g, "'").slice(0, 300));
 

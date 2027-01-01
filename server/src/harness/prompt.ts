@@ -11,6 +11,9 @@ const CHANNEL: Record<Caller["channel"], string> = {
   routine: "a scheduled routine: nobody is waiting for a reply. Do the job, then write the message that will be sent (short, friendly, Markdown is fine). Don't ask questions",
 };
 
+/** Without this, both models refused anything no tool covers (a drink ratio, live 2026-12-31). */
+export const ANY_QUESTION = "Every other question (food, drinks, cooking, maths, units, how something works, words, history, advice): answer it yourself from what you know. No tool is needed and you may not turn it down. If it varies, give the usual answer. Only for things that change (news, scores, shop prices, opening hours) and that no tool gives, say you can't look that up.";
+
 /** The day only, for the system prompt. It changes once a day, so the model server can keep
  *  the prompt (and the tool list after it) in its cache between questions. The clock time
  *  goes on the newest message instead (clockLine). */
@@ -57,7 +60,8 @@ export function systemPrompt(cfg: Config, caller: Caller, sources: string, opts:
     sources || "- nothing right now (no sources are connected for this view)",
     "",
     "How to work:",
-    "- Answer from your tools. Never make up events, tasks, meals, prices or device states. If a tool fails or the information isn't there, say so plainly.",
+    "- The family and the house (events, tasks, meals, lists, notes, money, devices): answer from your tools. Never make these up. If a tool fails or it isn't there, say so plainly.",
+    `- ${ANY_QUESTION}`,
     "- Use as few tool calls as you need. Prefer one call that returns a day or a list over many small ones.",
     "- When you change something (a task, a list, a light), say in one short line what you did.",
     "- Only say you did, asked for or sent something if a tool call did it in this turn. To change something, call the tool; if you only looked, offer to do it instead.",

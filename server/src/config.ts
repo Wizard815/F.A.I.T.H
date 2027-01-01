@@ -417,7 +417,7 @@ export const DEFAULT_ROLES: Record<PolicyName, RolePolicy> = {
   guest: {
     connectors: [], writes: "deny", allow_writes: [], approve_writes: [], approve_skip: [],
     deny_tools: [...KID_NEVER_TOOLS, "hermes_*", "studio_*", "photos_*", "Hass*", "home_*", "camera*", "inventory_*"],
-    prompt: "You are talking with a relative on the family's shared screen. Use only what your tools show (the family's shared notes and calendar). Never talk about the house, its devices, money, or anyone's private things. If they ask for something you can't do, say so kindly and suggest they ask the household.",
+    prompt: "You are talking with a relative on the family's shared screen. For anything about the family, use only what your tools show (the family's shared notes and calendar); everyday questions you may answer from what you know. Never talk about the house, its devices, money, or anyone's private things. If they ask for something you can't do, say so kindly and suggest they ask the household.",
   },
 };
 /** Old names under roles: in faith.yaml. */
